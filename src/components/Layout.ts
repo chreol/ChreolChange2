@@ -42,7 +42,7 @@ export class Layout {
               ${link('index.html', 'Accueil', 'home')}
               ${link('africa.html', '🌍 Africa', 'africa')}
               ${link('services.html', '🛎 Services', 'services')}
-              <a href="services.html" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Tarifs</a>
+              <a href="services.html#tarifs" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Tarifs</a>
               <a href="index.html#how-it-works" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Comment ça marche</a>
             </nav>
 
@@ -72,7 +72,7 @@ export class Layout {
               ${mlink('index.html', 'Accueil', 'home')}
               ${mlink('africa.html', '🌍 Africa', 'africa')}
               ${mlink('services.html', '🛎 Services', 'services')}
-              <a href="services.html" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
+              <a href="services.html#tarifs" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
               <a href="index.html#how-it-works" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">📋 Comment ça marche</a>
               <a href="index.html#converter" class="px-3 py-2 rounded transition-colors text-amber-400 font-bold hover:bg-white/10">💱 Simuler un transfert</a>
               <button type="button" data-wa-contact data-wa-context="Assistance WhatsApp (menu mobile)"
@@ -131,7 +131,7 @@ export class Layout {
               </div>
               <p class="text-sm text-gray-400 leading-relaxed mb-4">
                 Service de change EUR/FCFA rapide, sécurisé et fiable.<br/>
-                Transferts Grèce ↔ Afrique — 7j/7.
+                Transferts Grèce ↔ Afrique — 7j/7, de 8h à 22h.
               </p>
               <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
                 <a href="index.html" class="hover:text-white transition-colors">🏠 Accueil</a>
@@ -212,9 +212,9 @@ export class Layout {
 
           <div class="border-t border-gray-800 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
             <p class="text-sm text-gray-500">© 2026 CHREOL EMPIRE — Tous droits réservés</p>
-            <div class="flex gap-6 text-sm text-gray-500">
-              <span>Mentions légales</span>
-              <span>Confidentialité</span>
+            <div class="flex gap-6 text-sm">
+              <button type="button" data-legal="mentions" class="text-gray-400 hover:text-amber-300 transition-colors">Mentions légales</button>
+              <button type="button" data-legal="privacy" class="text-gray-400 hover:text-amber-300 transition-colors">Confidentialité</button>
             </div>
           </div>
         </div>
@@ -230,11 +230,83 @@ export class Layout {
 
     const form = document.querySelector('#converter-container');
     const jumps = document.querySelectorAll('.sim-cta');
-    if (!form || !jumps.length) return;
-    const hide = (on: boolean) => jumps.forEach(el => el.classList.toggle('is-hidden', on));
-    const observer = new IntersectionObserver(([entry]) => {
-      hide(entry.isIntersecting && entry.intersectionRatio >= 0.28);
-    }, { threshold: [0, 0.28, 0.5] });
-    observer.observe(form);
+    if (form && jumps.length) {
+      const hide = (on: boolean) => jumps.forEach(el => el.classList.toggle('is-hidden', on));
+      const observer = new IntersectionObserver(([entry]) => {
+        hide(entry.isIntersecting && entry.intersectionRatio >= 0.28);
+      }, { threshold: [0, 0.28, 0.5] });
+      observer.observe(form);
+    }
+    Layout.bindLegal();
   }
+
+  static bindLegal(): void {
+    if (document.getElementById('legal-dialog')) return;
+    const root = document.createElement('div');
+    root.id = 'legal-dialog';
+    root.className = 'legal-dialog';
+    root.hidden = true;
+    root.innerHTML = `
+      <div class="legal-card" role="dialog" aria-modal="true" aria-labelledby="legal-title">
+        <button type="button" class="legal-close" data-legal-close aria-label="Fermer">Fermer ×</button>
+        <p class="legal-kicker">CHREOL EMPIRE</p>
+        <h2 id="legal-title"></h2>
+        <div id="legal-body"></div>
+      </div>`;
+    document.body.appendChild(root);
+    const title = root.querySelector('#legal-title') as HTMLElement;
+    const body = root.querySelector('#legal-body') as HTMLElement;
+    const open = (kind: string) => {
+      const page = kind === 'privacy' ? privacy() : mentions();
+      title.textContent = page.title;
+      body.innerHTML = page.html;
+      root.hidden = false;
+      document.body.style.overflow = 'hidden';
+    };
+    const close = () => {
+      root.hidden = true;
+      document.body.style.overflow = '';
+    };
+    document.querySelectorAll('[data-legal]').forEach(btn => {
+      btn.addEventListener('click', () => open((btn as HTMLElement).dataset.legal || 'mentions'));
+    });
+    root.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t === root || t.closest('[data-legal-close]')) close();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !root.hidden) close();
+    });
+  }
+}
+
+function mentions(): { title: string; html: string } {
+  return {
+    title: 'Mentions légales',
+    html: `
+      <p>CHREOL EMPIRE propose un service de change EUR / FCFA entre l'Europe et l'Afrique, ainsi que des services annexes (flyers, CV, réservation de vol) sur demande.</p>
+      <ul>
+        <li>Point d'Athènes : Restaurant Pakistanais, Tenedou 4, Platia Amerikis, 11252 Athènes, Grèce. WhatsApp +30 697 359 8677.</li>
+        <li>Bureau de Yaoundé : Ekier, dernier poteau. WhatsApp +237 697 657 734.</li>
+        <li>Annexe de Douala : Vallée 3 Boutiques, Deido. Rendez-vous obligatoire avant de s'y rendre.</li>
+        <li>Horaires : 7j/7, de 8h à 22h. Réception dès 5 minutes après confirmation de la preuve.</li>
+        <li>Taux affichés : 1 € = 650 FCFA à l'envoi, 660 FCFA = 1 € au retrait. Commission : 3 € par tranche de 100 €.</li>
+        <li>Le transfert part seulement après la preuve de paiement. Un numéro de bénéficiaire erroné ne peut pas être remboursé une fois l'argent parti.</li>
+        <li>Envois depuis la Grèce, la France, la Belgique, la Suisse, la Finlande et la Lituanie vers les pays africains desservis.</li>
+      </ul>`,
+  };
+}
+
+function privacy(): { title: string; html: string } {
+  return {
+    title: 'Confidentialité',
+    html: `
+      <p>Le site ne crée pas de compte et n'enregistre pas de mot de passe.</p>
+      <ul>
+        <li>Le nom, le téléphone, l'IBAN ou le numéro IRIS saisis servent uniquement à exécuter le transfert demandé.</li>
+        <li>La demande est envoyée par WhatsApp au numéro de CHREOL EMPIRE. La conversation est ensuite gérée dans WhatsApp.</li>
+        <li>Ces informations ne sont pas vendues ni cédées à un tiers commercial.</li>
+        <li>La preuve de paiement (capture ou photo) est demandée pour vérifier le dépôt avant d'envoyer l'argent.</li>
+      </ul>`,
+  };
 }

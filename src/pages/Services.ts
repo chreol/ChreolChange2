@@ -120,7 +120,7 @@ export class ServicesPage {
         </details>
 
         <!-- Taux de change officiels -->
-        <details class="bg-white/95" open>
+        <details class="bg-white/95" id="tarifs" open>
           <summary class="acc-summary">
             <h2 class="acc-title">📊 Taux de change officiels</h2>
             <span class="acc-arrow">▼</span>
@@ -188,7 +188,8 @@ export class ServicesPage {
                 <span class="text-xl flex-shrink-0">⚠️</span>
                 <p class="text-sm text-amber-800">
                   Les frais Mobile Money <strong>ne sont pas à la charge de ChreolChange</strong>.
-                  Traitement <strong>≤ 5 minutes</strong> après confirmation.
+                  Réception <strong>dès 5 minutes</strong> après confirmation de la preuve.
+                  Envoi possible depuis la Grèce, la France, la Belgique, la Suisse, la Finlande et la Lituanie.
                 </p>
               </div>
             </div>
