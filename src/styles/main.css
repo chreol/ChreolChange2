@@ -7,10 +7,50 @@
   html {
     scroll-behavior: smooth;
   }
-  
+
   body {
     @apply bg-slate-50 text-gray-800 antialiased; /* ✅ Utiliser couleurs Tailwind natives */
   }
+}
+
+/* Barre de défilement au-dessus de la navbar. Le header s'arrête avant elle. */
+html {
+  scrollbar-width: none;
+}
+html::-webkit-scrollbar,
+body::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+header {
+  width: calc(100% - 12px);
+}
+#page-scrollbar {
+  display: block;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 12px;
+  z-index: 200;
+  background: linear-gradient(180deg, rgba(8, 18, 41, 0.92), rgba(8, 18, 41, 0.72));
+  border-left: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: -6px 0 16px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+#page-scrollbar[hidden] {
+  display: none;
+}
+#page-scrollbar-thumb {
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fde68a 0%, #f59e0b 100%);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.55);
+  cursor: grab;
+}
+#page-scrollbar-thumb:active {
+  cursor: grabbing;
 }
 
 @layer components {
@@ -45,7 +85,7 @@
     @apply w-full px-4 py-3 rounded-xl border border-gray-300 
            focus:ring-2 focus:ring-blue-700 focus:border-transparent 
            outline-none transition-all duration-200 text-lg
-           placeholder-gray-400 bg-white;
+           text-slate-900 caret-slate-900 placeholder:text-slate-400 bg-white;
   }
 
   /* Badges */
@@ -77,6 +117,686 @@
   .faq-answer-content {
     @apply pb-4 px-2 text-gray-600 leading-relaxed;
   }
+}
+
+/* ═══════════════════════════════════════════════════════
+   ✨ DESIGN PREMIUM — Convertisseur EUR ↔ CFA XAF
+   Palette : bleu nuit profond + or (amber) + émeraude
+   ═══════════════════════════════════════════════════════ */
+@layer components {
+
+  /* ── Bandeau CTA informations à l'entrée ── */
+  .cta-info-banner {
+    @apply flex flex-col sm:flex-row items-center justify-between gap-4
+           px-5 py-4 mb-6 rounded-2xl text-white shadow-xl;
+    background: linear-gradient(120deg, #081229 0%, #0f2454 55%, #1a3a7e 100%);
+    border: 1px solid rgba(251, 191, 36, 0.25);
+  }
+  .cta-info-icon {
+    @apply flex items-center justify-center w-11 h-11 rounded-xl text-2xl flex-shrink-0
+           bg-amber-400/15 border border-amber-300/30;
+  }
+
+  /* ── Bouton or premium ── */
+  .btn-gold {
+    @apply inline-flex items-center justify-center gap-2
+           text-slate-900 font-extrabold text-sm px-5 py-3 rounded-xl
+           shadow-lg transition-all duration-200 active:scale-95
+           hover:shadow-amber-400/40 hover:shadow-xl;
+    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+  }
+  .btn-gold:hover {
+    background: linear-gradient(135deg, #fcd34d 0%, #fbbf24 100%);
+  }
+
+  /* ── Toggle Envoi / Retrait ── */
+  .dir-toggle {
+    @apply grid grid-cols-2 gap-1.5 p-1.5 w-full max-w-md
+           rounded-2xl bg-slate-100 border border-slate-200 shadow-inner;
+  }
+  .dir-btn {
+    @apply flex flex-col items-center gap-0.5 px-4 py-3 rounded-xl
+           font-semibold text-slate-500 transition-all duration-300
+           hover:text-slate-700;
+  }
+  .dir-btn-active {
+    @apply text-white shadow-lg scale-[1.02];
+    background: linear-gradient(135deg, #0a1a3a 0%, #1d3a7a 100%);
+  }
+
+  /* ── Carte de saisie des montants ── */
+  .amount-card {
+    @apply bg-white rounded-3xl border border-slate-200 shadow-lg p-5 md:p-6;
+  }
+  .step-label {
+    @apply text-[11px] font-extrabold uppercase tracking-[0.18em] text-slate-400 mb-4;
+  }
+  .amount-field {
+    @apply flex items-center justify-between gap-3
+           rounded-2xl border-2 border-slate-200 bg-slate-50/60
+           px-4 py-3.5 transition-all duration-200
+           focus-within:border-blue-600 focus-within:bg-white
+           focus-within:ring-4 focus-within:ring-blue-100
+           focus-within:shadow-md;
+  }
+  .amount-label {
+    @apply block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1;
+  }
+  .amount-input {
+    @apply w-full bg-transparent border-0 text-2xl md:text-3xl font-extrabold
+           text-slate-800 outline-none placeholder-slate-300 tabular-nums;
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
+  .amount-input::-webkit-outer-spin-button,
+  .amount-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  .currency-pill {
+    @apply flex-shrink-0 text-xs font-extrabold px-3 py-2 rounded-xl tracking-wide;
+  }
+  .pill-eur { @apply bg-blue-100 text-blue-700 border border-blue-200; }
+  .pill-cfa { @apply bg-amber-100 text-amber-700 border border-amber-200; }
+  .pill-total {
+    @apply text-amber-950 border border-amber-500 shadow-sm;
+    background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  }
+
+  /* Champ budget total — mise en avant dorée discrète */
+  .amount-field-total {
+    @apply border-amber-200 bg-amber-50/50
+           focus-within:border-amber-500 focus-within:ring-amber-100 focus-within:bg-white;
+  }
+
+  /* ── Séparateur avec taux ── */
+  .swap-divider {
+    @apply flex items-center gap-3 my-4;
+  }
+  .swap-line {
+    @apply flex-1 h-px bg-gradient-to-r from-transparent via-slate-200 to-transparent;
+  }
+  .swap-badge {
+    @apply text-[11px] font-bold text-slate-500 bg-slate-100 border border-slate-200
+           px-3 py-1.5 rounded-full whitespace-nowrap;
+  }
+
+  .rate-hint {
+    @apply mt-4 text-center text-xs text-slate-500 bg-slate-50
+           rounded-xl py-2.5 px-3 border border-slate-100;
+  }
+
+  /* ── Panneau récapitulatif premium (toujours visible) ── */
+  .summary-panel {
+    @apply rounded-3xl overflow-hidden shadow-2xl text-white;
+    background: linear-gradient(160deg, #081229 0%, #0c1f4a 55%, #14295e 100%);
+    border: 1px solid rgba(251, 191, 36, 0.18);
+  }
+  .summary-head {
+    @apply px-6 pt-6 pb-5 text-center border-b border-white/10;
+    background: radial-gradient(ellipse at top, rgba(251, 191, 36, 0.08), transparent 65%);
+  }
+  .summary-badge {
+    @apply inline-block text-[10px] font-extrabold tracking-[0.22em]
+           text-amber-300 bg-amber-400/10 border border-amber-300/30
+           rounded-full px-3.5 py-1.5 mb-3;
+  }
+  .summary-title {
+    @apply text-lg font-extrabold tracking-tight;
+  }
+  .summary-sub {
+    @apply text-xs text-blue-200/80 mt-1;
+  }
+  .summary-body {
+    @apply px-6 py-5 space-y-3.5;
+  }
+  .summary-row {
+    @apply flex items-baseline justify-between gap-3 text-sm
+           pb-3 border-b border-dashed border-white/10;
+  }
+  .summary-row:last-of-type { @apply border-b-0 pb-0; }
+  .summary-row > span { @apply text-blue-100/80 font-medium; }
+  .summary-row > b {
+    @apply font-extrabold text-white tabular-nums text-right transition-colors duration-300;
+  }
+  .row-total > span { @apply text-white font-bold; }
+  .row-total > b { @apply text-amber-300 text-base; }
+  .comm-hint {
+    @apply not-italic text-[10px] text-blue-200/50 ml-1 font-normal;
+  }
+  .summary-hero {
+    @apply mt-3 rounded-2xl px-4 py-5 text-center;
+    background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(52, 211, 153, 0.08));
+    border: 1px solid rgba(110, 231, 183, 0.35);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  }
+  .summary-hero > span {
+    @apply block text-xs font-bold text-emerald-200 mb-1.5 tracking-wide;
+  }
+  .summary-hero > b {
+    @apply block text-3xl md:text-4xl font-extrabold text-emerald-300 tabular-nums
+           drop-shadow-sm transition-colors duration-300;
+  }
+  .summary-trust {
+    @apply flex items-center justify-center gap-4 px-4 py-3.5
+           text-[11px] font-bold text-blue-200/90
+           bg-white/5 border-t border-white/10;
+  }
+  .summary-trust > span + span {
+    @apply border-l border-white/10 pl-4;
+  }
+}
+
+/* ── Flash doré quand une valeur change ── */
+@keyframes valueFlash {
+  0%   { color: #fbbf24; transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+.value-flash {
+  animation: valueFlash 0.5s ease-out;
+}
+
+/* ═══════════════════════════════════════════════════════
+   🌍 IDENTITÉ PREMIUM PARTAGÉE — pages Africa & Services
+   ═══════════════════════════════════════════════════════ */
+@layer components {
+
+  /* Hero premium navy + or */
+  .hero-premium {
+    @apply text-white py-14 md:py-20;
+    background: linear-gradient(150deg, #050d1f 0%, #0c1f4a 50%, #1a3a7e 100%);
+  }
+
+  /* Têtes de section */
+  .section-head { @apply text-center mb-8 px-4; }
+  .section-badge {
+    @apply inline-block text-[10px] font-extrabold tracking-[0.25em]
+           rounded-full px-4 py-1.5 mb-3 border;
+  }
+  .badge-gold { @apply text-amber-600 bg-amber-50 border-amber-200; }
+  .badge-navy { @apply text-blue-700 bg-blue-50 border-blue-200; }
+  .section-title { @apply text-2xl md:text-4xl font-extrabold text-slate-800 tracking-tight; }
+  .section-title em { @apply not-italic text-blue-700; }
+  .section-sub { @apply text-slate-500 text-sm md:text-base mt-2 max-w-xl mx-auto; }
+
+  /* Cartes d'étapes (formulaires) */
+  .step-card { @apply bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden; }
+  .step-head {
+    @apply px-5 py-4 flex items-center justify-between gap-3;
+    background: linear-gradient(120deg, #081229 0%, #12295c 100%);
+  }
+  .step-num {
+    @apply w-8 h-8 rounded-full flex items-center justify-center
+           text-sm font-extrabold text-slate-900 flex-shrink-0 shadow;
+    background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  }
+  .step-title { @apply text-white font-bold; }
+
+  /* Tableaux premium */
+  .premium-table-wrap { @apply overflow-x-auto rounded-3xl shadow-lg border border-slate-200 bg-white; }
+  .premium-table { @apply w-full text-sm; }
+  .premium-table thead tr {
+    @apply text-white;
+    background: linear-gradient(120deg, #081229 0%, #14295e 100%);
+  }
+  .premium-table th { @apply py-3.5 px-4 font-bold text-xs uppercase tracking-wider; }
+  .premium-table td { @apply py-3 px-4; }
+
+  /* Bouton navy (CTA secondaire) */
+  .btn-navy {
+    @apply block w-full text-center text-white font-bold py-3 px-6 rounded-xl
+           transition-all shadow-lg hover:shadow-xl active:scale-[0.98];
+    background: linear-gradient(135deg, #0a1a3a 0%, #1d3a7a 100%);
+  }
+
+  /* Accordéons premium */
+  .acc-summary { @apply cursor-pointer max-w-5xl mx-auto px-4 py-6 flex justify-between items-center list-none; }
+  .acc-title { @apply text-xl md:text-2xl font-extrabold text-slate-800 flex items-center gap-2 tracking-tight; }
+  .acc-arrow { @apply text-amber-500 text-2xl select-none; }
+
+  /* Comment ça marche || Comment déposer — une seule ligne */
+  .guide-line {
+    @apply grid grid-cols-2 items-start bg-white/95;
+  }
+  .guide-col > summary {
+    @apply w-full px-3 sm:px-5 py-5;
+  }
+  .guide-col .acc-title {
+    @apply text-sm sm:text-base md:text-lg;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════
+   🌐 HERO EMPIRE — globe + proposition de valeur + simulateur glass
+   ═══════════════════════════════════════════════════════ */
+@layer components {
+  .hero-empire {
+    @apply relative overflow-hidden text-white;
+    background:
+      radial-gradient(ellipse 60% 50% at 78% 20%, rgba(251, 191, 36, 0.10), transparent 60%),
+      radial-gradient(ellipse 55% 45% at 12% 85%, rgba(37, 99, 235, 0.16), transparent 60%),
+      linear-gradient(155deg, #040b1e 0%, #081229 45%, #0c1f4a 100%);
+  }
+  .globe-stage {
+    @apply relative mx-auto mb-8 w-full max-w-[320px] lg:mx-0 lg:max-w-[440px];
+  }
+  .globe-banner {
+    @apply mb-2 rounded-2xl border border-white/15 bg-[#071226]/80 px-3 py-2.5 text-center backdrop-blur;
+  }
+  .globe-banner-title {
+    @apply text-[11px] sm:text-xs font-extrabold tracking-wide text-white;
+  }
+  .globe-banner-sub { @apply text-[10px] text-blue-200/70 mt-0.5; }
+  .globe-legend {
+    @apply mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[10px] sm:text-[11px] font-semibold text-blue-100;
+  }
+  .legend-gold, .legend-cyan {
+    @apply inline-block w-2 h-2 rounded-full mr-1 align-middle;
+  }
+  .legend-gold { background: #fbbf24; box-shadow: 0 0 8px #fbbf24; }
+  .legend-cyan { background: #22d3ee; box-shadow: 0 0 8px #22d3ee; }
+  .globe-view {
+    @apply relative w-full aspect-square;
+  }
+  .hero-globe-canvas {
+    @apply block w-full h-full;
+    touch-action: none;
+    cursor: grab;
+  }
+  .hero-globe-canvas:active { cursor: grabbing; }
+  .globe-controls {
+    @apply mt-2 flex items-center justify-center gap-1.5;
+  }
+  .globe-controls button {
+    @apply w-9 h-9 rounded-full border border-white/20 bg-[#071226]/80 text-blue-50 text-base font-bold
+           hover:border-amber-300/70 hover:text-amber-200 transition-colors;
+  }
+  .globe-controls button[aria-pressed="true"] {
+    @apply border-amber-300 text-amber-200 bg-amber-400/15;
+  }
+  .globe-hint {
+    @apply mt-2 text-center text-[10px] sm:text-[11px] font-semibold leading-relaxed tracking-wide text-blue-200/70;
+  }
+  .globe-tip {
+    @apply absolute z-20 w-[210px] -translate-x-1/2 -translate-y-[115%] rounded-2xl border border-amber-300/40
+           bg-[#071226]/95 p-3 text-left shadow-2xl backdrop-blur;
+    pointer-events: auto;
+  }
+  .globe-tip.is-docked {
+    left: 8px !important;
+    right: 8px;
+    bottom: 8px;
+    top: auto !important;
+    width: auto;
+    transform: none;
+  }
+  .globe-tip-kicker { @apply text-[10px] font-bold uppercase tracking-wider text-amber-300; }
+  .globe-tip-title { @apply text-sm font-extrabold text-white mt-0.5; }
+  .globe-tip-q { @apply text-xs text-blue-100/80 mt-1; }
+  .globe-tip-actions { @apply mt-2 grid grid-cols-1 gap-1.5; }
+  .globe-tip-actions button {
+    @apply rounded-lg px-2 py-1.5 text-[11px] font-extrabold text-slate-900;
+    background: linear-gradient(135deg, #fde68a, #f59e0b);
+  }
+  .globe-tip-actions button[data-flow="receive"] {
+    @apply text-slate-900;
+    background: linear-gradient(135deg, #a5f3fc, #22d3ee);
+  }
+  .dest-banner {
+    @apply flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3;
+  }
+  .dest-banner span { @apply text-[11px] font-extrabold uppercase tracking-wider text-amber-700; }
+  .dest-banner strong { @apply text-sm font-extrabold text-slate-800; }
+  .converter-pop { animation: converterPop 0.7s ease; }
+
+  /* Badge pilule au-dessus du titre */
+  .hero-pill {
+    @apply inline-flex items-center gap-2 text-[11px] font-extrabold tracking-[0.18em]
+           text-blue-100 bg-white/5 border border-blue-300/25 rounded-full px-4 py-2 backdrop-blur;
+  }
+  .hero-pill .dot-live {
+    @apply w-2 h-2 rounded-full bg-emerald-400;
+    box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.7);
+    animation: dotPulse 2s infinite;
+  }
+
+  /* Liste de réassurance */
+  .hero-check {
+    @apply flex items-center gap-3 text-sm md:text-[15px] font-medium text-blue-50/95;
+  }
+  .hero-check-icon {
+    @apply w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0
+           text-slate-900 font-extrabold text-xs shadow-md;
+    background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  }
+
+  /* Trustpilot */
+  .tp-stars { @apply inline-flex gap-1; }
+  .tp-star {
+    @apply w-6 h-6 flex items-center justify-center text-white text-sm font-bold rounded-[3px];
+    background: #00b67a;
+  }
+  .avatar-stack { @apply flex -space-x-2.5; }
+  .avatar-stack > span {
+    @apply w-8 h-8 rounded-full border-2 border-[#081229]
+           flex items-center justify-center text-[10px] font-extrabold text-white;
+  }
+
+  /* Badges de confiance */
+  .trust-badge {
+    @apply inline-flex items-center gap-1.5 text-[11px] font-bold
+           bg-white/5 border border-white/15 rounded-lg px-3 py-1.5 text-blue-100 backdrop-blur;
+  }
+
+  /* ── Panneau verre dépoli autour du formulaire du hero ── */
+  .glass-sim {
+    @apply relative rounded-3xl p-5 md:p-6 backdrop-blur-xl;
+    background: linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.04));
+    border: 1px solid rgba(251, 191, 36, 0.28);
+    box-shadow:
+      0 24px 60px -12px rgba(0, 0, 0, 0.55),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  }
+  .glass-sim::before {
+    content: '';
+    @apply absolute inset-x-6 top-0 h-px;
+    background: linear-gradient(to right, transparent, rgba(251, 191, 36, 0.7), transparent);
+  }
+}
+
+@keyframes converterPop {
+  0% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.55); }
+  100% { box-shadow: 0 0 0 16px rgba(251, 191, 36, 0); }
+}
+@keyframes dotPulse {
+  0% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.55); }
+  70% { box-shadow: 0 0 0 7px rgba(52, 211, 153, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(52, 211, 153, 0); }
+}
+
+/* ═══════════════════════════════════════════════════════
+   💬 DIALOGUE WHATSAPP · ❓ FAQ PREMIUM · ✨ HALO SIMULATEUR
+   ═══════════════════════════════════════════════════════ */
+@layer components {
+
+  /* ── Dialogue de contact WhatsApp ── */
+  .wa-dialog-backdrop {
+    @apply fixed inset-0 z-[9998] flex items-end sm:items-center justify-center p-3 sm:p-6;
+    background: rgba(3, 8, 22, 0.72);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+  }
+  .wa-dialog-panel {
+    @apply w-full max-w-lg rounded-[1.75rem] overflow-hidden shadow-2xl text-white;
+    background: linear-gradient(160deg, #081229 0%, #0c1f4a 60%, #14295e 100%);
+    border: 1px solid rgba(251, 191, 36, 0.35);
+    animation: waDialogIn 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .wa-dialog-head {
+    @apply flex items-center gap-3 px-5 sm:px-6 py-4 border-b border-white/10;
+    background: radial-gradient(ellipse at top left, rgba(37, 211, 102, 0.14), transparent 60%);
+  }
+  .wa-dialog-icon {
+    @apply w-11 h-11 rounded-2xl flex items-center justify-center text-white flex-shrink-0 shadow-lg;
+    background: linear-gradient(135deg, #25D366, #17a94f);
+  }
+  .wa-dialog-title { @apply font-extrabold text-base tracking-tight; }
+  .wa-dialog-sub { @apply text-xs text-blue-200/70 mt-0.5; }
+  .wa-dialog-close {
+    @apply ml-auto w-9 h-9 rounded-full flex items-center justify-center text-xl font-bold
+           text-blue-100/80 hover:text-white hover:bg-white/10 transition-all flex-shrink-0;
+  }
+  .wa-dialog-body { @apply px-5 sm:px-6 py-5 space-y-3; }
+  .wa-context-chip {
+    @apply inline-block text-[11px] font-bold text-amber-300 bg-amber-400/10
+           border border-amber-300/30 rounded-full px-3 py-1.5 max-w-full truncate;
+  }
+  .wa-dialog-label { @apply block text-sm font-bold text-blue-50; }
+  .wa-dialog-textarea {
+    @apply w-full rounded-2xl bg-[#050d1f]/70 border border-white/15 px-4 py-3
+           text-white placeholder-white/30 outline-none transition-all resize-y
+           focus:border-amber-400/70 focus:ring-4 focus:ring-amber-400/15;
+  }
+  .wa-textarea-error { @apply border-red-400/80 focus:border-red-400 focus:ring-red-400/20; }
+  .wa-dialog-error { @apply text-xs font-semibold text-red-300; }
+  .wa-dialog-hint { @apply text-[11px] text-blue-200/60; }
+  .wa-dialog-actions {
+    @apply flex gap-3 px-5 sm:px-6 pb-5;
+  }
+  .wa-btn-cancel {
+    @apply px-5 py-3 rounded-xl font-bold text-sm text-blue-100
+           border border-white/20 hover:bg-white/10 transition-all active:scale-95;
+  }
+  .wa-btn-send {
+    @apply flex-1 inline-flex items-center justify-center gap-2 py-3 px-5 rounded-xl
+           font-extrabold text-sm text-white shadow-lg transition-all active:scale-[0.98]
+           hover:shadow-xl;
+    background: linear-gradient(135deg, #25D366, #17a94f);
+  }
+  .wa-shake { animation: waShake 0.4s ease; }
+
+  /* ── FAQ premium ── */
+  .faq-card {
+    @apply bg-white rounded-2xl border border-slate-200 shadow-sm mb-3 overflow-hidden
+           transition-all duration-300 hover:shadow-lg hover:border-amber-300;
+  }
+  .faq-q { @apply flex items-center gap-3.5 cursor-pointer list-none px-5 sm:px-6 py-4; }
+  .faq-num {
+    @apply w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0
+           text-xs font-extrabold text-slate-900 shadow;
+    background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+    font-variant-numeric: tabular-nums;
+  }
+  .faq-qtext { @apply font-extrabold text-slate-800 text-[15px] sm:text-base tracking-tight; }
+  .faq-plus {
+    @apply ml-auto w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0
+           text-lg font-extrabold text-amber-600 bg-amber-50 border border-amber-200
+           transition-transform duration-300;
+  }
+  .faq-a { @apply px-5 sm:px-6 pb-5 pt-1; }
+  .faq-a p {
+    @apply text-sm text-slate-600 leading-relaxed border-t border-dashed border-amber-200/80 pt-3.5;
+  }
+  .faq-line-wrap { @apply bg-white/95 py-12 md:py-14 border-t border-slate-200; }
+  .faq-line {
+    @apply grid grid-cols-1 md:grid-cols-3 gap-4;
+  }
+  .faq-col {
+    @apply bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex flex-col gap-5;
+  }
+  .faq-col h3 {
+    @apply flex items-start gap-2 font-extrabold text-slate-800 text-[15px] tracking-tight;
+  }
+  .faq-col h3 span {
+    @apply inline-flex items-center justify-center w-7 h-7 rounded-full text-[11px] font-extrabold text-slate-900 flex-shrink-0;
+    background: linear-gradient(135deg, #fcd34d 0%, #f59e0b 100%);
+  }
+  .faq-col p { @apply text-sm text-slate-600 leading-relaxed mt-1.5; }
+
+  details.faq-card[open] { @apply border-amber-400 shadow-lg; }
+  details.faq-card[open] > summary { @apply bg-amber-50/70; }
+  details.faq-card[open] .faq-plus { transform: rotate(45deg); }
+}
+
+@keyframes waDialogIn {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@keyframes waShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
+@keyframes haloPulse {
+  0%, 100% { opacity: 0.65; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+
+/* Halo circulaire lumineux autour du panneau simulateur du hero */
+.glass-sim::after {
+  content: '';
+  position: absolute;
+  inset: -30px -24px;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 72% 12%, rgba(251, 191, 36, 0.30) 0%, rgba(251, 191, 36, 0.10) 38%, transparent 68%);
+  filter: blur(14px);
+  z-index: -1;
+  pointer-events: none;
+  animation: haloPulse 5s ease-in-out infinite;
+}
+/* Hero plus compact : le formulaire ne doit pas étirer la page */
+#converter-container .cta-info-banner { margin-bottom: 1rem; }
+#converter-container .amount-card { padding: 1.25rem; }
+
+.sim-jump-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0.55rem 1rem 0.7rem;
+  padding: 0.7rem 1rem;
+  border-radius: 0.85rem;
+  font-weight: 800;
+  font-size: 0.95rem;
+  color: #0f172a;
+  background: linear-gradient(135deg, #fcd34d, #f59e0b);
+  box-shadow: 0 10px 24px -12px rgba(245, 158, 11, 0.95);
+}
+.sim-cta.is-hidden { display: none !important; }
+@media (min-width: 1280px) {
+  .sim-jump-bar { display: none; }
+}
+
+.terms-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+  padding: 0.75rem;
+  border-radius: 0.85rem;
+  background: #fff;
+  border: 1px solid #fcd34d;
+  color: #1e293b;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.35;
+  cursor: pointer;
+}
+.terms-check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.1rem;
+  flex-shrink: 0;
+  accent-color: #d97706;
+}
+
+.cash-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  background: #f8fafc;
+  cursor: zoom-in;
+}
+.cash-thumb img {
+  display: block;
+  width: 100%;
+  max-height: 11rem;
+  object-fit: contain;
+  background: #fff;
+}
+.cash-thumb span {
+  position: absolute;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  background: rgba(15, 23, 42, 0.78);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 0.3rem 0.6rem;
+  border-radius: 999px;
+}
+.cash-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(0, 0, 0, 0.92);
+  display: flex;
+  flex-direction: column;
+}
+.cash-lb-bar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+.cash-lb-bar button {
+  min-width: 2.5rem;
+  height: 2.5rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+.cash-lb-close {
+  background: #ef4444 !important;
+  font-size: 0.95rem !important;
+}
+.cash-lb-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 1rem 1.25rem;
+}
+.cash-lb-stage img {
+  max-width: min(92vw, 920px);
+  max-height: 78vh;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  transform-origin: center center;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.rate-hint-short { display: none; }
+
+@media (max-width: 1023px) {
+  .globe-stage {
+    max-width: 8.75rem;
+    margin-bottom: 0.35rem;
+  }
+  .globe-banner { margin-bottom: 0.2rem; padding: 0.28rem 0.4rem; }
+  .globe-banner-title { font-size: 8px; line-height: 1.25; letter-spacing: 0; }
+  .globe-banner-sub, .globe-hint, .globe-legend { display: none; }
+  .rate-hint-long { display: none; }
+  .rate-hint-short { display: inline; }
+  .globe-legend { margin-top: 0.15rem; font-size: 7px; gap: 0.2rem 0.35rem; }
+  .globe-controls { margin-top: 0.2rem; gap: 0.2rem; }
+  .globe-controls button { width: 1.45rem; height: 1.45rem; font-size: 0.7rem; }
+  .hero-grid { padding-top: 0.75rem; padding-bottom: 0.85rem; gap: 1rem; }
+  #converter-container .cta-info-banner { margin-bottom: 0.5rem; padding: 0.55rem; }
+  #converter-container .amount-card { padding: 0.7rem; border-radius: 1rem; }
+  #converter-container .step-label { margin-bottom: 0.4rem; letter-spacing: 0.08em; }
+  #converter-container .amount-field { padding: 0.4rem 0.6rem; border-radius: 0.8rem; }
+  #converter-container .amount-label { margin-bottom: 0; font-size: 9px; }
+  #converter-container .amount-input { font-size: 1.15rem; }
+  #converter-container .rate-hint { margin-top: 0.45rem; padding: 0.35rem 0.5rem; font-size: 10px; }
+  #converter-container .dir-btn { padding: 0.4rem 0.35rem; }
+  #converter-container .dir-toggle { padding: 0.3rem; }
+  #converter-container .summary-head { padding: 0.7rem 0.8rem 0.55rem; }
+  #converter-container .summary-badge { margin-bottom: 0.35rem; }
+  #converter-container .summary-body { padding: 0.65rem 0.8rem; }
+  #converter-container .summary-body > :not([hidden]) ~ :not([hidden]) { margin-top: 0.45rem; }
+  #converter-container .summary-row { padding-bottom: 0.4rem; }
+  #converter-container .summary-hero { margin-top: 0.4rem; padding: 0.55rem 0.7rem; }
+  #converter-container .summary-hero > b { font-size: 1.45rem; }
 }
 
 @layer utilities {

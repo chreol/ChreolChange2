@@ -7,14 +7,29 @@ import paypalImg   from '@/../assets/paypal.webp';
 import mtnLogo     from '@/../assets/Mtn_Money.webp';
 import orangeLogo  from '@/../assets/oange_Money.webp';
 import envoiImg    from '@/../assets/envoi_d_argent.webp';
+import irisImg     from '@/../assets/iris_payment.webp';
+import alphaImg    from '@/../assets/alpha_bank.webp';
+import piraeuImg   from '@/../assets/pireaus_bank.webp';
+import zenImg      from '@/../assets/Zen_bank.webp';
 
 const NET_LOGO: Record<string, string> = { MTN: mtnLogo, Orange: orangeLogo };
-import irisImg from '@/../assets/iris_payment.webp';
-import alphaImg from '@/../assets/alpha_bank.webp';
-import piraeuImg from '@/../assets/pireaus_bank.webp';
-import zenImg from '@/../assets/Zen_bank.webp';
 
 type PaymentMethod = 'cash' | 'iris' | 'bank' | 'paypal' | 'zen' | null;
+type PayoutMethod = 'bank' | 'iris' | 'cash' | null;
+
+const RESTAURANT = {
+  title: 'Restaurant Pakistanais — Tenedou 4',
+  line: 'Tenedou 4, Platia Amerikis, 11252 Athènes, Grèce',
+  maps: 'https://www.google.com/maps/search/?api=1&query=Tenedou+4+Platia+Amerikis+11252+Athens',
+};
+
+const mapsLink = () =>
+  `<a href="${RESTAURANT.maps}" target="_blank" rel="noopener noreferrer"
+      class="inline-flex items-center gap-1.5 mt-2 text-sm font-extrabold text-blue-700 underline underline-offset-2">
+     📍 Ouvrir la localisation Google Maps
+   </a>`;
+
+const WA_ICON = `<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004c-1.775 0-3.548-.534-5.058-1.597l-.22-.155-2.33.61.62-2.27-.148-.236c-.99-1.577-1.514-3.397-1.514-5.268 0-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>`;
 
 export interface ConverterOptions {
   networks?: string[];   // Available networks (default: ['Orange', 'MTN'])
@@ -29,12 +44,15 @@ export class Converter {
   private selectedPayment: PaymentMethod = null;
   private selectedNetwork: string | null = null;
   private opts: ConverterOptions;
+  private escBound = false;
+  private destinationLabel = '';
+  private payout: PayoutMethod = null;
+  private ussdCodes = { mtn: '', orange: '' };
 
   constructor(container: HTMLElement, opts: ConverterOptions = {}) {
     this.container = container;
     this.opts = { networks: opts.networks ?? ['Orange', 'MTN'], countryName: opts.countryName };
-    this.render();
-    this.bindEvents();
+    this.render(); // render() programme déjà bindEvents()
   }
 
   private render(): void {
@@ -42,235 +60,318 @@ export class Converter {
     const nets = this.opts.networks!;
 
     this.container.innerHTML = `
-      <div class="space-y-5">
-
-        <!-- Toggle Direction -->
-        <div class="flex justify-center">
-          <div class="bg-gray-200 p-1 rounded-2xl inline-flex shadow-inner w-full max-w-md">
-            <button data-dir="EUR_TO_CFA"
-                    class="flex-1 px-4 py-3 rounded-xl font-bold text-sm md:text-base transition-all duration-300 ${
-                      isEURToCFA ? 'bg-amber-500 text-gray-900 shadow-lg scale-105' : 'text-gray-600 hover:text-gray-900'
-                    }">
-              <div class="flex flex-col items-center"><span>💶 EUR → CFA</span><span class="text-xs font-normal mt-1">Envoi Afrique</span></div>
-            </button>
-            <button data-dir="CFA_TO_EUR"
-                    class="flex-1 px-4 py-3 rounded-xl font-bold text-sm md:text-base transition-all duration-300 ${
-                      this.direction === 'CFA_TO_EUR' ? 'bg-amber-500 text-gray-900 shadow-lg scale-105' : 'text-gray-600 hover:text-gray-900'
-                    }">
-              <div class="flex flex-col items-center"><span>🌍 CFA → EUR</span><span class="text-xs font-normal mt-1">Reçu Europe</span></div>
-            </button>
+      <!-- ══════════ Bandeau CTA — Informations à l'entrée ══════════ -->
+      <div class="cta-info-banner">
+        <div class="flex items-center gap-3">
+          <span class="cta-info-icon">💬</span>
+          <div>
+            <p class="font-extrabold text-sm">Une question avant de commencer ?</p>
+            <p class="text-xs text-blue-200/90 mt-0.5">Informations, tarifs et disponibilités — réponse sur WhatsApp, 7j/7 de 8h à 22h</p>
           </div>
         </div>
+        <button type="button" data-wa-contact data-wa-context="Demande d'informations — avant de commencer (simulateur)" class="btn-gold flex-shrink-0">
+          ${WA_ICON}
+          <span>Demander des informations</span>
+        </button>
+      </div>
 
-        <!-- ÉTAPE 1 — Montant -->
-        <div class="bg-gray-50 rounded-xl p-4 border border-gray-200">
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3">
-            Étape 1 — Entrez le montant
-          </p>
-          <div class="space-y-3">
-            <div class="space-y-1">
-              <label class="block text-sm font-bold text-gray-700">
-                ${isEURToCFA ? 'Montant en EUROS à envoyer' : 'Montant reçu en EUR (après commission)'}
-              </label>
-              <div class="relative">
-                <input type="number" id="eur-input" min="0" step="0.01" placeholder="0"
-                       class="input-field w-full pr-16 text-lg font-semibold bg-white focus:ring-4 focus:ring-blue-100 transition-all"/>
-                <span class="absolute right-4 top-1/2 -translate-y-1/2 bg-gray-200 px-3 py-1 rounded-lg text-sm font-bold text-gray-700 select-none">€</span>
+      <!-- ══════════ Grille : saisie + récapitulatif + étapes ══════════ -->
+      <div class="grid lg:grid-cols-5 gap-6 items-start">
+
+        <!-- ──── Colonne saisie ──── -->
+        <div class="lg:col-span-3 lg:row-start-1 space-y-5">
+
+          <!-- Toggle Envoi / Retrait -->
+          <div class="flex justify-center">
+            <div class="dir-toggle">
+              <button data-dir="EUR_TO_CFA" class="dir-btn ${isEURToCFA ? 'dir-btn-active' : ''}">
+                <span class="text-base font-extrabold">💶 Envoi</span>
+                <span class="text-[11px] font-medium opacity-80">EUR → CFA · Vers l'Afrique</span>
+              </button>
+              <button data-dir="CFA_TO_EUR" class="dir-btn ${!isEURToCFA ? 'dir-btn-active' : ''}">
+                <span class="text-base font-extrabold">🌍 Retrait</span>
+                <span class="text-[11px] font-medium opacity-80">CFA → EUR · Vers l'Europe</span>
+              </button>
+            </div>
+          </div>
+
+          ${this.destinationLabel ? `
+          <div class="dest-banner">
+            <span>${isEURToCFA ? 'Envoi EUR → CFA' : 'Retrait CFA → EUR'}</span>
+            <strong>${this.destinationLabel}</strong>
+          </div>` : ''}
+
+          <!-- ÉTAPE 1 — Montant (EUR ou CFA XAF) -->
+          <div class="amount-card">
+            <p class="step-label">Étape 1 — Entrez le montant en EUR ou en CFA XAF</p>
+
+            <div class="amount-field">
+              <div>
+                <label for="eur-input" class="amount-label">
+                  ${isEURToCFA ? 'Euros à envoyer' : 'Euros à recevoir'}
+                </label>
+                <input type="number" id="eur-input" min="0" step="0.01" placeholder="0,00"
+                       inputmode="decimal" class="amount-input"/>
               </div>
+              <span class="currency-pill pill-eur">€ EUR</span>
             </div>
-            <div class="text-center">
-              <span class="inline-block bg-gray-200 text-gray-600 px-4 py-1 rounded-full text-sm font-bold">OU / SINON</span>
+
+            <!-- Budget total, commission incluse -->
+            <div class="amount-field amount-field-total">
+              <div>
+                <label for="total-input" class="amount-label">
+                  ${isEURToCFA
+                    ? 'Budget total · commission incluse'
+                    : 'Valeur totale · commission incluse'}
+                </label>
+                <input type="number" id="total-input" min="0" step="0.01" placeholder="Ex : 150"
+                       inputmode="decimal" class="amount-input"/>
+              </div>
+              <span class="currency-pill pill-total">€ TOTAL</span>
             </div>
-            <div class="space-y-1">
-              <label class="block text-sm font-bold text-gray-700">
-                ${isEURToCFA ? 'Montant reçu en CFA' : 'Montant en CFA à déposer'}
-              </label>
-              <div class="relative">
+
+            <div class="swap-divider">
+              <span class="swap-line"></span>
+              <span class="swap-badge">⇅ Taux ${isEURToCFA ? '1 € = 650 FCFA' : '660 FCFA = 1 €'}</span>
+              <span class="swap-line"></span>
+            </div>
+
+            <div class="amount-field">
+              <div>
+                <label for="cfa-input" class="amount-label">
+                  ${isEURToCFA ? 'CFA XAF reçus par le bénéficiaire' : 'CFA XAF à déposer'}
+                </label>
                 <input type="number" id="cfa-input" min="0" step="100" placeholder="0"
-                       class="input-field w-full pr-20 text-lg font-semibold bg-white focus:ring-4 focus:ring-amber-100 transition-all"/>
-                <span class="absolute right-4 top-1/2 -translate-y-1/2 bg-amber-100 px-3 py-1 rounded-lg text-sm font-bold text-amber-800 select-none">FCFA</span>
+                       inputmode="numeric" class="amount-input"/>
               </div>
+              <span class="currency-pill pill-cfa">CFA XAF</span>
+            </div>
+
+            <p class="rate-hint">
+              <span class="rate-hint-long">🔒 Taux garanti · Commission transparente <strong>3 € par tranche de 100 €</strong> ·
+              Entrez votre <strong>budget total</strong> : la part transférée et la commission s'affichent séparément</span>
+              <span class="rate-hint-short">🔒 3 € / 100 € · le total sépare le transfert et la commission</span>
+            </p>
+          </div>
+        </div>
+
+        <!-- ──── Récapitulatif premium — toujours visible ──── -->
+        <div class="lg:col-span-2 lg:row-start-1 lg:row-span-2">
+          <div id="result-display" class="summary-panel lg:sticky lg:top-24">
+            <div class="summary-head">
+              <span class="summary-badge">📊 RÉCAPITULATIF EN DIRECT</span>
+              <h3 class="summary-title">${isEURToCFA ? 'Votre envoi EUR → CFA' : 'Votre retrait CFA → EUR'}</h3>
+              <p class="summary-sub">Tous les éléments sous vos yeux, sans surprise.</p>
+            </div>
+            <div class="summary-body">
+              <div class="summary-row">
+                <span>Taux appliqué</span>
+                <b id="res-rate">${isEURToCFA ? '1 EUR = 650 FCFA' : '660 FCFA = 1 EUR'}</b>
+              </div>
+              <div class="summary-row">
+                <span>${isEURToCFA ? 'Montant envoyé <em class="comm-hint">sans commission</em>' : 'Vous déposez'}</span>
+                <b id="res-sent">—</b>
+              </div>
+              ${isEURToCFA ? `
+              <div class="summary-row">
+                <span>Commission <em class="comm-hint">3 € / 100 €</em></span>
+                <b id="res-commission">—</b>
+              </div>
+              <div class="summary-row row-total">
+                <span>Total à payer <em class="comm-hint">avec commission</em></span>
+                <b id="res-total">—</b>
+              </div>
+              ` : `
+              <div class="summary-row">
+                <span>Équivalent brut <em class="comm-hint">commission incluse</em></span>
+                <b id="res-gross">—</b>
+              </div>
+              <div class="summary-row">
+                <span>Commission <em class="comm-hint">3 € / 100 €</em></span>
+                <b id="res-commission">—</b>
+              </div>
+              `}
+              <div class="summary-hero">
+                <span>${isEURToCFA ? '🎁 Le bénéficiaire reçoit' : '🎁 Vous recevez <em class="comm-hint">commission déduite</em>'}</span>
+                <b id="res-received">—</b>
+              </div>
+              ${!isEURToCFA ? `<p class="text-[11px] text-blue-200/70 text-center italic">* Montant net arrondi à l'euro inférieur</p>` : ''}
+            </div>
+            <div class="summary-trust">
+              <span>⚡ Reçu dès 5 min</span>
+              <span>🔒 Sécurisé</span>
+              <span>✅ 7j/7 · 8h–22h</span>
             </div>
           </div>
         </div>
 
-        <!-- Résultat -->
-        <div id="result-display" class="hidden space-y-3 bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-5 border-2 border-blue-200 shadow">
-          <h4 class="font-bold text-gray-800 flex items-center gap-2 border-b border-blue-200 pb-2">
-            <span class="bg-blue-600 text-white px-2 py-1 rounded-lg text-sm">📊</span> Détails de la transaction
-          </h4>
-          <div class="space-y-2">
-            <div class="flex justify-between items-center bg-white rounded-lg p-3 shadow-sm">
-              <span class="text-gray-600 font-medium text-sm">${isEURToCFA ? '💰 Vous envoyez :' : '📥 Vous déposez :'}</span>
-              <span class="font-bold text-gray-900" id="res-sent"></span>
-            </div>
-            <div class="flex justify-between items-center bg-amber-50 rounded-lg p-3 border border-amber-200">
-              <span class="text-amber-800 font-medium text-sm">📊 Commission :</span>
-              <span class="font-bold text-amber-700 text-sm" id="res-commission"></span>
-            </div>
-            ${isEURToCFA ? `
-            <div class="flex justify-between items-center bg-blue-100 rounded-lg p-3 border border-blue-300">
-              <span class="text-blue-900 font-bold text-sm">💵 Total à payer :</span>
-              <span class="font-bold text-blue-700 text-lg" id="res-total"></span>
-            </div>` : ''}
-            <div class="flex justify-between items-center bg-green-100 rounded-lg p-4 border-2 border-green-300">
-              <span class="text-green-800 font-bold">🎁 ${isEURToCFA ? 'Il reçoit :' : 'Vous recevez :'}</span>
-              <span class="font-bold text-green-700 text-2xl" id="res-received"></span>
-            </div>
-          </div>
-          ${!isEURToCFA ? `<p class="text-xs text-gray-500 text-center italic">* Montant arrondi à l'unité inférieure</p>` : ''}
-        </div>
-
-        ${isEURToCFA ? `
-        <!-- ÉTAPE 2 — Bénéficiaire -->
-        <div id="benef-section" class="hidden bg-blue-50 rounded-xl p-4 border-2 border-blue-200 space-y-3">
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">
-            Étape 2 — Informations du bénéficiaire
-          </p>
-          <div class="space-y-3">
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">👤 Nom et Prénom</label>
-              <input id="benef-name" type="text" placeholder="Ex: Jean DUPONT"
-                     class="input-field w-full bg-white focus:ring-4 focus:ring-blue-100"/>
-            </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-1">📱 Numéro de téléphone</label>
-              <div class="relative">
-                <input id="benef-phone" type="tel" maxlength="9" placeholder="Ex: 655123456"
-                       class="input-field w-full bg-white focus:ring-4 focus:ring-blue-100 pr-20"/>
-                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 select-none">max 9</span>
+        <!-- ──── Étapes 2 → 4 (Envoi EUR → CFA) ──── -->
+        <div class="lg:col-span-3 lg:row-start-2 space-y-5">
+          ${isEURToCFA ? `
+          <!-- ÉTAPE 2 — Bénéficiaire -->
+          <div id="benef-section" class="hidden bg-blue-50/70 rounded-2xl p-5 border border-blue-200 space-y-3 shadow-sm">
+            <p class="step-label text-blue-400">
+              Étape 2 — Informations du bénéficiaire
+            </p>
+            <div class="space-y-3">
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">👤 Nom et Prénom</label>
+                <input id="benef-name" type="text" placeholder="Ex: Jean DUPONT"
+                       class="input-field w-full bg-white focus:ring-4 focus:ring-blue-100"/>
               </div>
-              <p id="phone-error" class="text-xs text-red-500 mt-1 hidden">Le numéro doit comporter 9 chiffres</p>
-            </div>
-            <div>
-              <label class="block text-sm font-semibold text-gray-700 mb-2">📶 Réseau Mobile</label>
-              <div class="flex gap-3 flex-wrap">
-                ${nets.map(net => {
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-1">📱 Numéro de téléphone</label>
+                <div class="relative">
+                  <input id="benef-phone" type="tel" maxlength="9" placeholder="Ex: 655123456"
+                         class="input-field w-full bg-white focus:ring-4 focus:ring-blue-100 pr-20"/>
+                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 select-none">max 9</span>
+                </div>
+                <p id="phone-error" class="text-xs text-red-500 mt-1 hidden">Le numéro doit comporter 9 chiffres</p>
+              </div>
+              <div>
+                <label class="block text-sm font-semibold text-gray-700 mb-2">📶 Réseau Mobile</label>
+                <div class="flex gap-3 flex-wrap">
+                  ${nets.map(net => {
               const logo = NET_LOGO[net];
               const imgOrEmoji = logo
                 ? `<img src="${logo}" alt="${net}" class="w-8 h-8 object-contain flex-shrink-0" onerror="this.outerHTML='<span class=&quot;text-xl&quot;>📶</span>'"/>`
                 : `<span class="text-xl">📶</span>`;
               return `
-                  <button data-network="${net}"
-                          class="net-btn flex items-center gap-2 px-3 py-2.5 rounded-xl border-2 border-gray-200
-                                 hover:border-amber-500 hover:bg-amber-50 transition-all font-semibold text-sm text-gray-700">
-                    ${imgOrEmoji}
-                    <span>${net === 'MTN' ? 'MTN MoMo' : net === 'Orange' ? 'Orange Money' : net}</span>
-                  </button>`;
+                    <button data-network="${net}"
+                            class="net-btn flex items-center gap-2 px-3 py-2.5 rounded-xl border-2 border-gray-200 bg-white
+                                   hover:border-amber-500 hover:bg-amber-50 transition-all font-semibold text-sm text-gray-700">
+                      ${imgOrEmoji}
+                      <span>${net === 'MTN' ? 'MTN MoMo' : net === 'Orange' ? 'Orange Money' : net}</span>
+                    </button>`;
             }).join('')}
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- ÉTAPE 3 — Mode de paiement -->
-        <div id="payment-section" class="hidden">
-          <div class="bg-green-50 rounded-xl p-4 border-2 border-green-200 space-y-3">
-            <p class="text-xs font-bold text-gray-500 uppercase tracking-wider">
-              Étape 3 — Mode de paiement
+          <!-- ÉTAPE 3 — Mode de paiement -->
+          <div id="payment-section" class="hidden">
+            <div class="bg-green-50/70 rounded-2xl p-5 border border-green-200 space-y-3 shadow-sm">
+              <p class="step-label text-green-500">
+                Étape 3 — Mode de paiement
+              </p>
+              <p class="text-xs text-gray-500">Comment nous envoyez-vous l'argent depuis la Grèce/Europe ?</p>
+              <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+                <button data-payment="cash"
+                        class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-green-500 hover:bg-green-50 transition-all text-center">
+                  <span class="text-2xl">💵</span>
+                  <span class="text-xs font-bold text-gray-700">Cash</span>
+                  <span class="text-xs text-gray-400">Athènes</span>
+                </button>
+                <button data-payment="iris"
+                        class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-blue-500 hover:bg-blue-50 transition-all text-center">
+                  <span class="text-2xl">📲</span>
+                  <span class="text-xs font-bold text-gray-700">IRIS</span>
+                  <span class="text-xs text-gray-400">Grèce</span>
+                </button>
+                <button data-payment="bank"
+                        class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-indigo-500 hover:bg-indigo-50 transition-all text-center">
+                  <span class="text-2xl">🏦</span>
+                  <span class="text-xs font-bold text-gray-700">Banque</span>
+                  <span class="text-xs text-gray-400">IBAN</span>
+                </button>
+                <button data-payment="paypal"
+                        class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-sky-500 hover:bg-sky-50 transition-all text-center">
+                  <span class="text-2xl">🅿️</span>
+                  <span class="text-xs font-bold text-gray-700">PayPal</span>
+                  <span class="text-xs text-gray-400">Intl.</span>
+                </button>
+                <button data-payment="zen"
+                        class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 bg-white hover:border-purple-500 hover:bg-purple-50 transition-all text-center col-span-2 sm:col-span-1">
+                  <span class="text-2xl">🌐</span>
+                  <span class="text-xs font-bold text-gray-700">ZEN</span>
+                  <span class="text-xs text-gray-400">SEPA</span>
+                </button>
+              </div>
+              <div id="payment-details" class="hidden"></div>
+            </div>
+          </div>
+
+          <!-- ÉTAPE 4 — Envoyez la preuve -->
+          <div id="proof-section" class="hidden bg-amber-50/80 rounded-2xl p-5 border border-amber-200 shadow-sm">
+            <p class="step-label text-amber-500">Étape 4 — Envoyez la preuve</p>
+            <p class="text-sm text-amber-800">
+              Après votre paiement, veuillez envoyer la preuve (capture d'écran ou photo) sur WhatsApp : <strong>+30 697 359 8677</strong>, ou en validant sur le bouton « Soumettre ma demande via WhatsApp ».
             </p>
-            <p class="text-xs text-gray-500">Comment nous envoyez-vous l'argent depuis la Grèce/Europe ?</p>
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
-              <button data-payment="cash"
-                      class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 hover:border-green-500 hover:bg-green-50 transition-all text-center">
-                <span class="text-2xl">💵</span>
-                <span class="text-xs font-bold text-gray-700">Cash</span>
-                <span class="text-xs text-gray-400">Athènes</span>
-              </button>
-              <button data-payment="iris"
-                      class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 hover:border-blue-500 hover:bg-blue-50 transition-all text-center">
-                <span class="text-2xl">📲</span>
-                <span class="text-xs font-bold text-gray-700">IRIS</span>
-                <span class="text-xs text-gray-400">Grèce</span>
-              </button>
-              <button data-payment="bank"
-                      class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 hover:border-indigo-500 hover:bg-indigo-50 transition-all text-center">
-                <span class="text-2xl">🏦</span>
-                <span class="text-xs font-bold text-gray-700">Banque</span>
-                <span class="text-xs text-gray-400">IBAN</span>
-              </button>
-              <button data-payment="paypal"
-                      class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 hover:border-sky-500 hover:bg-sky-50 transition-all text-center">
-                <span class="text-2xl">🅿️</span>
-                <span class="text-xs font-bold text-gray-700">PayPal</span>
-                <span class="text-xs text-gray-400">Intl.</span>
-              </button>
-              <button data-payment="zen"
-                      class="pay-btn flex flex-col items-center gap-1 p-3 rounded-xl border-2 border-gray-200 hover:border-purple-500 hover:bg-purple-50 transition-all text-center col-span-2 sm:col-span-1">
-                <span class="text-2xl">🌐</span>
-                <span class="text-xs font-bold text-gray-700">ZEN</span>
-                <span class="text-xs text-gray-400">SEPA</span>
-              </button>
+            <label class="terms-check">
+              <input type="checkbox" id="accept-terms" />
+              <span>J'ai lu et j'accepte les conditions de traitement de la commande, j'envoie de la preuve sur WhatsApp pour le transfert.</span>
+            </label>
+            <p id="terms-error" class="hidden text-sm font-semibold text-red-600">Cochez la case pour confirmer que vous avez lu et compris.</p>
+          </div>` : ''}
+
+          <!-- USSD (CFA → EUR uniquement) -->
+          ${!isEURToCFA ? `
+          <div id="ussd-section" class="hidden space-y-4">
+            <div class="bg-amber-50 rounded-2xl p-5 border border-amber-300 shadow-sm">
+              <p class="step-label text-amber-700">Étape 2 — Paiement depuis le Cameroun</p>
+              <p class="text-sm text-slate-700 mb-3">Choisissez comment vous envoyez l'argent : Orange Money ou MTN MoMo.</p>
+              <div class="flex flex-wrap gap-3">
+                <button type="button" data-cm="Orange" class="cm-net flex items-center gap-2 px-4 py-3 rounded-xl border-2 border-orange-200 bg-white text-slate-800 font-bold">
+                  <img src="${orangeLogo}" alt="" class="w-8 h-8 object-contain"/> Orange Money
+                </button>
+                <button type="button" data-cm="MTN" class="cm-net flex items-center gap-2 px-4 py-3 rounded-xl border-2 border-yellow-200 bg-white text-slate-800 font-bold">
+                  <img src="${mtnLogo}" alt="" class="w-8 h-8 object-contain"/> MTN MoMo
+                </button>
+              </div>
+              <div id="cm-code-box" class="hidden mt-4 bg-white rounded-xl p-3 border border-slate-200">
+                <div class="flex items-center justify-between gap-2 mb-2">
+                  <span id="cm-code-label" class="text-sm font-bold text-slate-800"></span>
+                  <button type="button" id="copy-cm" class="text-xs bg-slate-800 text-white px-3 py-1.5 rounded-lg font-semibold">📋 Copier</button>
+                </div>
+                <code id="cm-code" class="text-sm font-mono text-slate-900 break-all"></code>
+              </div>
             </div>
-            <div id="payment-details" class="hidden"></div>
-          </div>
+
+            <div id="gr-receive-section" class="hidden bg-sky-50 rounded-2xl p-5 border border-sky-200 shadow-sm">
+              <p class="step-label text-sky-800">Étape 3 — Recevoir l'argent en Grèce</p>
+              <p class="text-sm text-slate-700">Le virement et IRIS arrivent directement sur le compte : c'est le plus rapide. Les espèces se retirent sur place, il faut donc se rendre au restaurant.</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+                <button type="button" data-payout="bank" class="payout-btn p-3 rounded-xl border-2 border-slate-200 bg-white text-slate-800 font-bold text-sm">🏦 Virement bancaire</button>
+                <button type="button" data-payout="iris" class="payout-btn p-3 rounded-xl border-2 border-slate-200 bg-white text-slate-800 font-bold text-sm">📲 IRIS<span class="block text-[11px] font-semibold text-slate-500">Grèce uniquement</span></button>
+                <button type="button" data-payout="cash" class="payout-btn p-3 rounded-xl border-2 border-slate-200 bg-white text-slate-800 font-bold text-sm">💵 Espèces</button>
+              </div>
+              <div id="payout-details" class="hidden mt-3"></div>
+              <p id="payout-error" class="hidden mt-2 text-sm font-semibold text-red-600"></p>
+            </div>
+          </div>` : ''}
         </div>
-
-        <!-- ÉTAPE 4 — Envoyez la preuve -->
-        <div id="proof-section" class="hidden bg-amber-50 rounded-xl p-4 border-2 border-amber-200">
-          <p class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Étape 4 — Envoyez la preuve</p>
-          <p class="text-sm text-amber-800">
-            Après votre paiement, <strong>envoyez la preuve (capture d'écran ou photo)</strong>
-            sur WhatsApp : <strong>+30 697 359 8677</strong>
-          </p>
-        </div>` : ''}
-
-        <!-- USSD (CFA → EUR uniquement) -->
-        ${!isEURToCFA ? `
-        <div id="ussd-section" class="hidden space-y-4">
-          <div class="bg-gradient-to-r from-amber-50 to-orange-50 rounded-xl p-5 border-2 border-amber-300">
-            <h5 class="font-bold text-gray-800 mb-3 flex items-center gap-2">
-              <svg class="w-5 h-5 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"/>
-              </svg>
-              💳 Paiement Mobile Money
-            </h5>
-            <p class="text-sm text-gray-600 mb-4">Cliquez sur le code pour copier et effectuez le dépôt :</p>
-            <div class="mb-3">
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-sm font-bold text-yellow-700 flex items-center gap-2">
-                  <span class="w-3 h-3 rounded-full bg-yellow-500"></span> MTN
-                </span>
-                <button id="copy-mtn" class="text-xs bg-yellow-500 hover:bg-yellow-600 text-white px-3 py-1 rounded-lg transition-colors font-semibold">📋 Copier</button>
-              </div>
-              <div class="bg-white rounded-lg p-3 border-2 border-yellow-300 shadow-sm">
-                <code id="mtn-code" class="text-sm font-mono text-gray-800 break-all"></code>
-              </div>
-            </div>
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <span class="text-sm font-bold text-orange-700 flex items-center gap-2">
-                  <span class="w-3 h-3 rounded-full bg-orange-500"></span> Orange
-                </span>
-                <button id="copy-orange" class="text-xs bg-orange-500 hover:bg-orange-600 text-white px-3 py-1 rounded-lg transition-colors font-semibold">📋 Copier</button>
-              </div>
-              <div class="bg-white rounded-lg p-3 border-2 border-orange-300 shadow-sm">
-                <code id="orange-code" class="text-sm font-mono text-gray-800 break-all"></code>
-              </div>
-            </div>
-            <div class="mt-4 bg-blue-50 rounded-lg p-3 text-xs text-gray-600">
-              <p class="font-semibold mb-1">💡 Comment faire :</p>
-              <ol class="list-decimal list-inside space-y-1">
-                <li>Copiez le code de votre opérateur</li>
-                <li>Ouvrez l'application Mobile Money</li>
-                <li>Collez le code et validez le dépôt</li>
-                <li>Envoyez la preuve sur WhatsApp</li>
-              </ol>
-            </div>
-          </div>
-        </div>` : ''}
-
-        <!-- Étape 5 — WhatsApp -->
-        <button id="whatsapp-btn"
-                class="btn-primary w-full hidden bg-[#25D366] hover:bg-[#20bd5a] border-none text-white shadow-xl hover:shadow-2xl transform transition-all active:scale-95 py-4 text-lg">
-          <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004c-1.775 0-3.548-.534-5.058-1.597l-.22-.155-2.33.61.62-2.27-.148-.236c-.99-1.577-1.514-3.397-1.514-5.268 0-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
-          <span>${isEURToCFA ? 'Étape 5 — Soumettre sur WhatsApp' : 'Valider sur WhatsApp'}</span>
-        </button>
-
       </div>
+
+      <!-- Étape finale — WhatsApp -->
+      <button id="whatsapp-btn"
+              class="hidden w-full mt-6 flex items-center justify-center gap-3 py-4 px-6 rounded-2xl text-lg font-extrabold text-white
+                     bg-gradient-to-r from-[#25D366] to-[#1ebe5b] hover:from-[#20bd5a] hover:to-[#17a94f]
+                     shadow-xl hover:shadow-2xl transition-all active:scale-[0.98]">
+        ${WA_ICON.replace('w-5 h-5', 'w-7 h-7')}
+        <span>${isEURToCFA ? 'Soumettre ma demande via WhatsApp' : 'Valider mon retrait sur WhatsApp'}</span>
+      </button>
     `;
 
+    // Réaffiche le récapitulatif si un calcul existait avant re-render
+    if (this.result) this.updateDisplay();
+
     setTimeout(() => this.bindEvents(), 0);
+  }
+
+  /** Ouvre le simulateur sur une destination choisie depuis le globe. */
+  focusDestination(place: { name: string; city: string }, direction: Direction): void {
+    this.destinationLabel = `${place.name} · ${place.city}`;
+    this.direction = direction;
+    this.selectedPayment = null;
+    this.selectedNetwork = null;
+    this.payout = null;
+    this.result = null;
+    this.render();
+    const el = document.getElementById('converter-container');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el?.classList.remove('converter-pop');
+    requestAnimationFrame(() => el?.classList.add('converter-pop'));
   }
 
   private bindEvents(): void {
@@ -281,6 +382,8 @@ export class Converter {
           this.direction = dir;
           this.selectedPayment = null;
           this.selectedNetwork = null;
+          this.payout = null;
+          this.result = null;
           this.render();
         }
       });
@@ -304,21 +407,33 @@ export class Converter {
       });
     }
 
-    const copyMtn = this.container.querySelector('#copy-mtn');
-    if (copyMtn) {
-      copyMtn.addEventListener('click', async () => {
-        const code = this.container.querySelector('#mtn-code')?.textContent;
-        if (code) await this.copyWithFeedback(copyMtn as HTMLElement, code);
+    const totalInput = this.container.querySelector('#total-input') as HTMLInputElement;
+    if (totalInput) {
+      totalInput.addEventListener('input', (e) => {
+        const val = parseFloat((e.target as HTMLInputElement).value);
+        if (!isNaN(val) && val > 0) this.calculateFromTotal(val);
+        else this.hideResults();
       });
     }
 
-    const copyOrange = this.container.querySelector('#copy-orange');
-    if (copyOrange) {
-      copyOrange.addEventListener('click', async () => {
-        const code = this.container.querySelector('#orange-code')?.textContent;
-        if (code) await this.copyWithFeedback(copyOrange as HTMLElement, code);
+    this.container.querySelector('#copy-cm')?.addEventListener('click', async (e) => {
+      const code = this.container.querySelector('#cm-code')?.textContent;
+      if (code) await this.copyWithFeedback(e.currentTarget as HTMLElement, code);
+    });
+
+    this.container.querySelectorAll('.cm-net').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const net = (e.currentTarget as HTMLElement).dataset.cm;
+        if (net === 'Orange' || net === 'MTN') this.selectCmNetwork(net);
       });
-    }
+    });
+
+    this.container.querySelectorAll('.payout-btn').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        const kind = (e.currentTarget as HTMLElement).dataset.payout as PayoutMethod;
+        if (kind) this.selectPayout(kind);
+      });
+    });
 
     this.container.querySelectorAll('.pay-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
@@ -351,37 +466,76 @@ export class Converter {
       });
     }
 
-    this.container.querySelector('#whatsapp-btn')?.addEventListener('click', () => this.sendToWhatsApp());
+    const waBtn = this.container.querySelector('#whatsapp-btn') as HTMLButtonElement | null;
+    waBtn?.addEventListener('click', () => this.sendToWhatsApp());
+    const terms = this.container.querySelector('#accept-terms') as HTMLInputElement | null;
+    const syncTerms = () => {
+      const on = !!terms?.checked;
+      waBtn?.classList.toggle('opacity-60', !!terms && !on);
+      if (on) this.container.querySelector('#terms-error')?.classList.add('hidden');
+    };
+    terms?.addEventListener('change', syncTerms);
+    syncTerms();
 
-    // Lightbox delegation — fires whenever payment details are injected
-    this.container.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
+    if (!this.escBound) {
+      this.escBound = true;
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') this.closeLightbox();
+      });
+    }
+  }
 
-      // Open lightbox
-      if (target.closest('#cash-img-btn')) {
-        const lb = this.container.querySelector('#cash-lightbox') as HTMLElement;
-        if (lb) { lb.classList.remove('hidden'); document.body.style.overflow = 'hidden'; }
-      }
-      // Close (×)
-      if (target.closest('#cash-lb-close')) this.closeLightbox();
-      // Minimize (−) — scrolls the thumbnail back into view and closes
-      if (target.closest('#cash-lb-minimize')) {
-        this.closeLightbox();
-        this.container.querySelector('#cash-img-btn')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-      // Click outside image to close
-      if (target.id === 'cash-lightbox') this.closeLightbox();
-    });
+  private cashZoom = 1;
 
-    // ESC key closes lightbox
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') this.closeLightbox();
+  private bindCashPreview(root: ParentNode): void {
+    const btn = root.querySelector('#cash-img-btn');
+    btn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const img = btn.querySelector('img') as HTMLImageElement | null;
+      if (img?.src) this.openCashLightbox(img.src);
     });
   }
 
+  private openCashLightbox(src: string): void {
+    this.closeLightbox();
+    this.cashZoom = 1;
+    const lb = document.createElement('div');
+    lb.id = 'cash-lightbox';
+    lb.className = 'cash-lightbox';
+    lb.innerHTML = `
+      <div class="cash-lb-bar">
+        <button type="button" data-zoom="out" aria-label="Zoom arrière">−</button>
+        <button type="button" data-zoom="in" aria-label="Zoom avant">+</button>
+        <button type="button" data-zoom="close" class="cash-lb-close" aria-label="Fermer">Fermer ×</button>
+      </div>
+      <div class="cash-lb-stage"><img src="${src}" alt="Exemple de dépôt en espèces à Athènes" /></div>`;
+    document.body.appendChild(lb);
+    document.body.style.overflow = 'hidden';
+    const img = lb.querySelector('img') as HTMLImageElement;
+    const apply = () => { img.style.transform = `scale(${this.cashZoom})`; };
+    apply();
+    lb.addEventListener('click', (e) => {
+      const zoom = (e.target as HTMLElement).closest('[data-zoom]') as HTMLElement | null;
+      if (zoom?.dataset.zoom === 'in') this.cashZoom = Math.min(4, +(this.cashZoom + 0.35).toFixed(2));
+      else if (zoom?.dataset.zoom === 'out') this.cashZoom = Math.max(1, +(this.cashZoom - 0.35).toFixed(2));
+      else if (zoom?.dataset.zoom === 'close' || e.target === lb || (e.target as HTMLElement).classList.contains('cash-lb-stage')) {
+        this.closeLightbox();
+        return;
+      } else return;
+      apply();
+    });
+    lb.querySelector('.cash-lb-stage')?.addEventListener('wheel', (ev) => {
+      const wheel = ev as WheelEvent;
+      wheel.preventDefault();
+      this.cashZoom = Math.min(4, Math.max(1, this.cashZoom + (wheel.deltaY < 0 ? 0.2 : -0.2)));
+      apply();
+    }, { passive: false });
+  }
+
   private closeLightbox(): void {
-    const lb = this.container.querySelector('#cash-lightbox') as HTMLElement;
-    if (lb) { lb.classList.add('hidden'); document.body.style.overflow = ''; }
+    document.getElementById('cash-lightbox')?.remove();
+    document.body.style.overflow = '';
   }
 
   private selectPayment(method: PaymentMethod): void {
@@ -402,6 +556,7 @@ export class Converter {
     if (!detailsEl) return;
     detailsEl.classList.remove('hidden');
     detailsEl.innerHTML = this.getPaymentHTML(method!);
+    this.bindCashPreview(detailsEl);
 
     detailsEl.querySelectorAll('[data-copy]').forEach(btn => {
       btn.addEventListener('click', async (e) => {
@@ -418,7 +573,8 @@ export class Converter {
           <div class="flex items-center gap-3"><span class="text-3xl">💵</span><div><h5 class="font-bold text-gray-800">Dépôt en Espèces — Athènes</h5></div></div>
           <div class="bg-green-50 border border-green-200 rounded-lg p-3 text-sm">
             <p class="font-semibold text-gray-800">📍 Tenedou 4 — Restaurant Pakistanais</p>
-            <p class="text-gray-500 text-xs mt-0.5">Platia Amerikiss, Athènes, Grèce</p>
+            <p class="text-gray-600 text-xs mt-0.5">${RESTAURANT.line}</p>
+            ${mapsLink()}
           </div>
           <div class="bg-amber-50 border border-amber-300 rounded-lg p-3 text-sm text-amber-800">
             <p class="font-bold">📸 Obligatoire</p>
@@ -431,35 +587,11 @@ export class Converter {
               🖼️ Suivre l'exemple comme sur l'image
               <span class="text-gray-400 font-normal">(cliquer pour agrandir)</span>
             </p>
-            <button id="cash-img-btn" class="w-full group relative rounded-lg overflow-hidden cursor-zoom-in focus:outline-none">
-              <img src="${envoiImg}" alt="Exemple dépôt espèces"
-                   class="w-full max-h-48 object-cover rounded-lg shadow transition-all group-hover:brightness-90"
+            <button type="button" id="cash-img-btn" class="cash-thumb">
+              <img src="${envoiImg}" alt="Exemple de dépôt en espèces à Athènes"
                    onerror="this.closest('.rounded-xl').style.display='none'"/>
-              <div class="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                <span class="bg-black/60 text-white text-xs font-bold px-3 py-1.5 rounded-full">🔍 Agrandir</span>
-              </div>
+              <span>Agrandir · zoom</span>
             </button>
-          </div>
-
-          <!-- Lightbox overlay -->
-          <div id="cash-lightbox"
-               class="hidden fixed inset-0 z-[9999] flex items-center justify-center p-4"
-               style="background:rgba(0,0,0,0.9)">
-            <div class="relative max-w-3xl w-full">
-              <div class="flex justify-end gap-2 mb-3">
-                <button id="cash-lb-minimize"
-                        class="bg-white/20 hover:bg-white/40 text-white rounded-full w-9 h-9 flex items-center justify-center text-xl font-bold transition-all"
-                        title="Réduire">−</button>
-                <button id="cash-lb-close"
-                        class="bg-red-500 hover:bg-red-600 text-white rounded-full w-9 h-9 flex items-center justify-center text-xl font-bold transition-all"
-                        title="Fermer">×</button>
-              </div>
-              <img src="${envoiImg}" alt="Exemple dépôt espèces agrandie"
-                   class="w-full rounded-2xl shadow-2xl object-contain max-h-[75vh]"/>
-              <p class="text-center text-white/70 text-xs mt-3">
-                Suivre l'exemple comme sur l'image — prenez votre photo de la même façon
-              </p>
-            </div>
           </div>
         </div>`;
 
@@ -560,6 +692,7 @@ export class Converter {
     if (this.isSyncing) return;
     this.isSyncing = true;
     const cfaInput = this.container.querySelector('#cfa-input') as HTMLInputElement;
+    const totalInput = this.container.querySelector('#total-input') as HTMLInputElement;
     const isEURToCFA = this.direction === 'EUR_TO_CFA';
     try {
       if (isEURToCFA) {
@@ -568,12 +701,15 @@ export class Converter {
         const amountReceived = Math.round(amountEUR * 650);
         this.result = { direction: 'EUR_TO_CFA', amountSent: amountEUR, currencySent: 'EUR', amountReceived, currencyReceived: 'CFA', commission, totalToPay };
         if (cfaInput) cfaInput.value = amountReceived.toString();
+        if (totalInput) totalInput.value = this.inputNum(totalToPay);
       } else {
-        const commission = getCommission(amountEUR);
-        const grossEUR = amountEUR + commission;
+        // Le client saisit le NET reçu → on retrouve le brut (commission incluse)
+        const grossEUR = this.grossFromNet(amountEUR);
+        const commission = getCommission(grossEUR);
         const amountToDeposit = Math.round(grossEUR * 660);
         this.result = { direction: 'CFA_TO_EUR', amountSent: amountToDeposit, currencySent: 'CFA', amountReceived: amountEUR, currencyReceived: 'EUR', commission, totalToPay: amountToDeposit };
         if (cfaInput) cfaInput.value = amountToDeposit.toString();
+        if (totalInput) totalInput.value = this.inputNum(grossEUR);
         this.generateUSSDDisplay(amountToDeposit);
       }
       this.updateDisplay();
@@ -585,6 +721,7 @@ export class Converter {
     if (this.isSyncing) return;
     this.isSyncing = true;
     const eurInput = this.container.querySelector('#eur-input') as HTMLInputElement;
+    const totalInput = this.container.querySelector('#total-input') as HTMLInputElement;
     const isEURToCFA = this.direction === 'EUR_TO_CFA';
     try {
       if (isEURToCFA) {
@@ -593,13 +730,15 @@ export class Converter {
         const commission = getCommission(amountSent);
         const totalToPay = amountSent + commission;
         this.result = { direction: 'EUR_TO_CFA', amountSent, currencySent: 'EUR', amountReceived, currencyReceived: 'CFA', commission, totalToPay };
-        if (eurInput) eurInput.value = amountSent.toFixed(2);
+        if (eurInput) eurInput.value = this.inputNum(amountSent);
+        if (totalInput) totalInput.value = this.inputNum(totalToPay);
       } else {
         const grossEUR = amountCFA / 660;
         const commission = getCommission(grossEUR);
         const amountReceived = Math.max(0, Math.floor(grossEUR - commission));
         this.result = { direction: 'CFA_TO_EUR', amountSent: amountCFA, currencySent: 'CFA', amountReceived, currencyReceived: 'EUR', commission, totalToPay: amountCFA };
         if (eurInput) eurInput.value = amountReceived.toString();
+        if (totalInput) totalInput.value = this.inputNum(grossEUR);
         this.generateUSSDDisplay(amountCFA);
       }
       this.updateDisplay();
@@ -607,15 +746,152 @@ export class Converter {
     this.isSyncing = false;
   }
 
+  /**
+   * Le client saisit son BUDGET TOTAL, commission incluse.
+   * — Envoi  : total = net + commission(net)  → on résout le net par tranche.
+   * — Retrait: total = brut ; commission prélevée dessus → net = brut − commission(brut).
+   */
+  private calculateFromTotal(totalEUR: number): void {
+    if (this.isSyncing) return;
+    this.isSyncing = true;
+    const eurInput = this.container.querySelector('#eur-input') as HTMLInputElement;
+    const cfaInput = this.container.querySelector('#cfa-input') as HTMLInputElement;
+    const isEURToCFA = this.direction === 'EUR_TO_CFA';
+    try {
+      if (isEURToCFA) {
+        const amountSent = this.netFromTotal(totalEUR);
+        const commission = getCommission(amountSent);
+        const totalToPay = amountSent + commission;
+        const amountReceived = Math.round(amountSent * 650);
+        this.result = { direction: 'EUR_TO_CFA', amountSent, currencySent: 'EUR', amountReceived, currencyReceived: 'CFA', commission, totalToPay };
+        if (eurInput) eurInput.value = this.inputNum(amountSent);
+        if (cfaInput) cfaInput.value = amountReceived.toString();
+      } else {
+        const grossEUR = totalEUR;
+        const commission = getCommission(grossEUR);
+        const amountReceived = Math.max(0, Math.floor(grossEUR - commission));
+        const amountToDeposit = Math.round(grossEUR * 660);
+        this.result = { direction: 'CFA_TO_EUR', amountSent: amountToDeposit, currencySent: 'CFA', amountReceived, currencyReceived: 'EUR', commission, totalToPay: amountToDeposit };
+        if (eurInput) eurInput.value = amountReceived.toString();
+        if (cfaInput) cfaInput.value = amountToDeposit.toString();
+        this.generateUSSDDisplay(amountToDeposit);
+      }
+      this.updateDisplay();
+    } catch { this.hideResults(); }
+    this.isSyncing = false;
+  }
+
+  /** Envoi : retrouve le montant net tel que net + commission(net) = budget total */
+  private netFromTotal(total: number): number {
+    for (let k = 1; k <= 500; k++) {
+      const net = total - k * 3;
+      if (net <= 0) break;
+      if (getCommission(net) === k * 3) return net;
+    }
+    return Math.max(0, total - 3);
+  }
+
+  /** Retrait : retrouve le brut tel que brut − commission(brut) = net reçu */
+  private grossFromNet(net: number): number {
+    for (let k = 1; k <= 500; k++) {
+      const gross = net + k * 3;
+      if (getCommission(gross) === k * 3) return gross;
+    }
+    return net + 3;
+  }
+
+  /** Formate un nombre pour un <input> (pas de zéros superflus) */
+  private inputNum(n: number): string {
+    return String(parseFloat(n.toFixed(2)));
+  }
+
   private generateUSSDDisplay(amountCFA: number): void {
     const ussdSection = this.container.querySelector('#ussd-section');
     if (!ussdSection) return;
-    const codes = generateUSSDCodes(amountCFA);
-    const mtnEl = this.container.querySelector('#mtn-code');
-    const orangeEl = this.container.querySelector('#orange-code');
-    if (mtnEl) mtnEl.textContent = codes.mtn;
-    if (orangeEl) orangeEl.textContent = codes.orange;
+    this.ussdCodes = generateUSSDCodes(amountCFA);
     ussdSection.classList.remove('hidden');
+    if (this.selectedNetwork === 'Orange' || this.selectedNetwork === 'MTN') {
+      const code = this.container.querySelector('#cm-code');
+      if (code) code.textContent = this.selectedNetwork === 'MTN' ? this.ussdCodes.mtn : this.ussdCodes.orange;
+      this.container.querySelector('#cm-code-box')?.classList.remove('hidden');
+      this.container.querySelector('#gr-receive-section')?.classList.remove('hidden');
+    }
+  }
+
+  private selectCmNetwork(net: 'Orange' | 'MTN'): void {
+    this.selectedNetwork = net;
+    this.container.querySelectorAll('.cm-net').forEach(btn => {
+      const el = btn as HTMLElement;
+      const on = el.dataset.cm === net;
+      el.classList.toggle('border-amber-500', on);
+      el.classList.toggle('bg-amber-50', on);
+    });
+    const box = this.container.querySelector('#cm-code-box') as HTMLElement | null;
+    const label = this.container.querySelector('#cm-code-label');
+    const code = this.container.querySelector('#cm-code');
+    if (box) box.classList.remove('hidden');
+    if (label) label.textContent = net === 'MTN' ? 'Code MTN MoMo' : 'Code Orange Money';
+    if (code) code.textContent = net === 'MTN' ? this.ussdCodes.mtn : this.ussdCodes.orange;
+    this.container.querySelector('#gr-receive-section')?.classList.remove('hidden');
+    if (this.payout) this.selectPayout(this.payout);
+  }
+
+  private selectPayout(kind: PayoutMethod): void {
+    if (!kind) return;
+    this.payout = kind;
+    this.container.querySelectorAll('.payout-btn').forEach(btn => {
+      const el = btn as HTMLElement;
+      const on = el.dataset.payout === kind;
+      el.classList.toggle('border-sky-600', on);
+      el.classList.toggle('bg-sky-100', on);
+    });
+    const details = this.container.querySelector('#payout-details') as HTMLElement | null;
+    if (!details) return;
+    details.classList.remove('hidden');
+    details.innerHTML = this.payoutHTML(kind);
+    this.container.querySelector('#payout-error')?.classList.add('hidden');
+  }
+
+  private payoutHTML(kind: Exclude<PayoutMethod, null>): string {
+    if (kind === 'bank') {
+      return `<div class="space-y-3 bg-white rounded-xl p-4 border border-slate-200">
+        <p class="text-sm text-slate-700">Le montant est viré sur ce compte. Plus rapide que le retrait en espèces.</p>
+        <label class="block text-sm font-semibold text-slate-800">Nom complet<input id="payout-name" type="text" class="input-field mt-1" placeholder="Nom et prénom du titulaire"/></label>
+        <label class="block text-sm font-semibold text-slate-800">IBAN<input id="payout-iban" type="text" class="input-field mt-1" placeholder="GR.." autocomplete="off"/></label>
+        <label class="block text-sm font-semibold text-slate-800">BIC ou code SWIFT<input id="payout-bic" type="text" class="input-field mt-1" placeholder="Ex. PIRBGRAA" autocomplete="off"/></label>
+      </div>`;
+    }
+    if (kind === 'iris') {
+      return `<div class="space-y-3 bg-white rounded-xl p-4 border border-slate-200">
+        <p class="text-sm text-slate-700">IRIS est disponible uniquement en Grèce. Le montant arrive sur le compte lié à ce numéro.</p>
+        <label class="block text-sm font-semibold text-slate-800">Numéro de téléphone
+          <span class="mt-1 flex items-center rounded-xl border border-gray-300 bg-white focus-within:ring-2 focus-within:ring-blue-700">
+            <span class="px-3 font-extrabold text-slate-900">+30</span>
+            <input id="payout-phone" type="tel" inputmode="numeric" class="input-field border-0 focus:ring-0" placeholder="694 000 0000"/>
+          </span>
+        </label>
+        <label class="block text-sm font-semibold text-slate-800">Nom complet affiché sur le compte<input id="payout-iris-name" type="text" class="input-field mt-1" placeholder="Comme sur le compte IRIS"/></label>
+      </div>`;
+    }
+    return `<div class="bg-white rounded-xl p-4 border border-green-200 space-y-2">
+      <p class="font-bold text-slate-900">Retrait en espèces — il faut se déplacer</p>
+      <p class="text-sm text-slate-700">Contrairement au virement et à IRIS, l'argent n'arrive pas sur un compte. Vous le retirez au comptoir.</p>
+      <p class="font-semibold text-slate-900">📍 ${RESTAURANT.title}</p>
+      <p class="text-sm text-slate-700">${RESTAURANT.line}</p>
+      ${mapsLink()}
+    </div>`;
+  }
+
+  /** Met à jour une valeur du récapitulatif avec un flash doré si changement */
+  private setVal(sel: string, text: string, flash = false): void {
+    const el = this.container.querySelector(sel) as HTMLElement | null;
+    if (!el || el.textContent === text) return;
+    el.textContent = text;
+    if (flash) {
+      el.classList.remove('value-flash');
+      void el.offsetWidth; // relance l'animation
+      el.classList.add('value-flash');
+    }
   }
 
   private updateDisplay(): void {
@@ -623,23 +899,23 @@ export class Converter {
     const isEURToCFA = this.direction === 'EUR_TO_CFA';
     const commLabel = Calculator.getCommissionLabel(this.result.amountSent, this.direction);
 
-    const resultDisplay = this.container.querySelector('#result-display') as HTMLElement;
+    if (isEURToCFA) {
+      this.setVal('#res-sent', this.fmt(this.result.amountSent, 'EUR'));
+      this.setVal('#res-commission', `− ${commLabel}`);
+      this.setVal('#res-total', this.fmt(this.result.totalToPay, 'EUR'));
+      this.setVal('#res-received', this.fmt(this.result.amountReceived, 'CFA'), true);
+    } else {
+      this.setVal('#res-sent', this.fmt(this.result.amountSent, 'CFA'));
+      this.setVal('#res-gross', this.fmt(this.result.amountSent / 660, 'EUR'));
+      this.setVal('#res-commission', `− ${commLabel}`);
+      this.setVal('#res-received', this.fmt(this.result.amountReceived, 'EUR'), true);
+    }
+
     const benef = this.container.querySelector('#benef-section') as HTMLElement;
     const payment = this.container.querySelector('#payment-section') as HTMLElement;
     const proof = this.container.querySelector('#proof-section') as HTMLElement;
     const whatsappBtn = this.container.querySelector('#whatsapp-btn') as HTMLElement;
 
-    const resSent = resultDisplay?.querySelector('#res-sent');
-    const resComm = resultDisplay?.querySelector('#res-commission');
-    const resTotal = resultDisplay?.querySelector('#res-total');
-    const resReceived = resultDisplay?.querySelector('#res-received');
-
-    if (resSent) resSent.textContent = isEURToCFA ? this.fmt(this.result.amountSent, 'EUR') : this.fmt(this.result.amountSent, 'CFA');
-    if (resComm) resComm.textContent = `-${commLabel}`;
-    if (isEURToCFA && resTotal) resTotal.textContent = this.fmt(this.result.totalToPay, 'EUR');
-    if (resReceived) resReceived.textContent = isEURToCFA ? this.fmt(this.result.amountReceived, 'CFA') : this.fmt(this.result.amountReceived, 'EUR');
-
-    if (resultDisplay) resultDisplay.classList.remove('hidden');
     if (isEURToCFA) {
       if (benef) benef.classList.remove('hidden');
       if (payment) payment.classList.remove('hidden');
@@ -650,8 +926,12 @@ export class Converter {
   }
 
   private hideResults(): void {
-    ['#result-display', '#benef-section', '#payment-section', '#proof-section', '#ussd-section', '#whatsapp-btn'].forEach(sel => {
+    // Les étapes se masquent ; le récapitulatif reste visible avec des tirets
+    ['#benef-section', '#payment-section', '#proof-section', '#ussd-section', '#whatsapp-btn'].forEach(sel => {
       this.container.querySelector(sel)?.classList.add('hidden');
+    });
+    ['#res-sent', '#res-commission', '#res-total', '#res-gross', '#res-received'].forEach(sel => {
+      this.setVal(sel, '—');
     });
   }
 
@@ -660,6 +940,43 @@ export class Converter {
       return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
     }
     return new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'XOF', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(amount).replace('XOF', 'FCFA');
+  }
+
+  private field(sel: string): string {
+    return (this.container.querySelector(sel) as HTMLInputElement | null)?.value?.trim() || '';
+  }
+
+  /** Ligne WhatsApp du retrait, ou null si le parcours Grèce est incomplet. */
+  private collectPayout(): string | null {
+    const err = this.container.querySelector('#payout-error') as HTMLElement | null;
+    const fail = (msg: string): null => {
+      if (err) { err.textContent = msg; err.classList.remove('hidden'); }
+      this.container.querySelector('#gr-receive-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return null;
+    };
+    if (this.selectedNetwork !== 'Orange' && this.selectedNetwork !== 'MTN') {
+      return fail('Choisissez Orange Money ou MTN MoMo.');
+    }
+    if (!this.payout) return fail('Choisissez comment recevoir l\'argent en Grèce.');
+    const code = this.selectedNetwork === 'MTN' ? this.ussdCodes.mtn : this.ussdCodes.orange;
+    const head = `\n📶 Dépôt depuis le Cameroun: ${this.selectedNetwork}\n🔢 Code: ${code}`;
+    if (this.payout === 'bank') {
+      const name = this.field('#payout-name');
+      const iban = this.field('#payout-iban').replace(/\s/g, '');
+      const bic = this.field('#payout-bic').replace(/\s/g, '');
+      if (!name || iban.length < 8 || bic.length < 6) return fail('Indiquez le nom complet, l\'IBAN et le BIC / SWIFT.');
+      err?.classList.add('hidden');
+      return `${head}\n🏦 Réception: virement bancaire\n👤 ${name}\nIBAN: ${iban}\nBIC: ${bic}`;
+    }
+    if (this.payout === 'iris') {
+      const phone = this.field('#payout-phone').replace(/\D/g, '');
+      const name = this.field('#payout-iris-name');
+      if (phone.length < 8 || !name) return fail('Indiquez le numéro grec et le nom affiché sur le compte IRIS.');
+      err?.classList.add('hidden');
+      return `${head}\n📲 Réception: IRIS (Grèce)\n📱 +30 ${phone}\n👤 ${name}`;
+    }
+    err?.classList.add('hidden');
+    return `${head}\n💵 Réception: espèces — je me rends au restaurant\n📍 ${RESTAURANT.title}\n${RESTAURANT.line}\n🗺 ${RESTAURANT.maps}`;
   }
 
   private sendToWhatsApp(): void {
@@ -677,6 +994,15 @@ export class Converter {
         if (err && phone && phone.length !== 9) err.classList.remove('hidden');
         return;
       }
+      const terms = this.container.querySelector('#accept-terms') as HTMLInputElement | null;
+      if (!terms?.checked) {
+        this.container.querySelector('#terms-error')?.classList.remove('hidden');
+        this.container.querySelector('#proof-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    } else {
+      const payoutLine = this.collectPayout();
+      if (!payoutLine) return;
     }
 
     const name = (this.container.querySelector('#benef-name') as HTMLInputElement)?.value?.trim() || '';
@@ -685,7 +1011,11 @@ export class Converter {
     const country = this.opts.countryName ? `📍 Pays: ${this.opts.countryName}\n` : '';
 
     const payLabels: Record<string, string> = { cash: 'Espèces (Pakistanais)', iris: 'IRIS', bank: 'Virement Bancaire', paypal: 'PayPal', zen: 'ZEN International' };
-    const payLine = isEURToCFA && this.selectedPayment ? `\n💳 Paiement: ${payLabels[this.selectedPayment]}` : '';
+    const cashMaps = `\n📍 ${RESTAURANT.title}\n${RESTAURANT.line}\n🗺 ${RESTAURANT.maps}`;
+    const payLine = isEURToCFA && this.selectedPayment
+      ? `\n💳 Paiement: ${payLabels[this.selectedPayment]}${this.selectedPayment === 'cash' ? cashMaps : ''}`
+      : '';
+    const receiveLine = !isEURToCFA ? (this.collectPayout() || '') : '';
     const benefLine = isEURToCFA && name ? `\n👤 Bénéficiaire: ${name}\n📱 Téléphone: ${phone}\n📶 Réseau: ${network || 'non précisé'}` : '';
 
     const message = `🔄 *DEMANDE DE CHANGE CHREOL EMPIRE*\n\n` +
@@ -697,6 +1027,7 @@ export class Converter {
       `🎁 *Reçu: ${this.fmt(this.result.amountReceived, isEURToCFA ? 'CFA' : 'EUR')}*` +
       benefLine +
       payLine +
+      receiveLine +
       `\n\n✅ Je confirme.`;
 
     WhatsAppService.open({ phone: WhatsAppService.PHONE, text: encodeURIComponent(message) });

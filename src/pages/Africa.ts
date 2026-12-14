@@ -107,41 +107,60 @@ export class AfricaPage {
     this.container.innerHTML = `
       ${Layout.getHeader('africa')}
       ${Layout.getMarquee()}
-      ${Layout.getCountriesBar()}
 
       <main>
         <!-- Hero -->
-        <section class="bg-gradient-to-br from-green-800/95 via-emerald-800/95 to-teal-900/95 text-white py-12 md:py-14">
+        <section class="hero-premium">
           <div class="max-w-3xl mx-auto px-4 text-center">
-            <h1 class="text-3xl md:text-5xl font-bold mb-3">🌍 Transfert EUR → FCFA<br/><span class="text-amber-400">Toute l'Afrique</span></h1>
-            <p class="text-green-100 text-sm mb-4">Complétez les 5 étapes ci-dessous pour soumettre votre demande</p>
+            <span class="summary-badge">🌍 14 PAYS DESSERVIS · XOF & XAF</span>
+            <h1 class="text-3xl md:text-5xl font-extrabold mb-3 tracking-tight">Un envoi.<br/><span class="text-amber-400">Quatorze pays à l'arrivée.</span></h1>
+            <p class="text-blue-100/90 text-sm md:text-base mb-6">Pays, réseau, montant : cinq étapes, puis le message part sur WhatsApp.</p>
             <div class="flex flex-wrap justify-center gap-3 text-sm">
-              <span class="bg-white/10 px-3 py-1.5 rounded-lg">💶 1 EUR = 650 FCFA</span>
-              <span class="bg-white/10 px-3 py-1.5 rounded-lg">⚡ ≥ 5 min</span>
-              <span class="bg-white/10 px-3 py-1.5 rounded-lg">🔒 Sécurisé</span>
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">💶 1 EUR = 650 FCFA</span>
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">⚡ dès 5 min</span>
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">🔒 Sécurisé</span>
             </div>
           </div>
         </section>
 
         <!-- Formulaire multi-étapes -->
-        <section class="py-10 bg-white/95">
+        <section class="py-12 md:py-16 bg-gradient-to-b from-white/95 via-slate-50/95 to-white/95">
+          <div class="section-head">
+            <span class="section-badge badge-gold">FORMULAIRE GUIDÉ · 5 ÉTAPES</span>
+            <h2 class="section-title">Votre transfert <em>pas à pas</em></h2>
+            <p class="section-sub">Pays, montant, bénéficiaire, paiement : chaque étape s'ouvre automatiquement.</p>
+          </div>
           <div class="max-w-2xl mx-auto px-4 space-y-4">
 
-            <!-- ÉTAPE 1 — Pays -->
-            <div class="bg-white rounded-2xl shadow border border-gray-200 overflow-hidden">
-              <div class="bg-gradient-to-r from-green-600 to-teal-600 px-5 py-4 flex justify-between items-center">
-                <div class="flex items-center gap-3">
-                  <span class="bg-white text-green-700 font-bold rounded-full w-7 h-7 flex items-center justify-center text-sm flex-shrink-0">1</span>
-                  <h3 class="text-white font-bold">Pays de destination</h3>
+            <!-- CTA informations -->
+            <div class="cta-info-banner">
+              <div class="flex items-center gap-3">
+                <span class="cta-info-icon">💬</span>
+                <div>
+                  <p class="font-extrabold text-sm">Une question sur votre destination ?</p>
+                  <p class="text-xs text-blue-200/90 mt-0.5">Opérateurs, délais, tarifs — réponse sur WhatsApp, 7j/7 de 8h à 22h</p>
                 </div>
-                <span id="country-badge" class="text-white/80 text-sm font-medium hidden"></span>
+              </div>
+              <button type="button" data-wa-contact data-wa-context="Question sur une destination africaine" class="btn-gold flex-shrink-0">
+                <span>Demander des informations</span>
+              </button>
+            </div>
+
+            <!-- ÉTAPE 1 — Pays -->
+            <div class="step-card">
+              <div class="step-head">
+                <div class="flex items-center gap-3">
+                  <span class="step-num">1</span>
+                  <h3 class="step-title">Pays de destination</h3>
+                </div>
+                <span id="country-badge" class="text-amber-300 text-sm font-bold hidden"></span>
               </div>
               <div id="step1-content" class="p-4">
                 <div class="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                   ${COUNTRIES.map(c => `
                     <button data-country="${c.code}"
-                            class="country-btn flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-gray-200
-                                   hover:border-green-500 hover:bg-green-50 transition-all text-center">
+                            class="country-btn flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-slate-200 bg-white
+                                   hover:border-amber-400 hover:bg-amber-50 transition-all text-center">
                       <span class="text-2xl">${c.flag}</span>
                       <span class="text-xs font-medium text-gray-700 leading-tight">${c.name}</span>
                       <span class="text-xs text-gray-400">${c.currencyLabel.replace(' (XOF)', '').replace(' (XAF)', '')}</span>
@@ -151,57 +170,64 @@ export class AfricaPage {
             </div>
 
             <!-- ÉTAPE 2 — Montant -->
-            <div id="step2" class="hidden bg-white rounded-2xl shadow border border-gray-200 overflow-hidden">
-              <div class="bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-4 flex items-center gap-3">
-                <span class="bg-white text-blue-700 font-bold rounded-full w-7 h-7 flex items-center justify-center text-sm flex-shrink-0">2</span>
-                <h3 class="text-white font-bold">Montant à envoyer</h3>
-              </div>
-              <div class="p-5 space-y-3">
-                <div class="space-y-1">
-                  <label class="block text-sm font-semibold text-gray-700">Montant en EUR</label>
-                  <div class="relative">
-                    <input type="number" id="eur-input" min="10" max="5000" step="0.01" placeholder="Ex: 100"
-                           class="input-field w-full pr-16 text-lg font-semibold bg-gray-50 focus:ring-4 focus:ring-blue-100"/>
-                    <span class="absolute right-4 top-1/2 -translate-y-1/2 bg-gray-200 px-3 py-1 rounded-lg text-sm font-bold text-gray-700">€</span>
-                  </div>
+            <div id="step2" class="hidden step-card">
+              <div class="step-head">
+                <div class="flex items-center gap-3">
+                  <span class="step-num">2</span>
+                  <h3 class="step-title">Montant à envoyer</h3>
                 </div>
-                <!-- Résumé calcul -->
-                <div id="calc-result" class="hidden bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-4 border border-blue-200 space-y-2">
-                  <div class="flex justify-between text-sm"><span class="text-gray-600">💰 Vous envoyez :</span><span class="font-bold" id="r-sent"></span></div>
-                  <div class="flex justify-between text-sm"><span class="text-amber-700">📊 Commission :</span><span class="font-bold text-amber-700" id="r-comm"></span></div>
-                  <div class="flex justify-between text-sm"><span class="text-blue-800 font-bold">💵 Total à payer :</span><span class="font-bold text-blue-700 text-base" id="r-total"></span></div>
-                  <div class="flex justify-between border-t border-blue-200 pt-2">
-                    <span class="text-green-800 font-bold">🎁 Bénéficiaire reçoit :</span>
-                    <span class="font-bold text-green-700 text-lg" id="r-received"></span>
+              </div>
+              <div class="p-5 space-y-4">
+                <div class="amount-field">
+                  <div class="flex-1">
+                    <label for="eur-input" class="amount-label">Montant en EUROS à envoyer</label>
+                    <input type="number" id="eur-input" min="10" max="5000" step="0.01" placeholder="Ex: 100"
+                           inputmode="decimal" class="amount-input"/>
                   </div>
-                  <!-- Ligne devise locale (Nigeria etc.) -->
-                  <div id="r-local-wrap" class="hidden flex justify-between text-sm pt-1 border-t border-blue-100">
-                    <span class="text-gray-600" id="r-local-label"></span>
-                    <span class="font-bold text-gray-800" id="r-local-value"></span>
+                  <span class="currency-pill pill-eur">€ EUR</span>
+                </div>
+                <p class="rate-hint">
+                  🔒 Commission transparente <strong>3 € par tranche de 100 €</strong> ·
+                  taux appliqué selon le pays choisi
+                </p>
+
+                <!-- Résumé calcul — panneau premium -->
+                <div id="calc-result" class="hidden summary-panel">
+                  <div class="summary-head">
+                    <span class="summary-badge">📊 RÉCAPITULATIF EN DIRECT</span>
+                    <h3 class="summary-title" id="r-title">Votre envoi</h3>
                   </div>
-                  <!-- Note taux indicatif -->
-                  <p id="r-indicative-note" class="hidden text-xs text-gray-400 italic">* Taux indicatif, peut varier</p>
+                  <div class="summary-body">
+                    <div class="summary-row"><span>💰 Vous envoyez <em class="comm-hint">sans commission</em></span><b id="r-sent">—</b></div>
+                    <div class="summary-row"><span>📊 Commission <em class="comm-hint">3 € / 100 €</em></span><b id="r-comm">—</b></div>
+                    <div class="summary-row row-total"><span>💵 Total à payer <em class="comm-hint">avec commission</em></span><b id="r-total">—</b></div>
+                    <div id="r-local-wrap" class="summary-row hidden"><span id="r-local-label"></span><b id="r-local-value"></b></div>
+                    <div class="summary-hero"><span>🎁 Bénéficiaire reçoit</span><b id="r-received">—</b></div>
+                    <p id="r-indicative-note" class="hidden text-[11px] text-blue-200/70 text-center italic">* Taux indicatif, peut varier</p>
+                  </div>
                 </div>
               </div>
             </div>
 
             <!-- ÉTAPE 3 — Bénéficiaire -->
-            <div id="step3" class="hidden bg-white rounded-2xl shadow border border-gray-200 overflow-hidden">
-              <div class="bg-gradient-to-r from-purple-600 to-fuchsia-600 px-5 py-4 flex items-center gap-3">
-                <span class="bg-white text-purple-700 font-bold rounded-full w-7 h-7 flex items-center justify-center text-sm flex-shrink-0">3</span>
-                <h3 class="text-white font-bold">Informations du bénéficiaire</h3>
+            <div id="step3" class="hidden step-card">
+              <div class="step-head">
+                <div class="flex items-center gap-3">
+                  <span class="step-num">3</span>
+                  <h3 class="step-title">Informations du bénéficiaire</h3>
+                </div>
               </div>
               <div class="p-5 space-y-4">
                 <div>
                   <label class="block text-sm font-semibold text-gray-700 mb-1">👤 Nom et Prénom</label>
                   <input id="benef-name" type="text" placeholder="Ex: Jean DUPONT"
-                         class="input-field w-full bg-gray-50 focus:ring-4 focus:ring-purple-100"/>
+                         class="input-field w-full bg-gray-50 focus:ring-4 focus:ring-blue-100"/>
                 </div>
                 <div>
                   <label class="block text-sm font-semibold text-gray-700 mb-1">📱 Numéro de téléphone</label>
                   <div class="relative">
                     <input id="benef-phone" type="tel" maxlength="9" placeholder="Ex: 655123456"
-                           class="input-field w-full bg-gray-50 focus:ring-4 focus:ring-purple-100 pr-20"/>
+                           class="input-field w-full bg-gray-50 focus:ring-4 focus:ring-blue-100 pr-20"/>
                     <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">max 9</span>
                   </div>
                   <p id="phone-err" class="text-xs text-red-500 mt-1 hidden">Le numéro doit comporter exactement 9 chiffres</p>
@@ -214,10 +240,12 @@ export class AfricaPage {
             </div>
 
             <!-- ÉTAPE 4 — Mode de paiement -->
-            <div id="step4" class="hidden bg-white rounded-2xl shadow border border-gray-200 overflow-hidden">
-              <div class="bg-gradient-to-r from-amber-500 to-orange-500 px-5 py-4 flex items-center gap-3">
-                <span class="bg-white text-amber-700 font-bold rounded-full w-7 h-7 flex items-center justify-center text-sm flex-shrink-0">4</span>
-                <h3 class="text-white font-bold">Mode de paiement</h3>
+            <div id="step4" class="hidden step-card">
+              <div class="step-head">
+                <div class="flex items-center gap-3">
+                  <span class="step-num">4</span>
+                  <h3 class="step-title">Mode de paiement</h3>
+                </div>
               </div>
               <div class="p-5 space-y-3">
                 <p class="text-xs text-gray-500">Comment nous envoyez-vous l'argent depuis la Grèce / Europe ?</p>
@@ -247,11 +275,13 @@ export class AfricaPage {
 
             <!-- ÉTAPE 5 — Soumettre -->
             <div id="step5" class="hidden">
-              <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-3 text-sm text-amber-800">
+              <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-3 text-sm text-amber-800 shadow-sm">
                 📸 <strong>Étape 5 :</strong> Après paiement, envoyez la <strong>preuve</strong> sur WhatsApp : <strong>+30 697 359 8677</strong>
               </div>
               <button id="whatsapp-btn"
-                      class="w-full flex items-center justify-center gap-3 bg-[#25D366] hover:bg-[#20bd5a] text-white font-bold py-4 px-6 rounded-xl shadow-xl hover:shadow-2xl transition-all active:scale-95 text-lg">
+                      class="w-full flex items-center justify-center gap-3 py-4 px-6 rounded-2xl text-lg font-extrabold text-white
+                             bg-gradient-to-r from-[#25D366] to-[#1ebe5b] hover:from-[#20bd5a] hover:to-[#17a94f]
+                             shadow-xl hover:shadow-2xl transition-all active:scale-[0.98]">
                 <svg class="w-7 h-7" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004c-1.775 0-3.548-.534-5.058-1.597l-.22-.155-2.33.61.62-2.27-.148-.236c-.99-1.577-1.514-3.397-1.514-5.268 0-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
                 Soumettre sur WhatsApp
               </button>
@@ -279,11 +309,14 @@ export class AfricaPage {
         this.selectedNetwork = null;
 
         this.container.querySelectorAll('.country-btn').forEach(b =>
-          b.classList.remove('border-green-500', 'bg-green-50', 'scale-105'));
-        (e.currentTarget as HTMLElement).classList.add('border-green-500', 'bg-green-50', 'scale-105');
+          b.classList.remove('border-amber-500', 'bg-amber-50', 'scale-105'));
+        (e.currentTarget as HTMLElement).classList.add('border-amber-500', 'bg-amber-50', 'scale-105');
 
         const badge = this.container.querySelector('#country-badge') as HTMLElement;
         if (badge) { badge.textContent = `${country.flag} ${country.name}`; badge.classList.remove('hidden'); }
+
+        const rTitle = this.container.querySelector('#r-title') as HTMLElement;
+        if (rTitle) rTitle.textContent = `Votre envoi vers ${country.flag} ${country.name}`;
 
         const step2 = this.container.querySelector('#step2') as HTMLElement;
         step2?.classList.remove('hidden');
@@ -364,6 +397,12 @@ export class AfricaPage {
         if (lb) { lb.classList.add('hidden'); document.body.style.overflow = ''; }
       }
     });
+
+    const pays = new URLSearchParams(window.location.search).get('pays');
+    if (pays) {
+      const btn = this.container.querySelector(`[data-country="${pays}"]`) as HTMLButtonElement | null;
+      btn?.click();
+    }
   }
 
   // ─────────────────────────────────────────────
@@ -458,7 +497,7 @@ export class AfricaPage {
       case 'cash':
         return `<div class="mt-3 bg-green-50 border border-green-200 rounded-xl p-3 text-sm space-y-2">
           <p class="font-semibold text-gray-800">📍 Tenedou 4 — Restaurant Pakistanais</p>
-          <p class="text-gray-500 text-xs">Platia Amerikiss, Athènes, Grèce</p>
+          <p class="text-gray-500 text-xs">Platia Amerikis, Athènes, Grèce</p>
           <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">📸 Photo du dépôt obligatoire à envoyer sur WhatsApp</p>
 
           <!-- Image illustrative -->

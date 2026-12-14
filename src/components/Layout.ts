@@ -11,48 +11,55 @@ const waSvg = (cls: string) =>
 export class Layout {
   static getHeader(active: ActivePage = 'home'): string {
     const link = (href: string, label: string, page: ActivePage) =>
-      `<a href="${href}" class="font-medium transition-colors ${
+      `<a href="${href}" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 transition-all ${
         active === page
-          ? 'text-amber-400 border-b-2 border-amber-400 pb-0.5'
-          : 'text-gray-300 hover:text-amber-400'
+          ? 'text-amber-300 bg-amber-400/15 border border-amber-400/40 shadow-[0_0_18px_-4px_rgba(251,191,36,0.55)]'
+          : 'text-blue-100/80 border border-transparent hover:text-white hover:bg-white/10'
       }">${label}</a>`;
 
     const mlink = (href: string, label: string, page: ActivePage) =>
-      `<a href="${href}" class="px-3 py-2 rounded transition-colors ${
+      `<a href="${href}" class="px-3.5 py-2 rounded-full text-sm transition-all ${
         active === page
-          ? 'text-amber-400 font-bold bg-white/10'
-          : 'text-gray-300 hover:bg-white/10 hover:text-white'
+          ? 'text-amber-300 font-bold bg-amber-400/15 border border-amber-400/40'
+          : 'text-blue-100/85 hover:bg-white/10 hover:text-white border border-transparent'
       }">${label}</a>`;
 
     return `
-      <header class="bg-gradient-to-r from-gray-900 via-[#0b1437] to-gray-900 shadow-lg shadow-black/40 sticky top-0 z-50 border-b border-white/5">
-        <div class="max-w-7xl mx-auto px-4 py-3">
+      <header class="bg-[#050d1f]/92 backdrop-blur-xl shadow-[0_12px_44px_-12px_rgba(0,0,0,0.75)] sticky top-0 z-30 border-b border-amber-400/20">
+        <div class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-3">
           <div class="flex justify-between items-center">
 
             <a href="index.html" class="flex items-center gap-2.5 group">
               <img src="${logoImg}" alt="CHREOL EMPIRE"
-                   class="w-10 h-10 object-contain"
+                   class="w-10 h-10 object-contain rounded-full bg-white/5 ring-1 ring-amber-400/50 p-0.5 shadow-[0_0_16px_-2px_rgba(251,191,36,0.6)]"
                    onerror="this.outerHTML='<span class=\'text-2xl\'>🔄</span>'"/>
-              <span class="text-xl md:text-2xl font-bold text-white group-hover:text-amber-400 transition-colors tracking-tight">
+              <span class="text-xl md:text-2xl font-bold text-white group-hover:text-amber-400 transition-colors tracking-tight whitespace-nowrap">
                 CHREOL <span class="text-amber-400 group-hover:text-white transition-colors">EMPIRE</span>
               </span>
             </a>
 
-            <nav class="hidden md:flex items-center space-x-7">
+            <nav class="hidden lg:flex items-center space-x-5 xl:space-x-7">
               ${link('index.html', 'Accueil', 'home')}
               ${link('africa.html', '🌍 Africa', 'africa')}
               ${link('services.html', '🛎 Services', 'services')}
+              <a href="services.html" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Tarifs</a>
+              <a href="index.html#how-it-works" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Comment ça marche</a>
             </nav>
 
             <div class="flex items-center gap-3">
-              <a href="https://wa.me/306973598677" target="_blank"
-                 class="hidden md:flex items-center gap-2 bg-green-600 hover:bg-green-500 text-white text-sm font-bold py-2 px-4 rounded-lg transition-all shadow">
+              <a href="${active === 'home' ? '#converter-container' : 'index.html#converter'}"
+                 class="sim-cta hidden xl:inline-flex items-center gap-1.5 text-sm font-bold whitespace-nowrap text-slate-900 px-4 py-2 rounded-lg shadow transition-all active:scale-95"
+                 style="background:linear-gradient(135deg,#fcd34d,#f59e0b)">
+                💱 Simuler un transfert
+              </a>
+              <button type="button" data-wa-contact data-wa-context="Contact général depuis le header"
+                      class="hidden lg:flex items-center gap-2 whitespace-nowrap border border-green-500/60 text-green-300 hover:bg-green-500/15 hover:border-green-400 text-sm font-bold py-2 px-4 rounded-full transition-all shadow-[0_0_18px_-6px_rgba(37,211,102,0.7)]">
                 ${waSvg('w-4 h-4')} Contactez-nous
-              </a>
-              <a href="https://wa.me/306973598677" target="_blank" class="md:hidden text-green-400 p-1.5">
+              </button>
+              <button type="button" data-wa-contact data-wa-context="Contact général depuis le header" class="lg:hidden text-green-400 p-1.5" aria-label="Nous contacter sur WhatsApp">
                 ${waSvg('w-6 h-6')}
-              </a>
-              <button id="mobile-menu-btn" class="md:hidden p-1.5 text-gray-300 hover:text-white">
+              </button>
+              <button id="mobile-menu-btn" class="lg:hidden p-1.5 text-gray-300 hover:text-white">
                 <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/>
                 </svg>
@@ -60,18 +67,25 @@ export class Layout {
             </div>
           </div>
 
-          <div id="mobile-menu" class="hidden md:hidden mt-3 pb-3 border-t border-white/10">
+          <div id="mobile-menu" class="hidden lg:hidden mt-3 pb-3 border-t border-white/10">
             <nav class="flex flex-col space-y-1 pt-3">
               ${mlink('index.html', 'Accueil', 'home')}
               ${mlink('africa.html', '🌍 Africa', 'africa')}
               ${mlink('services.html', '🛎 Services', 'services')}
-              <a href="https://wa.me/306973598677" target="_blank"
-                 class="px-3 py-2 text-green-400 font-bold hover:bg-white/10 rounded transition-colors">
-                📞 WhatsApp
-              </a>
+              <a href="services.html" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
+              <a href="index.html#how-it-works" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">📋 Comment ça marche</a>
+              <a href="index.html#converter" class="px-3 py-2 rounded transition-colors text-amber-400 font-bold hover:bg-white/10">💱 Simuler un transfert</a>
+              <button type="button" data-wa-contact data-wa-context="Assistance WhatsApp (menu mobile)"
+                      class="px-3.5 py-2 rounded-full text-sm text-green-300 font-bold hover:bg-green-500/15 border border-green-500/40 text-left transition-all">
+                📞 WhatsApp — Écrire au staff
+              </button>
             </nav>
           </div>
         </div>
+        <div class="h-[2px] bg-gradient-to-r from-transparent via-amber-400/80 to-transparent"></div>
+        <a href="${active === 'home' ? '#converter-container' : 'index.html#converter'}" class="sim-cta sim-jump-bar">
+          💱 Simuler un transfert
+        </a>
       </header>`;
   }
 
@@ -82,8 +96,12 @@ export class Layout {
         <span class="flex items-center gap-2 font-bold"><span class="text-cyan-400">🌍</span> CFA→EUR: <span class="text-amber-400">660 F</span></span>
         <span class="flex items-center gap-2"><span class="text-yellow-400">🟡</span> MTN: <code class="bg-yellow-900/50 px-2 py-1 rounded text-xs">*126*14*672416141*montant#</code></span>
         <span class="flex items-center gap-2"><span class="text-orange-400">🟠</span> Orange: <code class="bg-orange-900/50 px-2 py-1 rounded text-xs">#150*14*518554*692251299*montant#</code></span>
-        <span class="flex items-center gap-2"><span class="text-green-400">✓</span> Traitement ≥ 5 min</span>
-        <span class="flex items-center gap-2"><span class="text-blue-400">📱</span> Disponible 24/7</span>
+        <span class="flex items-center gap-2"><span class="text-green-400">✓</span> Réception dès 5 min</span>
+        <span class="flex items-center gap-2"><span class="text-blue-400">📱</span> 7j/7 · 8h–22h</span>
+        <span class="text-white/25 font-bold">•</span>
+        <span class="font-bold text-amber-300 tracking-wide">🌍 PAYS COUVERTS :</span>
+        ${['🇨🇲 Cameroun','🇨🇮 Côte d\'Ivoire','🇸🇳 Sénégal','🇲🇱 Mali','🇧🇫 Burkina Faso','🇧🇯 Bénin','🇳🇪 Niger','🇬🇶 Guinée Éq.','🇬🇼 Guinée-Bissau','🇹🇬 Togo','🇬🇦 Gabon','🇨🇬 Congo-Brazza','🇨🇩 Kinshasa','🇳🇬 Nigeria','🇬🇭 Ghana'].map(c => `<span class="font-semibold text-blue-100">${c}</span><span class="text-white/25">•</span>`).join('')}
+        <span class="font-bold text-amber-300">🇬🇷 Grèce — Athènes</span>
       </div>`;
     return `
       <div class="bg-gradient-to-r from-gray-900 via-blue-900 to-indigo-900 text-white py-3 overflow-hidden border-y border-blue-700">
@@ -95,27 +113,6 @@ export class Layout {
         @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
         [style*="animation:marquee"]:hover{animation-play-state:paused}
       </style>`;
-  }
-
-  static getCountriesBar(): string {
-    return `
-      <div class="bg-blue-800 text-white py-2 overflow-hidden">
-        <div class="max-w-7xl mx-auto px-4 flex justify-center items-center gap-3 md:gap-6 text-xs md:text-sm font-medium whitespace-nowrap overflow-x-auto">
-          <span>🇨🇲 Cameroun</span>
-          <span>🇨🇮 Côte d'Ivoire</span>
-          <span>🇸🇳 Sénégal</span>
-          <span>🇲🇱 Mali</span>
-          <span>🇧🇫 Burkina Faso</span>
-          <span>🇧🇯 Bénin</span>
-          <span>🇳🇪 Niger</span>
-          <span>🇬🇶 Guinée Éq.</span>
-          <span>🇬🇼 Guinée-Bissau</span>
-          <span>🇨🇬 Congo-Brazza</span>
-          <span>🇨🇩 Kinshasa</span>
-          <span>🇫🇷 France</span>
-          <span>🇬🇷 Grèce</span>
-        </div>
-      </div>`;
   }
 
   static getFooter(): string {
@@ -155,7 +152,7 @@ export class Layout {
                   </svg>
                   7j/7 — 8h à 22h
                 </li>
-                <li class="text-xs text-gray-500 mt-2">Traitement ≥ 5 min<br/>après confirmation de paiement</li>
+                <li class="text-xs text-gray-500 mt-2">Réception dès 5 min<br/>après confirmation de paiement</li>
                 <li class="mt-3">
                   <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Taux du moment</span>
                 </li>
@@ -168,18 +165,18 @@ export class Layout {
 
             <!-- Agence Grèce -->
             <div>
-              <h3 class="text-white font-bold text-lg mb-4">🇬🇷 CHREOL EMPIRE ATHNES</h3>
+              <h3 class="text-white font-bold text-lg mb-4">🇬🇷 CHREOL EMPIRE ATHÈNES</h3>
               <div class="text-sm text-gray-400 space-y-2">
                 <p class="text-gray-300 font-medium">Point de change — Athènes</p>
                 <p class="flex items-start gap-2">
                   <span class="text-lg flex-shrink-0">📍</span>
                   <span>Restaurant Pakistanais – Tenedou 4,<br/>Platia Amerikis, 11252,<br/>Athènes, GRÈCE</span>
                 </p>
-                <a href="https://wa.me/306973598677" target="_blank"
-                   class="flex items-center gap-2 hover:text-white transition-colors">
+                <button type="button" data-wa-contact data-wa-context="Agence d'Athènes — point de change"
+                        class="flex items-center gap-2 hover:text-white transition-colors font-semibold text-green-300">
                   ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
                   <span>+30 697 359 8677</span>
-                </a>
+                </button>
                 <p class="flex items-start gap-2 text-xs text-gray-500">
                   <span>💬</span>
                   <span>Merci de privilégier les messages écrits.</span>
@@ -187,24 +184,27 @@ export class Layout {
               </div>
             </div>
 
-            <!-- Agence Douala -->
+            <!-- Agence Cameroun : Yaoundé (principal) + Douala (annexe) -->
             <div>
-              <h3 class="text-white font-bold text-lg mb-4">🇨🇲 CHREOL EMPIRE DOUALA</h3>
-              <div class="text-sm text-gray-400 space-y-2">
-                <p class="text-gray-300 font-medium">Bureau — Douala, Cameroun</p>
-                <p class="flex items-start gap-2">
-                  <span class="text-lg flex-shrink-0">📍</span>
-                  <span>Vallée 3 Boutiques – Deido,<br/>Douala, Cameroun</span>
-                </p>
-                <a href="https://wa.me/237694360978" target="_blank"
-                   class="flex items-center gap-2 hover:text-white transition-colors">
-                  ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
-                  <span>+237 694 360 978</span>
-                </a>
-                <p class="flex items-start gap-2 text-xs text-gray-500">
-                  <span>⚠️</span>
-                  <span>Merci de prendre RDV avant de vous déplacer.</span>
-                </p>
+              <h3 class="text-white font-bold text-lg mb-4">🇨🇲 CHREOL EMPIRE CAMEROUN</h3>
+              <div class="text-sm text-gray-400 space-y-3">
+                <div>
+                  <p class="text-gray-200 font-semibold">📍 Yaoundé — Bureau principal</p>
+                  <p class="mt-1 ml-6">Ekier, dernier poteau<br/>Yaoundé, Cameroun</p>
+                  <button type="button" data-wa-contact data-wa-context="Yaoundé — bureau principal (Ekier dernier poteau)"
+                          class="flex items-center gap-2 hover:text-white transition-colors mt-2 ml-6 font-semibold text-green-300">
+                    ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
+                    <span>+237 697 657 734</span>
+                  </button>
+                </div>
+                <div class="border-t border-gray-800 pt-3">
+                  <p class="text-gray-400 font-semibold">🏢 Annexe — Douala</p>
+                  <p class="mt-1 ml-6">Vallée 3 Boutiques – Deido,<br/>Douala, Cameroun</p>
+                  <p class="flex items-start gap-2 text-xs text-gray-500 mt-2 ml-6">
+                    <span>⚠️</span>
+                    <span>Annexe : merci de prendre RDV avant de vous déplacer.</span>
+                  </p>
+                </div>
               </div>
             </div>
 
@@ -227,5 +227,14 @@ export class Layout {
     if (btn && menu) {
       btn.addEventListener('click', () => menu.classList.toggle('hidden'));
     }
+
+    const form = document.querySelector('#converter-container');
+    const jumps = document.querySelectorAll('.sim-cta');
+    if (!form || !jumps.length) return;
+    const hide = (on: boolean) => jumps.forEach(el => el.classList.toggle('is-hidden', on));
+    const observer = new IntersectionObserver(([entry]) => {
+      hide(entry.isIntersecting && entry.intersectionRatio >= 0.28);
+    }, { threshold: [0, 0.28, 0.5] });
+    observer.observe(form);
   }
 }

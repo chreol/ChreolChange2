@@ -1,6 +1,8 @@
 // src/components/FloatingWhatsApp.ts
+import { openContactDialog } from '@/components/ContactDialog';
+
 export class FloatingWhatsApp {
-  private button: HTMLAnchorElement;
+  private button: HTMLButtonElement;
   private bubble: HTMLDivElement;
   private phone: string;
   private defaultText: string;
@@ -69,11 +71,11 @@ export class FloatingWhatsApp {
     if (this.bubbleTimer) { clearTimeout(this.bubbleTimer); this.bubbleTimer = null; }
   }
 
-  private createButton(): HTMLAnchorElement {
-    const btn = document.createElement('a');
-    btn.href = `https://wa.me/${this.phone}?text=${encodeURIComponent(this.defaultText)}`;
-    btn.target = '_blank';
-    btn.rel = 'noopener noreferrer';
+  private createButton(): HTMLButtonElement {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.waContact = '';
+    btn.dataset.waContext = this.defaultText;
     btn.className = 'whatsapp-float';
     btn.setAttribute('aria-label', 'Nous contacter sur WhatsApp');
     btn.innerHTML = `
@@ -106,6 +108,13 @@ export class FloatingWhatsApp {
       }
     });
 
+    // Bulle : clic (hors ×) → même dialogue, jamais de message vide
+    this.bubble.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).id === 'wa-bubble-close') return;
+      this.hideBubble();
+      openContactDialog(this.defaultText);
+    });
+
     // Show bubble after 2 s on first load
     setTimeout(() => this.showBubble(), 2000);
 
@@ -117,7 +126,7 @@ export class FloatingWhatsApp {
 
   public updateMessage(text: string): void {
     this.defaultText = text;
-    this.button.href = `https://wa.me/${this.phone}?text=${encodeURIComponent(text)}`;
+    this.button.dataset.waContext = text;
   }
 
   public mount(): void {
