@@ -28,6 +28,9 @@ import {
 import {
   loadReceiptInlineAssets,
   saveCustomAssetBase64,
+  setSelectedProjectLogoKey,
+  syncPublicEmailAssetsToSupabase,
+  type ProjectLogoKey,
   type ReceiptInlineAssets,
 } from '@/services/receiptAssets';
 import {
@@ -1024,6 +1027,34 @@ export class ReceiptAdminPage {
       this.showToast('Connexion Supabase réussie !');
     });
 
+    this.root.querySelector<HTMLSelectElement>('#select-project-logo')?.addEventListener('change', async (e) => {
+      const key = (e.target as HTMLSelectElement).value as ProjectLogoKey;
+      setSelectedProjectLogoKey(key);
+      this.assets = await loadReceiptInlineAssets();
+      await syncPublicEmailAssetsToSupabase(this.assets).catch(() => undefined);
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Logo du projet mis à jour et synchronisé pour les emails !');
+    });
+
+    this.root.querySelector('#btn-sync-email-assets')?.addEventListener('click', async () => {
+      if (!this.assets) return;
+      try {
+        const res = await syncPublicEmailAssetsToSupabase(this.assets);
+        this.showToast(
+          `Images Email synchronisées : ${res.uploaded.join(', ') || 'aucune'}${
+            res.skipped.length ? ` (fallback texte pour : ${res.skipped.join(', ')})` : ''
+          }`
+        );
+      } catch (err) {
+        this.showToast(
+          err instanceof Error ? err.message : 'Erreur synchronisation assets email',
+          'error'
+        );
+      }
+    });
+
     const handleAssetUpload = (selector: string, kind: 'cachet' | 'signature' | 'b2b_logo') => {
       this.root.querySelector<HTMLInputElement>(selector)?.addEventListener('change', (e) => {
         const file = (e.target as HTMLInputElement).files?.[0];
@@ -1033,6 +1064,9 @@ export class ReceiptAdminPage {
           if (typeof reader.result === 'string') {
             await saveCustomAssetBase64(kind, reader.result);
             this.assets = await loadReceiptInlineAssets();
+            if (kind === 'cachet' || kind === 'signature') {
+              await syncPublicEmailAssetsToSupabase(this.assets).catch(() => undefined);
+            }
             this.renderShell();
             this.bindEvents();
             this.updateLiveRegions();

@@ -1,5 +1,6 @@
 import logoAssetUrl from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 import b2bLogoAssetUrl from '@/../assets/logo-chreol-b2b.png';
+import jpegLogoAssetUrl from '@/../assets/Logo Chreol Empire revue.jpeg';
 import mtnImgUrl from '@/../assets/Mtn_Money.webp';
 import orangeImgUrl from '@/../assets/oange_Money.webp';
 import waveImgUrl from '@/../assets/wave.webp';
@@ -9,8 +10,39 @@ import bankImgUrl from '@/../assets/virement-bancaire.png';
 import type { MobileMoneyOperator, ReceiptChannel } from '@/types/receipt';
 import { getSupabaseClient } from '@/services/supabaseClient';
 
+export type ProjectLogoKey = 'main_png' | 'b2b_png' | 'revue_jpeg';
+
+export interface ProjectLogoOption {
+  key: ProjectLogoKey;
+  label: string;
+  filename: string;
+  url: string;
+}
+
+export const PROJECT_LOGO_OPTIONS: ProjectLogoOption[] = [
+  {
+    key: 'main_png',
+    label: 'Logo principal (transparent PNG)',
+    filename: 'assets/Logo_Chreol_Empire_revue-removebg-preview.png',
+    url: logoAssetUrl,
+  },
+  {
+    key: 'b2b_png',
+    label: 'Logo Chreol Empire B2B (PNG)',
+    filename: 'assets/logo-chreol-b2b.png',
+    url: b2bLogoAssetUrl,
+  },
+  {
+    key: 'revue_jpeg',
+    label: 'Logo Chreol Empire revue (JPEG)',
+    filename: 'assets/Logo Chreol Empire revue.jpeg',
+    url: jpegLogoAssetUrl,
+  },
+];
+
 export interface ReceiptInlineAssets {
   logoDataUrl: string;
+  selectedLogoKey: ProjectLogoKey;
   b2bLogoDataUrl: string;
   cachetDataUrl: string;
   signatureDataUrl: string;
@@ -24,6 +56,7 @@ export interface ReceiptInlineAssets {
 const CUSTOM_CACHET_KEY = 'chreol_custom_cachet_b64';
 const CUSTOM_SIGNATURE_KEY = 'chreol_custom_signature_b64';
 const CUSTOM_B2B_LOGO_KEY = 'chreol_custom_b2b_logo_b64';
+const SELECTED_LOGO_KEY = 'chreol_selected_project_logo_key';
 
 function utf8ToBase64(svg: string): string {
   const bytes = new TextEncoder().encode(svg);
@@ -109,6 +142,82 @@ function getLocalAssetBase64(kind: 'cachet' | 'signature' | 'b2b_logo'): string 
   }
 }
 
+export function getSelectedProjectLogoKey(): ProjectLogoKey {
+  try {
+    const val = localStorage.getItem(SELECTED_LOGO_KEY) as ProjectLogoKey | null;
+    if (val && PROJECT_LOGO_OPTIONS.some((o) => o.key === val)) return val;
+  } catch {
+    // ignore
+  }
+  return 'main_png';
+}
+
+export function setSelectedProjectLogoKey(key: ProjectLogoKey): void {
+  try {
+    localStorage.setItem(SELECTED_LOGO_KEY, key);
+  } catch {
+    // ignore
+  }
+  cachedAssets = null;
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  if (!dataUrl.startsWith('data:image/')) return null;
+  const [header, b64] = dataUrl.split(',');
+  if (!b64) return null;
+  const mimeMatch = header.match(/data:([^;]+);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/png';
+  if (mime === 'image/svg+xml') return null; // Les clients mail (Gmail/Outlook) bloquent le SVG
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+/**
+ * Synchronise le logo du projet (+ cachet/signature raster) vers le bucket public `receipts-assets`
+ * pour que l'Edge Function Brevo dispose d'URLs publiques fiables.
+ */
+export async function syncPublicEmailAssetsToSupabase(
+  assets: ReceiptInlineAssets
+): Promise<{ uploaded: string[]; skipped: string[] }> {
+  const client = getSupabaseClient();
+  if (!client) {
+    throw new Error('Supabase non configuré.');
+  }
+
+  const uploaded: string[] = [];
+  const skipped: string[] = [];
+
+  const targets: Array<{ baseName: string; dataUrl: string }> = [
+    { baseName: 'logo', dataUrl: assets.logoDataUrl },
+    { baseName: 'cachet', dataUrl: assets.cachetDataUrl },
+    { baseName: 'signature', dataUrl: assets.signatureDataUrl },
+  ];
+
+  for (const item of targets) {
+    const blob = dataUrlToBlob(item.dataUrl);
+    if (!blob) {
+      skipped.push(item.baseName);
+      continue;
+    }
+    const ext = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/webp' ? 'webp' : 'png';
+    const path = `${item.baseName}.${ext}`;
+    const { error } = await client.storage.from('receipts-assets').upload(path, blob, {
+      contentType: blob.type,
+      upsert: true,
+    });
+    if (error) {
+      throw new Error(`Upload ${path} échoué : ${error.message}`);
+    }
+    uploaded.push(path);
+  }
+
+  return { uploaded, skipped };
+}
+
 /**
  * Sauvegarde le cachet, la signature ou le logo B2B en base64 (et Supabase pour cachet/signature).
  */
@@ -174,6 +283,10 @@ async function fetchAssetsFromSupabase(): Promise<{
 export async function loadReceiptInlineAssets(): Promise<ReceiptInlineAssets> {
   if (cachedAssets) return cachedAssets;
 
+  const selectedLogoKey = getSelectedProjectLogoKey();
+  const selectedLogoOption =
+    PROJECT_LOGO_OPTIONS.find((o) => o.key === selectedLogoKey) ?? PROJECT_LOGO_OPTIONS[0];
+
   const [
     supaAssets,
     logo,
@@ -186,7 +299,7 @@ export async function loadReceiptInlineAssets(): Promise<ReceiptInlineAssets> {
     bank,
   ] = await Promise.all([
     fetchAssetsFromSupabase(),
-    fetchAsDataUrl(logoAssetUrl),
+    fetchAsDataUrl(selectedLogoOption.url),
     fetchAsDataUrl(b2bLogoAssetUrl),
     fetchAsDataUrl(mtnImgUrl),
     fetchAsDataUrl(orangeImgUrl),
@@ -211,10 +324,11 @@ export async function loadReceiptInlineAssets(): Promise<ReceiptInlineAssets> {
   const airtelData = airtel ?? airtelImgUrl;
   const paypalData = paypal ?? paypalImgUrl;
   const bankData = bank ?? bankImgUrl;
-  const logoData = logo ?? logoAssetUrl;
+  const logoData = logo ?? selectedLogoOption.url;
 
   cachedAssets = {
     logoDataUrl: logoData,
+    selectedLogoKey,
     b2bLogoDataUrl: customB2BLogo ?? b2bLogo ?? b2bLogoAssetUrl,
     cachetDataUrl: customCachet ?? diskCachet ?? FALLBACK_CACHET_SVG,
     signatureDataUrl: customSignature ?? diskSignature ?? FALLBACK_SIGNATURE_SVG,

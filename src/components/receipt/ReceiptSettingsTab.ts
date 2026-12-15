@@ -1,5 +1,5 @@
 import type { DispatchSettings } from '@/types/receipt';
-import type { ReceiptInlineAssets } from '@/services/receiptAssets';
+import { PROJECT_LOGO_OPTIONS, type ReceiptInlineAssets } from '@/services/receiptAssets';
 
 function escapeAttr(val: string): string {
   return val
@@ -65,13 +65,30 @@ export function renderSettingsTab(
         </div>
       </div>
 
-      <!-- Upload Cachet & Signature Base64 -->
+      <!-- Upload Cachet & Signature Base64 + Sélection Logo Projet -->
       <div class="bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 space-y-4 shadow-xl h-fit">
         <h2 class="text-base font-extrabold text-[#C59A4A] border-b border-[#C59A4A]/20 pb-2.5">
-          🖋️ Cachet &amp; Signature (Base64 local)
+          🖋️ Assets du projet, Cachet &amp; Signature
         </h2>
+
+        <div class="bg-[#120E0C] p-3 rounded-xl border border-[#C59A4A]/25 space-y-2">
+          <label for="select-project-logo" class="${labelCls}">Logo CHREOL (fichiers détectés dans <code>assets/</code>)</label>
+          <div class="flex items-center gap-3">
+            <img src="${assets.logoDataUrl}" alt="Logo sélectionné" class="h-12 w-12 object-contain rounded-lg bg-[#171310] border border-[#C59A4A]/40 p-1 shrink-0" />
+            <select id="select-project-logo" class="${inputCls}">
+              ${PROJECT_LOGO_OPTIONS.map(
+                (opt) =>
+                  `<option value="${opt.key}" ${assets.selectedLogoKey === opt.key ? 'selected' : ''}>${opt.label} (${opt.filename})</option>`
+              ).join('')}
+            </select>
+          </div>
+          <button type="button" id="btn-sync-email-assets" class="w-full py-2 px-3 rounded-lg bg-[#C59A4A]/20 border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/30 cursor-pointer">
+            ☁️ Synchroniser les images Email vers Supabase (<code>receipts-assets</code>)
+          </button>
+        </div>
+
         <p class="text-xs text-[#E8D8B8]/70">
-          Par défaut, le module charge <code>/assets/cachet-chreol.png</code> et <code>/assets/signature-chreol.png</code> (ou un SVG intégré). Vous pouvez aussi importer vos images ici :
+          Importez un cachet et une signature (PNG/JPG) pour les sauvegarder en base et les afficher dans les emails Brevo :
         </p>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="bg-[#120E0C] p-3 rounded-xl border border-[#C59A4A]/20 space-y-2">
