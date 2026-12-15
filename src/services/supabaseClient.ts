@@ -2,10 +2,15 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { DispatchSettings } from '@/types/receipt';
 
 const SETTINGS_KEY = 'chreol_supabase_settings_v1';
+const DEFAULT_SUPABASE_URL = 'https://voiagfmtqezelocvjjcb.supabase.co';
+const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_YzK5gzVbWLLepN9Xvi28dg_37M_fAvO';
 
 export function loadDispatchSettings(): DispatchSettings {
-  const envUrl = (import.meta.env.VITE_SUPABASE_URL as string | undefined) ?? '';
-  const envAnon = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ?? '';
+  const envUrl =
+    (import.meta.env.VITE_SUPABASE_URL as string | undefined) || DEFAULT_SUPABASE_URL;
+  const envAnon =
+    (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined) ||
+    DEFAULT_SUPABASE_ANON_KEY;
 
   const defaults: DispatchSettings = {
     supabaseUrl: envUrl,

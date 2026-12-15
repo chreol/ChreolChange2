@@ -584,14 +584,15 @@ export class B2BInvoiceController {
       }
     });
 
-    this.container.querySelector('#b2b-btn-save')?.addEventListener('click', async () => {
+    const saveB2BRecord = async (notifyToast = true): Promise<void> => {
       const node = getNode();
       if (!node) return;
       try {
         const now = new Date();
         const b2bNumber = `B2B-${getDateKey(now)}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
         const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
-        const numericAmount = Number.parseFloat(this.data.amount.replace(/\s+/g, '').replace(',', '.')) || 1;
+        const numericAmount =
+          Number.parseFloat(this.data.amount.replace(/\s+/g, '').replace(',', '.')) || 1;
         const form = {
           ...createDefaultFormData(),
           channel: 'virement' as const,
@@ -627,31 +628,42 @@ export class B2BInvoiceController {
           },
           loadDispatchSettings()
         );
-        this.onToast(`Facture B2B ${b2bNumber} sauvegardée dans Supabase !`);
+        if (notifyToast) {
+          this.onToast(`Facture B2B ${b2bNumber} sauvegardée dans Supabase !`);
+        }
       } catch (err) {
-        this.onToast(err instanceof Error ? err.message : 'Erreur sauvegarde B2B', 'error');
+        if (notifyToast) {
+          this.onToast(err instanceof Error ? err.message : 'Erreur sauvegarde B2B', 'error');
+        }
       }
+    };
+
+    this.container.querySelector('#b2b-btn-save')?.addEventListener('click', () => {
+      void saveB2BRecord(true);
     });
 
     this.container.querySelector('#b2b-export-png')?.addEventListener('click', async () => {
       const node = getNode();
       if (!node) return;
       await exportReceiptAsPng(node, getPrefix(), getSeg());
-      this.onToast('Facture B2B PNG téléchargée !');
+      await saveB2BRecord(false);
+      this.onToast('Facture B2B PNG téléchargée & sauvegardée !');
     });
 
     this.container.querySelector('#b2b-export-pdf')?.addEventListener('click', async () => {
       const node = getNode();
       if (!node) return;
       await exportReceiptAsPdf(node, getPrefix(), getSeg());
-      this.onToast('Facture B2B PDF téléchargée !');
+      await saveB2BRecord(false);
+      this.onToast('Facture B2B PDF téléchargée & sauvegardée !');
     });
 
     this.container.querySelector('#b2b-copy-img')?.addEventListener('click', async () => {
       const node = getNode();
       if (!node) return;
       await copyReceiptImageToClipboard(node);
-      this.onToast('Facture B2B copiée dans le presse-papiers !');
+      await saveB2BRecord(false);
+      this.onToast('Facture B2B copiée & sauvegardée !');
     });
 
     this.container.querySelector('#b2b-export-wa')?.addEventListener('click', async () => {
@@ -663,7 +675,8 @@ export class B2BInvoiceController {
         senderPhone: '',
         controlCode: this.data.transactionId.slice(0, 12),
       });
-      this.onToast('Facture B2B prête pour WhatsApp !');
+      await saveB2BRecord(false);
+      this.onToast('Facture B2B prête pour WhatsApp & sauvegardée !');
     });
   }
 

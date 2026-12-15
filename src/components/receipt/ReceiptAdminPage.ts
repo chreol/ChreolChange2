@@ -1196,13 +1196,16 @@ export class ReceiptAdminPage {
     try {
       if (mode === 'png') {
         await exportReceiptAsPng(node, this.receiptNumber, recipientSeg);
-        this.showToast(`PNG téléchargé : ${this.receiptNumber}_${recipientSeg}.png`);
+        await this.handleSaveAndDispatch(false);
+        this.showToast(`PNG téléchargé et facture sauvegardée : ${this.receiptNumber}_${recipientSeg}.png`);
       } else if (mode === 'pdf') {
         await exportReceiptAsPdf(node, this.receiptNumber, recipientSeg);
-        this.showToast(`PDF téléchargé : ${this.receiptNumber}_${recipientSeg}.pdf`);
+        await this.handleSaveAndDispatch(false);
+        this.showToast(`PDF téléchargé et facture sauvegardée : ${this.receiptNumber}_${recipientSeg}.pdf`);
       } else if (mode === 'copy') {
         await copyReceiptImageToClipboard(node);
-        this.showToast('Image copiée — collez-la dans WhatsApp !');
+        await this.handleSaveAndDispatch(false);
+        this.showToast('Image copiée & facture sauvegardée — collez-la dans WhatsApp !');
       } else if (mode === 'whatsapp') {
         const result = await shareReceiptOnWhatsApp(node, {
           receiptNumber: this.receiptNumber,
@@ -1210,10 +1213,11 @@ export class ReceiptAdminPage {
           senderPhone: this.form.senderPhone,
           controlCode: this.getControlCode(),
         });
+        await this.handleSaveAndDispatch(true);
         this.showToast(
           result === 'shared'
-            ? 'Reçu partagé via le menu système.'
-            : 'PDF téléchargé et conversation WhatsApp ouverte !'
+            ? 'Reçu partagé, sauvegardé et notifié !'
+            : 'PDF téléchargé, WhatsApp ouvert, reçu sauvegardé et notifié !'
         );
       }
     } catch (err) {
