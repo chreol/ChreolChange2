@@ -1,0 +1,139 @@
+export type ReceiptChannel = 'mobile_money' | 'virement' | 'paypal';
+
+export type ReceiptStatus = 'ENCAISSE' | 'EN_COURS' | 'ENVOYE' | 'ANNULE';
+
+export type PayPalIdentifierType = 'email' | 'phone' | 'paypal_me' | 'direct_link';
+
+export type MobileMoneyOperator =
+  | 'Orange Money'
+  | 'MTN Mobile Money'
+  | 'Wave'
+  | 'Moov Money'
+  | 'Airtel Money'
+  | 'Autre';
+
+export type DispatchChannelStatus = 'pending' | 'sent' | 'failed' | 'skipped';
+
+export interface ReceiptFormData {
+  // Champs communs
+  senderName: string;
+  senderPhone: string;
+  executingService: string; // Éditable, défaut "Chreol Empire Transfert"
+  amountEur: number;
+  status: ReceiptStatus;
+  operatorName: string;
+  channel: ReceiptChannel;
+
+  // Commission
+  commissionManual: boolean;
+  manualCommissionEur: number;
+  commissionReason: string;
+
+  // Mobile Money
+  mmCountry: string;
+  mmRecipientName: string;
+  mmRecipientPhone: string;
+  mmOperator: MobileMoneyOperator;
+  exchangeRate: number;
+
+  // Virement Bancaire
+  virRecipientName: string;
+  virIban: string;
+  virBic: string;
+  virBankName: string;
+
+  // PayPal
+  ppRecipientName: string;
+  ppIdentifierType: PayPalIdentifierType;
+  ppIdentifierValue: string;
+}
+
+export interface CommissionBreakdown {
+  amountEur: number;
+  tranches: number;
+  baseFeePerTranche: number;
+  calculatedCommission: number;
+  appliedCommission: number;
+  commissionManual: boolean;
+  commissionReason: string;
+  netAmountEur: number;
+  exchangeRate: number;
+  netAmountFcfa: number | null;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  errors: Record<string, string>;
+}
+
+export interface ReceiptStatusMeta {
+  code: ReceiptStatus;
+  shortLabel: string;
+  badgeLabel: string;
+  footerMessage: string;
+  bgColor: string;
+  textColor: string;
+  borderColor: string;
+}
+
+export interface ReceiptRecipientPayload {
+  form: ReceiptFormData;
+  breakdown: CommissionBreakdown;
+  recipientDisplayName: string;
+}
+
+export interface SupabaseReceiptRow {
+  id: string;
+  receipt_number: string;
+  status: ReceiptStatus;
+  service_executant: string;
+  canal: ReceiptChannel;
+  amount_eur: number;
+  commission: number;
+  net_amount: number;
+  net_amount_fcfa: number | null;
+  recipient_data: ReceiptRecipientPayload;
+  sender_name: string | null;
+  sender_phone: string;
+  operator_name: string;
+  control_code: string;
+  pdf_url: string | null;
+  png_url: string | null;
+  email_sent_at: string | null;
+  telegram_sent_at: string | null;
+  last_error: string | null;
+  created_at: string;
+}
+
+export interface SavedReceiptRecord {
+  id?: string;
+  receiptNumber: string;
+  issuedAtIso: string;
+  controlCode: string;
+  form: ReceiptFormData;
+  breakdown: CommissionBreakdown;
+  recipientDisplayName: string;
+  pngDataUrl: string;
+  pdfDataUrl: string;
+  emailStatus: DispatchChannelStatus;
+  telegramStatus: DispatchChannelStatus;
+  lastError?: string;
+  updatedAtIso: string;
+}
+
+export interface DispatchSettings {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  emailEnabled: boolean;
+  emailRecipient: string;
+  telegramEnabled: boolean;
+}
+
+export interface ReceiptStats {
+  totalFactures: number;
+  totalEnvoyees: number;
+  totalEmailEnvoyes: number;
+  totalTelegramEnvoyes: number;
+  todayCount: number;
+  parJour: Record<string, number>;
+}

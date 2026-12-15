@@ -1,0 +1,1143 @@
+import type {
+  DispatchSettings,
+  MobileMoneyOperator,
+  PayPalIdentifierType,
+  ReceiptChannel,
+  ReceiptFormData,
+  ReceiptStats,
+  ReceiptStatus,
+  SavedReceiptRecord,
+  SupabaseReceiptRow,
+} from '@/types/receipt';
+import { calculateCommission, DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
+import {
+  advanceReceiptCounter,
+  clearDraft,
+  generateLocalControlCode,
+  getDateKey,
+  loadDraft,
+  peekNextReceiptNumber,
+  resetDailyCounter,
+  saveDraft,
+} from '@/services/receiptStorage';
+import {
+  getRecipientDisplayName,
+  sanitizeFilenameSegment,
+  validateReceiptForm,
+} from '@/services/receiptValidation';
+import {
+  loadReceiptInlineAssets,
+  saveCustomAssetBase64,
+  type ReceiptInlineAssets,
+} from '@/services/receiptAssets';
+import {
+  captureReceiptDataUrls,
+  copyReceiptImageToClipboard,
+  exportReceiptAsPdf,
+  exportReceiptAsPng,
+  shareReceiptOnWhatsApp,
+} from '@/services/receiptExport';
+import { saveReceiptRecord } from '@/services/receiptDb';
+import { createEmptyStats, getTodayIsoDate } from '@/services/receiptStats';
+import {
+  getSupabaseClient,
+  loadDispatchSettings,
+  saveDispatchSettings,
+} from '@/services/supabaseClient';
+import {
+  createSignedStorageUrl,
+  deleteReceiptFromSupabase,
+  fetchReceiptsFromSupabase,
+  fetchStatsFromSupabase,
+  getReceiptByIdFromSupabase,
+  invokeReceiptNotifications,
+  saveReceiptToSupabase,
+} from '@/services/receiptSupabase';
+import { renderCommissionCard } from '@/components/receipt/CommissionCard';
+import { renderReceiptPreview } from '@/components/receipt/ReceiptPreview';
+import { STATUS_META } from '@/components/receipt/StatusBadge';
+import { renderHistoryTab, type HistoryFilters } from '@/components/receipt/ReceiptHistoryTab';
+import { renderSettingsTab } from '@/components/receipt/ReceiptSettingsTab';
+import { logoutAdminSession } from '@/components/receipt/AdminAuthGate';
+
+type AdminTab = 'facturier' | 'history' | 'settings';
+
+const MM_COUNTRIES = [
+  'Cameroun',
+  "Côte d'Ivoire",
+  'Sénégal',
+  'Mali',
+  'Burkina Faso',
+  'Bénin',
+  'Togo',
+  'Niger',
+  'Guinée',
+  'Autre',
+];
+
+const MM_OPERATORS: MobileMoneyOperator[] = [
+  'Orange Money',
+  'MTN Mobile Money',
+  'Wave',
+  'Moov Money',
+  'Airtel Money',
+  'Autre',
+];
+
+const STATUS_LIST: ReceiptStatus[] = ['ENCAISSE', 'EN_COURS', 'ENVOYE', 'ANNULE'];
+
+function escapeAttr(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export class ReceiptAdminPage {
+  private root: HTMLElement;
+  private activeTab: AdminTab = 'facturier';
+  private form: ReceiptFormData;
+  private receiptNumber: string;
+  private issuedAt: Date;
+  private assets: ReceiptInlineAssets | null = null;
+  private settings: DispatchSettings;
+  private stats: ReceiptStats = createEmptyStats();
+  private history: SupabaseReceiptRow[] = [];
+  private historyFilters: HistoryFilters = { query: '', date: '', status: 'ALL' };
+  private showErrors = false;
+  private isSaving = false;
+  private toastTimer: number | null = null;
+
+  constructor(root: HTMLElement) {
+    this.root = root;
+    this.form = loadDraft();
+    this.issuedAt = new Date();
+    this.receiptNumber = peekNextReceiptNumber(this.issuedAt);
+    this.settings = loadDispatchSettings();
+  }
+
+  public async mount(): Promise<void> {
+    this.assets = await loadReceiptInlineAssets();
+    await this.refreshSupabaseData();
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
+    window.addEventListener('resize', () => this.applyResponsivePreviewScale());
+  }
+
+  private applyResponsivePreviewScale(): void {
+    const viewport = this.root.querySelector<HTMLElement>('#receipt-responsive-viewport');
+    const wrapper = this.root.querySelector<HTMLElement>('#receipt-scale-wrapper');
+    const node = this.root.querySelector<HTMLElement>('#receipt-export-node');
+    if (!viewport || !wrapper || !node) return;
+
+    const availableWidth = viewport.clientWidth;
+    const nativeWidth = 440;
+    const scale = availableWidth > 0 && availableWidth < nativeWidth ? availableWidth / nativeWidth : 1;
+
+    wrapper.style.transform = scale < 1 ? `scale(${scale.toFixed(4)})` : '';
+    const nativeHeight = node.offsetHeight || 680;
+    viewport.style.height = scale < 1 ? `${Math.ceil(nativeHeight * scale) + 16}px` : '';
+  }
+
+  private async refreshSupabaseData(): Promise<void> {
+    if (!getSupabaseClient(this.settings)) {
+      this.history = [];
+      this.stats = createEmptyStats();
+      return;
+    }
+    try {
+      const [rows, stats] = await Promise.all([
+        fetchReceiptsFromSupabase(this.settings),
+        fetchStatsFromSupabase(this.settings),
+      ]);
+      this.history = rows;
+      this.stats = stats;
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : 'Erreur chargement Supabase',
+        'error'
+      );
+    }
+  }
+
+  private showToast(message: string, variant: 'success' | 'error' | 'info' = 'success'): void {
+    const el = this.root.querySelector<HTMLElement>('#admin-toast');
+    if (!el) return;
+    const colors =
+      variant === 'error'
+        ? 'bg-red-950/95 border-red-500 text-red-200'
+        : variant === 'info'
+          ? 'bg-[#1F1A16]/95 border-[#C59A4A] text-[#E8D8B8]'
+          : 'bg-emerald-950/95 border-emerald-500 text-emerald-200';
+    el.className = `fixed bottom-5 right-5 z-50 px-4 py-3 rounded-xl border shadow-2xl text-sm font-semibold transition-all ${colors}`;
+    el.textContent = message;
+    el.classList.remove('hidden');
+
+    if (this.toastTimer !== null) {
+      window.clearTimeout(this.toastTimer);
+    }
+    this.toastTimer = window.setTimeout(() => {
+      el.classList.add('hidden');
+    }, 4500);
+  }
+
+  private getBreakdown() {
+    return calculateCommission({
+      amountEur: this.form.amountEur,
+      channel: this.form.channel,
+      commissionManual: this.form.commissionManual,
+      manualCommissionEur: this.form.manualCommissionEur,
+      commissionReason: this.form.commissionReason,
+      exchangeRate: this.form.exchangeRate,
+    });
+  }
+
+  private getControlCode(): string {
+    return generateLocalControlCode(
+      this.receiptNumber,
+      this.form.amountEur,
+      getDateKey(this.issuedAt)
+    );
+  }
+
+  private renderStatsBar(): string {
+    return `
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+        <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total factures</div>
+            <div class="text-lg font-extrabold text-white tabular-nums">${this.stats.totalFactures}</div>
+          </div>
+          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total du jour</div>
+            <div class="text-lg font-extrabold text-[#C59A4A] tabular-nums">${this.stats.todayCount}</div>
+          </div>
+          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total envoyées</div>
+            <div class="text-lg font-extrabold text-emerald-400 tabular-nums">${this.stats.totalEnvoyees}</div>
+          </div>
+          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total Email (Brevo)</div>
+            <div class="text-lg font-extrabold text-blue-300 tabular-nums">${this.stats.totalEmailEnvoyes}</div>
+          </div>
+          <div class="col-span-2 sm:col-span-1 rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total Telegram</div>
+            <div class="text-lg font-extrabold text-sky-300 tabular-nums">${this.stats.totalTelegramEnvoyes}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderShell(): void {
+    const inputCls =
+      'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none focus:ring-1 focus:ring-[#C59A4A]';
+    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
+    const isSupaReady = Boolean(getSupabaseClient(this.settings));
+
+    const tabBtnCls = (tab: AdminTab) =>
+      `px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+        this.activeTab === tab
+          ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A]'
+          : 'bg-[#1F1A16] text-[#E8D8B8]/80 border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+      }`;
+
+    this.root.innerHTML = `
+      <div class="min-h-screen bg-[#171310] text-[#E8D8B8] pb-12">
+        <!-- Top Header -->
+        <header class="border-b border-[#C59A4A]/30 bg-[#120E0C]/95 backdrop-blur sticky top-0 z-30">
+          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <a href="index.html" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[#C59A4A]/40 text-[#E8D8B8] hover:bg-[#C59A4A]/15 transition-colors">
+                ← Site public
+              </a>
+              <div>
+                <h1 class="text-base sm:text-lg font-extrabold tracking-wide text-[#C59A4A]">
+                  CHREOL EMPIRE · FACTURIER ADMIN
+                </h1>
+                <p class="text-xs text-[#E8D8B8]/70">
+                  Supabase (DB + Storage privé) · Brevo &amp; Telegram via Edge Function
+                </p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#1F1A16] border border-[#C59A4A]/40 text-xs font-mono font-bold text-[#C59A4A]">
+                ${escapeAttr(this.receiptNumber)}
+              </span>
+              <button type="button" id="btn-new-receipt" class="px-3.5 py-1.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold hover:bg-[#d8ad5d] transition-colors cursor-pointer">
+                + Nouveau reçu
+              </button>
+              <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/35 text-xs font-semibold text-[#E8D8B8]/80 hover:bg-white/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
+                ↺ Compteur 0001
+              </button>
+              <button type="button" id="btn-admin-logout" class="px-3 py-1.5 rounded-lg border border-red-500/40 text-xs font-semibold text-red-300 hover:bg-red-500/15 transition-colors cursor-pointer" title="Déconnexion admin">
+                🚪 Déconnexion
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- Barre de compteurs croissants (COUNT Supabase) -->
+        <div id="stats-bar-slot">${this.renderStatsBar()}</div>
+
+        <!-- Navigation onglets -->
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 flex flex-wrap gap-2">
+          <button type="button" data-admin-tab="facturier" class="${tabBtnCls('facturier')}">
+            📝 Facturier &amp; Aperçu
+          </button>
+          <button type="button" data-admin-tab="history" class="${tabBtnCls('history')}">
+            📚 Historique Supabase (${this.history.length})
+          </button>
+          <button type="button" data-admin-tab="settings" class="${tabBtnCls('settings')}">
+            ⚙️ Supabase &amp; Cachet
+          </button>
+        </div>
+
+        <!-- Onglet 1 : Facturier -->
+        <main class="${this.activeTab === 'facturier' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Colonne Gauche : Formulaire -->
+          <section class="lg:col-span-6 space-y-5 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
+            <!-- Sélecteur Canal -->
+            <div>
+              <span class="${labelCls}">1. Canal de transfert</span>
+              <div class="grid grid-cols-3 gap-2" id="channel-tabs">
+                <button type="button" data-channel="mobile_money" class="channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
+                  📱 Mobile Money
+                </button>
+                <button type="button" data-channel="virement" class="channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
+                  🏦 Virement
+                </button>
+                <button type="button" data-channel="paypal" class="channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
+                  💳 PayPal
+                </button>
+              </div>
+            </div>
+
+            <!-- Sélecteur État du reçu -->
+            <div>
+              <label for="field-status" class="${labelCls}">2. État du reçu (visuel immédiat)</label>
+              <select id="field-status" class="${inputCls}">
+                ${STATUS_LIST.map((st) => {
+                  const meta = STATUS_META[st];
+                  return `<option value="${st}" ${this.form.status === st ? 'selected' : ''}>${meta.shortLabel} — ${meta.badgeLabel}</option>`;
+                }).join('')}
+              </select>
+            </div>
+
+            <!-- Informations communes -->
+            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
+              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                Informations communes
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-executing-service" class="${labelCls}">Canal / Service exécutant *</label>
+                  <input id="field-executing-service" type="text" value="${escapeAttr(this.form.executingService)}" placeholder="Chreol Empire Transfert" class="${inputCls}" />
+                  <p data-error="executingService" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-operator" class="${labelCls}">Opérateur *</label>
+                  <input id="field-operator" type="text" value="${escapeAttr(this.form.operatorName)}" placeholder="Ex: CHREOL-OP1" class="${inputCls}" />
+                  <p data-error="operatorName" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-sender-name" class="${labelCls}">Nom expéditeur (optionnel)</label>
+                  <input id="field-sender-name" type="text" value="${escapeAttr(this.form.senderName)}" placeholder="Ex: Marc Dupont" class="${inputCls}" />
+                </div>
+                <div>
+                  <label for="field-sender-phone" class="${labelCls}">WhatsApp expéditeur *</label>
+                  <input id="field-sender-phone" type="tel" value="${escapeAttr(this.form.senderPhone)}" placeholder="+33612345678" class="${inputCls}" />
+                  <p data-error="senderPhone" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+
+              <div>
+                <label for="field-amount" class="${labelCls}">Montant encaissé (€) *</label>
+                <input id="field-amount" type="number" min="1" step="0.01" value="${this.form.amountEur}" class="${inputCls} text-base font-bold" />
+                <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
+              </div>
+            </div>
+
+            <!-- Commission personnalisée -->
+            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3">
+              <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
+                <span class="text-sm font-semibold text-[#E8D8B8]">Commission personnalisée (surcharge manuelle)</span>
+              </label>
+
+              <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
+                <div>
+                  <label for="field-comm-value" class="${labelCls}">Commission (€) *</label>
+                  <input id="field-comm-value" type="number" min="0" step="0.5" value="${this.form.manualCommissionEur}" class="${inputCls}" />
+                  <p data-error="manualCommissionEur" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-comm-reason" class="${labelCls}">Motif obligatoire *</label>
+                  <input id="field-comm-reason" type="text" value="${escapeAttr(this.form.commissionReason)}" placeholder="Ex: Geste commercial client fidèle" class="${inputCls}" />
+                  <p data-error="commissionReason" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+            </div>
+
+            <!-- Champs spécifiques Mobile Money -->
+            <div id="fields-mobile_money" class="border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
+              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                Bénéficiaire · Mobile Money
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-mm-country" class="${labelCls}">Pays bénéficiaire *</label>
+                  <select id="field-mm-country" class="${inputCls}">
+                    ${MM_COUNTRIES.map((c) => `<option value="${c}" ${this.form.mmCountry === c ? 'selected' : ''}>${c}</option>`).join('')}
+                  </select>
+                  <p data-error="mmCountry" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-mm-operator" class="${labelCls}">Opérateur Mobile Money *</label>
+                  <select id="field-mm-operator" class="${inputCls}">
+                    ${MM_OPERATORS.map((op) => `<option value="${op}" ${this.form.mmOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
+                  </select>
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-mm-name" class="${labelCls}">Nom complet bénéficiaire *</label>
+                  <input id="field-mm-name" type="text" value="${escapeAttr(this.form.mmRecipientName)}" placeholder="Ex: Jean Mballa" class="${inputCls}" />
+                  <p data-error="mmRecipientName" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-mm-phone" class="${labelCls}">Téléphone bénéficiaire *</label>
+                  <input id="field-mm-phone" type="tel" value="${escapeAttr(this.form.mmRecipientPhone)}" placeholder="+237690000000" class="${inputCls}" />
+                  <p data-error="mmRecipientPhone" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+
+              <div>
+                <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
+                <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
+                <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
+              </div>
+            </div>
+
+            <!-- Champs spécifiques Virement Bancaire -->
+            <div id="fields-virement" class="hidden border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
+              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                Bénéficiaire · Virement Bancaire
+              </div>
+
+              <div>
+                <label for="field-vir-name" class="${labelCls}">Nom bénéficiaire *</label>
+                <input id="field-vir-name" type="text" value="${escapeAttr(this.form.virRecipientName)}" placeholder="Ex: Société / Nom complet" class="${inputCls}" />
+                <p data-error="virRecipientName" class="text-xs text-red-400 mt-1 hidden"></p>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-vir-iban" class="${labelCls}">Numéro IBAN *</label>
+                  <input id="field-vir-iban" type="text" value="${escapeAttr(this.form.virIban)}" placeholder="CM2110002000300040005000678" class="${inputCls} font-mono uppercase" />
+                  <p data-error="virIban" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-vir-bic" class="${labelCls}">Code BIC / SWIFT *</label>
+                  <input id="field-vir-bic" type="text" value="${escapeAttr(this.form.virBic)}" placeholder="AFRICMCX" class="${inputCls} font-mono uppercase" />
+                  <p data-error="virBic" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+
+              <div>
+                <label for="field-vir-bank" class="${labelCls}">Banque (optionnel)</label>
+                <input id="field-vir-bank" type="text" value="${escapeAttr(this.form.virBankName)}" placeholder="Ex: Afriland First Bank" class="${inputCls}" />
+              </div>
+            </div>
+
+            <!-- Champs spécifiques PayPal -->
+            <div id="fields-paypal" class="hidden border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
+              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                Bénéficiaire · PayPal
+              </div>
+
+              <div>
+                <label for="field-pp-name" class="${labelCls}">Nom bénéficiaire (optionnel)</label>
+                <input id="field-pp-name" type="text" value="${escapeAttr(this.form.ppRecipientName)}" placeholder="Ex: Claire Ndi" class="${inputCls}" />
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label for="field-pp-type" class="${labelCls}">Type identifiant *</label>
+                  <select id="field-pp-type" class="${inputCls}">
+                    <option value="email" ${this.form.ppIdentifierType === 'email' ? 'selected' : ''}>Email</option>
+                    <option value="phone" ${this.form.ppIdentifierType === 'phone' ? 'selected' : ''}>Téléphone</option>
+                    <option value="paypal_me" ${this.form.ppIdentifierType === 'paypal_me' ? 'selected' : ''}>PayPal.me</option>
+                    <option value="direct_link" ${this.form.ppIdentifierType === 'direct_link' ? 'selected' : ''}>Lien direct</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-2">
+                  <label for="field-pp-value" class="${labelCls}">Identifiant PayPal *</label>
+                  <input id="field-pp-value" type="text" value="${escapeAttr(this.form.ppIdentifierValue)}" placeholder="client@exemple.com" class="${inputCls}" />
+                  <p data-error="ppIdentifierValue" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- Colonne Droite : Calcul + Sauvegarde Supabase/Envoi + Export + Aperçu 440px -->
+          <section class="lg:col-span-6 space-y-5">
+            <div id="commission-card-slot"></div>
+
+            <!-- Boutons d'action -->
+            <div class="bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-4 space-y-3">
+              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                Enregistrement Supabase, Envoi &amp; Exportation
+              </div>
+              <button type="button" id="btn-save-dispatch" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
+                ☁️ Enregistrer (Supabase + Storage) &amp; Envoyer (Brevo / Telegram)
+              </button>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button type="button" id="btn-export-wa" class="sm:col-span-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0b2916] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
+                  📲 Partager sur WhatsApp
+                </button>
+                <button type="button" id="btn-export-png" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-sm transition-all cursor-pointer">
+                  🖼️ Télécharger PNG (HD)
+                </button>
+                <button type="button" id="btn-export-pdf" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C59A4A]/60 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
+                  📄 Télécharger PDF
+                </button>
+                <button type="button" id="btn-copy-img" class="sm:col-span-2 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm transition-all cursor-pointer">
+                  📋 Copier l’image dans le presse-papiers
+                </button>
+              </div>
+            </div>
+
+            <!-- Aperçu en direct (440px natif, responsive sur mobile) -->
+            <div class="flex flex-col items-center w-full">
+              <div class="text-xs font-semibold uppercase tracking-widest text-[#E8D8B8]/70 mb-2.5">
+                Aperçu officiel en direct
+              </div>
+              <div id="receipt-responsive-viewport" class="w-full flex justify-center overflow-hidden pb-4">
+                <div id="receipt-scale-wrapper" style="transform-origin: top center;">
+                  <div id="receipt-preview-slot"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+        </main>
+
+        <!-- Onglet 2 : Historique Supabase -->
+        <section class="${this.activeTab === 'history' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <div id="history-tab-slot">
+            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady)}
+          </div>
+        </section>
+
+        <!-- Onglet 3 : Paramètres -->
+        <section class="${this.activeTab === 'settings' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <div id="settings-tab-slot">
+            ${this.assets ? renderSettingsTab(this.settings, this.assets) : ''}
+          </div>
+        </section>
+
+        <div id="admin-toast" class="hidden"></div>
+      </div>
+    `;
+  }
+
+  private bindEvents(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-admin-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tab = btn.dataset.adminTab as AdminTab | undefined;
+        if (!tab) return;
+        this.activeTab = tab;
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ch = btn.dataset.channel as ReceiptChannel | undefined;
+        if (!ch) return;
+        this.form.channel = ch;
+        saveDraft(this.form);
+        this.updateLiveRegions();
+      });
+    });
+
+    const bindInput = (
+      selector: string,
+      handler: (el: HTMLInputElement | HTMLSelectElement) => void
+    ) => {
+      const el = this.root.querySelector<HTMLInputElement | HTMLSelectElement>(selector);
+      if (!el) return;
+      const evt =
+        el.tagName === 'SELECT' || (el as HTMLInputElement).type === 'checkbox'
+          ? 'change'
+          : 'input';
+      el.addEventListener(evt, () => {
+        handler(el);
+        saveDraft(this.form);
+        this.updateLiveRegions();
+      });
+    };
+
+    bindInput('#field-status', (el) => {
+      this.form.status = el.value as ReceiptStatus;
+    });
+    bindInput('#field-executing-service', (el) => {
+      this.form.executingService = el.value;
+    });
+    bindInput('#field-operator', (el) => {
+      this.form.operatorName = el.value;
+    });
+    bindInput('#field-sender-name', (el) => {
+      this.form.senderName = el.value;
+    });
+    bindInput('#field-sender-phone', (el) => {
+      this.form.senderPhone = el.value;
+    });
+    bindInput('#field-amount', (el) => {
+      this.form.amountEur = Number.parseFloat(el.value) || 0;
+    });
+    bindInput('#field-comm-manual', (el) => {
+      this.form.commissionManual = (el as HTMLInputElement).checked;
+    });
+    bindInput('#field-comm-value', (el) => {
+      this.form.manualCommissionEur = Number.parseFloat(el.value) || 0;
+    });
+    bindInput('#field-comm-reason', (el) => {
+      this.form.commissionReason = el.value;
+    });
+
+    bindInput('#field-mm-country', (el) => {
+      this.form.mmCountry = el.value;
+    });
+    bindInput('#field-mm-operator', (el) => {
+      this.form.mmOperator = el.value as MobileMoneyOperator;
+    });
+    bindInput('#field-mm-name', (el) => {
+      this.form.mmRecipientName = el.value;
+    });
+    bindInput('#field-mm-phone', (el) => {
+      this.form.mmRecipientPhone = el.value;
+    });
+    bindInput('#field-exchange-rate', (el) => {
+      this.form.exchangeRate = Number.parseFloat(el.value) || DEFAULT_EXCHANGE_RATE_FCFA;
+    });
+
+    bindInput('#field-vir-name', (el) => {
+      this.form.virRecipientName = el.value;
+    });
+    bindInput('#field-vir-iban', (el) => {
+      this.form.virIban = el.value;
+    });
+    bindInput('#field-vir-bic', (el) => {
+      this.form.virBic = el.value;
+    });
+    bindInput('#field-vir-bank', (el) => {
+      this.form.virBankName = el.value;
+    });
+
+    bindInput('#field-pp-name', (el) => {
+      this.form.ppRecipientName = el.value;
+    });
+    bindInput('#field-pp-type', (el) => {
+      this.form.ppIdentifierType = el.value as PayPalIdentifierType;
+    });
+    bindInput('#field-pp-value', (el) => {
+      this.form.ppIdentifierValue = el.value;
+    });
+
+    this.root.querySelector('#btn-new-receipt')?.addEventListener('click', () => {
+      const currentOp = this.form.operatorName;
+      const currentService = this.form.executingService;
+      this.issuedAt = new Date();
+      this.receiptNumber = advanceReceiptCounter(this.issuedAt);
+      this.form = clearDraft();
+      this.form.operatorName = currentOp;
+      this.form.executingService = currentService;
+      this.showErrors = false;
+      this.activeTab = 'facturier';
+      saveDraft(this.form);
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(`Nouveau reçu prêt : ${this.receiptNumber}`, 'info');
+    });
+
+    this.root.querySelector('#btn-reset-counter')?.addEventListener('click', () => {
+      if (!window.confirm('Remettre le compteur journalier des reçus à 0001 ?')) return;
+      this.issuedAt = new Date();
+      this.receiptNumber = resetDailyCounter(this.issuedAt);
+      this.updateLiveRegions();
+      this.showToast(`Compteur réinitialisé à ${this.receiptNumber}`, 'info');
+    });
+
+    this.root.querySelector('#btn-admin-logout')?.addEventListener('click', async () => {
+      await logoutAdminSession();
+      window.location.reload();
+    });
+
+    this.root
+      .querySelector('#btn-save-dispatch')
+      ?.addEventListener('click', () => void this.handleSaveAndDispatch());
+
+    this.root.querySelector('#btn-export-png')?.addEventListener('click', () => void this.handleExport('png'));
+    this.root.querySelector('#btn-export-pdf')?.addEventListener('click', () => void this.handleExport('pdf'));
+    this.root.querySelector('#btn-copy-img')?.addEventListener('click', () => void this.handleExport('copy'));
+    this.root.querySelector('#btn-export-wa')?.addEventListener('click', () => void this.handleExport('whatsapp'));
+
+    this.bindHistoryEvents();
+    this.bindSettingsEvents();
+  }
+
+  private bindHistoryEvents(): void {
+    const refreshHistoryView = () => {
+      const slot = this.root.querySelector('#history-tab-slot');
+      if (slot) {
+        slot.innerHTML = renderHistoryTab(
+          this.history,
+          this.historyFilters,
+          Boolean(getSupabaseClient(this.settings))
+        );
+        this.bindHistoryEvents();
+      }
+    };
+
+    this.root.querySelector<HTMLInputElement>('#history-filter-query')?.addEventListener('input', (e) => {
+      this.historyFilters.query = (e.target as HTMLInputElement).value;
+      refreshHistoryView();
+    });
+    this.root.querySelector<HTMLInputElement>('#history-filter-date')?.addEventListener('change', (e) => {
+      this.historyFilters.date = (e.target as HTMLInputElement).value;
+      refreshHistoryView();
+    });
+    this.root.querySelector<HTMLSelectElement>('#history-filter-status')?.addEventListener('change', (e) => {
+      this.historyFilters.status = (e.target as HTMLSelectElement).value as ReceiptStatus | 'ALL';
+      refreshHistoryView();
+    });
+
+    this.root.querySelector('#btn-refresh-supabase')?.addEventListener('click', async () => {
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Historique Supabase actualisé.', 'info');
+    });
+
+    this.root.querySelector('#btn-export-json')?.addEventListener('click', () => {
+      const json = JSON.stringify(
+        { exportedAt: new Date().toISOString(), receipts: this.history },
+        null,
+        2
+      );
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `chreol-supabase-receipts-${getTodayIsoDate()}.json`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.showToast('Export JSON téléchargé.');
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-supa-reload]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.supaReload;
+        if (!id) return;
+        const row = await getReceiptByIdFromSupabase(id, this.settings);
+        if (!row) {
+          this.showToast('Reçu introuvable dans Supabase.', 'error');
+          return;
+        }
+        this.form = { ...row.recipient_data.form };
+        this.receiptNumber = row.receipt_number;
+        this.issuedAt = new Date(row.created_at);
+        this.activeTab = 'facturier';
+        this.showErrors = false;
+        saveDraft(this.form);
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+        this.showToast(`Reçu ${row.receipt_number} rechargé depuis Supabase.`, 'info');
+      });
+    });
+
+    const handleResendChannel = async (id: string, channel: 'email' | 'telegram') => {
+      try {
+        const res = await invokeReceiptNotifications(id, [channel], this.settings);
+        await this.refreshSupabaseData();
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+        if (res.errors.length > 0) {
+          this.showToast(res.errors.join(' · '), 'error');
+        } else {
+          this.showToast(
+            channel === 'email'
+              ? 'Email Brevo renvoyé avec succès !'
+              : 'Notification Telegram renvoyée avec succès !'
+          );
+        }
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Erreur renvoi', 'error');
+      }
+    };
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-supa-resend-email]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.supaResendEmail;
+        if (id) void handleResendChannel(id, 'email');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-supa-resend-tg]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.supaResendTg;
+        if (id) void handleResendChannel(id, 'telegram');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-supa-open-png]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const path = btn.dataset.supaOpenPng;
+        if (!path) return;
+        const url = await createSignedStorageUrl(path, this.settings);
+        if (!url) {
+          this.showToast('Impossible de générer le lien de visualisation.', 'error');
+          return;
+        }
+        window.open(url, '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-supa-open-pdf]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const path = btn.dataset.supaOpenPdf;
+        if (!path) return;
+        const url = await createSignedStorageUrl(path, this.settings);
+        if (!url) {
+          this.showToast('Impossible de générer le lien signé PDF.', 'error');
+          return;
+        }
+        window.open(url, '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-supa-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.supaDelete;
+        const row = this.history.find((r) => r.id === id);
+        if (!row || !window.confirm(`Supprimer le reçu ${row.receipt_number} de Supabase ?`)) {
+          return;
+        }
+        try {
+          await deleteReceiptFromSupabase(row, this.settings);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Reçu ${row.receipt_number} supprimé.`, 'info');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur suppression', 'error');
+        }
+      });
+    });
+  }
+
+  private bindSettingsEvents(): void {
+    const bindSetting = (
+      selector: string,
+      handler: (el: HTMLInputElement) => void
+    ) => {
+      const el = this.root.querySelector<HTMLInputElement>(selector);
+      if (!el) return;
+      const evt = el.type === 'checkbox' ? 'change' : 'input';
+      el.addEventListener(evt, () => {
+        handler(el);
+        saveDispatchSettings(this.settings);
+      });
+    };
+
+    bindSetting('#set-supa-url', (el) => {
+      this.settings.supabaseUrl = el.value;
+    });
+    bindSetting('#set-supa-anon', (el) => {
+      this.settings.supabaseAnonKey = el.value;
+    });
+    bindSetting('#set-email-enabled', (el) => {
+      this.settings.emailEnabled = el.checked;
+    });
+    bindSetting('#set-email-recipient', (el) => {
+      this.settings.emailRecipient = el.value;
+    });
+    bindSetting('#set-tg-enabled', (el) => {
+      this.settings.telegramEnabled = el.checked;
+    });
+
+    this.root.querySelector('#btn-test-supabase')?.addEventListener('click', async () => {
+      const client = getSupabaseClient(this.settings);
+      if (!client) {
+        this.showToast('Renseignez URL et clé anon Supabase.', 'error');
+        return;
+      }
+      const { error } = await client.from('receipts').select('id', { count: 'exact', head: true });
+      if (error) {
+        this.showToast(`Erreur Supabase : ${error.message}`, 'error');
+        return;
+      }
+      await this.refreshSupabaseData();
+      const statsSlot = this.root.querySelector('#stats-bar-slot');
+      if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
+      this.showToast('Connexion Supabase réussie !');
+    });
+
+    const handleAssetUpload = (selector: string, kind: 'cachet' | 'signature') => {
+      this.root.querySelector<HTMLInputElement>(selector)?.addEventListener('change', (e) => {
+        const file = (e.target as HTMLInputElement).files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onloadend = async () => {
+          if (typeof reader.result === 'string') {
+            await saveCustomAssetBase64(kind, reader.result);
+            this.assets = await loadReceiptInlineAssets();
+            this.renderShell();
+            this.bindEvents();
+            this.updateLiveRegions();
+            this.showToast(`${kind === 'cachet' ? 'Cachet' : 'Signature'} sauvegardé(e) dans Supabase.`);
+          }
+        };
+        reader.readAsDataURL(file);
+      });
+    };
+
+    handleAssetUpload('#upload-cachet', 'cachet');
+    handleAssetUpload('#upload-signature', 'signature');
+
+    this.root.querySelector('#reset-cachet')?.addEventListener('click', async () => {
+      await saveCustomAssetBase64('cachet', null);
+      this.assets = await loadReceiptInlineAssets();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Cachet réinitialisé.', 'info');
+    });
+
+    this.root.querySelector('#reset-signature')?.addEventListener('click', async () => {
+      await saveCustomAssetBase64('signature', null);
+      this.assets = await loadReceiptInlineAssets();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Signature réinitialisée.', 'info');
+    });
+  }
+
+  private async handleSaveAndDispatch(): Promise<void> {
+    if (this.isSaving) return;
+    this.showErrors = true;
+    const validation = validateReceiptForm(this.form);
+    this.renderValidationErrors(validation.errors);
+    if (!validation.valid) {
+      this.showToast('Veuillez corriger les champs en rouge avant d’enregistrer.', 'error');
+      return;
+    }
+
+    const node = this.root.querySelector<HTMLElement>('#receipt-export-node');
+    if (!node) {
+      this.showToast('Aperçu du reçu introuvable.', 'error');
+      return;
+    }
+
+    this.isSaving = true;
+    try {
+      const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
+      const breakdown = this.getBreakdown();
+      const recipientDisplayName = getRecipientDisplayName(this.form);
+      const controlCode = this.getControlCode();
+
+      // Cache local de secours (IndexedDB)
+      const backupRecord: SavedReceiptRecord = {
+        receiptNumber: this.receiptNumber,
+        issuedAtIso: this.issuedAt.toISOString(),
+        controlCode,
+        form: { ...this.form },
+        breakdown,
+        recipientDisplayName,
+        pngDataUrl,
+        pdfDataUrl,
+        emailStatus: 'pending',
+        telegramStatus: 'pending',
+        updatedAtIso: new Date().toISOString(),
+      };
+      await saveReceiptRecord(backupRecord).catch(() => undefined);
+
+      // 1. Upload Storage privé + Insertion Supabase
+      const savedRow = await saveReceiptToSupabase(
+        {
+          receiptNumber: this.receiptNumber,
+          issuedAt: this.issuedAt,
+          controlCode,
+          form: this.form,
+          breakdown,
+          recipientDisplayName,
+          pngDataUrl,
+          pdfDataUrl,
+        },
+        this.settings
+      );
+
+      // 2. Appel Edge Function (Brevo + Telegram)
+      const channels: Array<'email' | 'telegram'> = [];
+      if (this.settings.emailEnabled) channels.push('email');
+      if (this.settings.telegramEnabled) channels.push('telegram');
+
+      const dispatchRes = await invokeReceiptNotifications(savedRow.id, channels, this.settings);
+
+      // 3. Incrémentation automatique du compteur pour la prochaine facture
+      const generatedNumber = this.receiptNumber;
+      this.issuedAt = new Date();
+      this.receiptNumber = advanceReceiptCounter(this.issuedAt);
+
+      // 4. Rafraîchissement des compteurs COUNT, historique Supabase & numéro affiché
+      await this.refreshSupabaseData();
+      const statsSlot = this.root.querySelector('#stats-bar-slot');
+      if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
+      const histTabBtn = this.root.querySelector('[data-admin-tab="history"]');
+      if (histTabBtn) histTabBtn.textContent = `📚 Historique Supabase (${this.history.length})`;
+      this.updateLiveRegions();
+
+      if (dispatchRes.errors.length > 0) {
+        this.showToast(
+          `Reçu ${generatedNumber} enregistré (compteur → ${this.receiptNumber}), erreur d'envoi : ${dispatchRes.errors.join(' · ')}`,
+          'error'
+        );
+      } else {
+        this.showToast(
+          `Reçu ${generatedNumber} enregistré & notifié (Email + Telegram) ! Prochain : ${this.receiptNumber}`
+        );
+      }
+    } catch (err) {
+      this.showToast(
+        err instanceof Error ? err.message : 'Erreur lors de la sauvegarde Supabase.',
+        'error'
+      );
+    } finally {
+      this.isSaving = false;
+    }
+  }
+
+  private async handleExport(mode: 'png' | 'pdf' | 'copy' | 'whatsapp'): Promise<void> {
+    this.showErrors = true;
+    const validation = validateReceiptForm(this.form);
+    this.renderValidationErrors(validation.errors);
+    if (!validation.valid) {
+      this.showToast('Veuillez corriger les champs en rouge avant d’exporter.', 'error');
+      return;
+    }
+
+    const node = this.root.querySelector<HTMLElement>('#receipt-export-node');
+    if (!node) {
+      this.showToast('Aperçu du reçu introuvable.', 'error');
+      return;
+    }
+
+    const recipientSeg = sanitizeFilenameSegment(getRecipientDisplayName(this.form));
+
+    try {
+      if (mode === 'png') {
+        await exportReceiptAsPng(node, this.receiptNumber, recipientSeg);
+        this.showToast(`PNG téléchargé : ${this.receiptNumber}_${recipientSeg}.png`);
+      } else if (mode === 'pdf') {
+        await exportReceiptAsPdf(node, this.receiptNumber, recipientSeg);
+        this.showToast(`PDF téléchargé : ${this.receiptNumber}_${recipientSeg}.pdf`);
+      } else if (mode === 'copy') {
+        await copyReceiptImageToClipboard(node);
+        this.showToast('Image copiée — collez-la dans WhatsApp !');
+      } else if (mode === 'whatsapp') {
+        const result = await shareReceiptOnWhatsApp(node, {
+          receiptNumber: this.receiptNumber,
+          recipientFilenameSegment: recipientSeg,
+          senderPhone: this.form.senderPhone,
+          controlCode: this.getControlCode(),
+        });
+        this.showToast(
+          result === 'shared'
+            ? 'Reçu partagé via le menu système.'
+            : 'PDF téléchargé et conversation WhatsApp ouverte !'
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erreur inconnue lors de l’export.';
+      this.showToast(msg, 'error');
+    }
+  }
+
+  private renderValidationErrors(errors: Record<string, string>): void {
+    this.root.querySelectorAll<HTMLElement>('[data-error]').forEach((el) => {
+      const key = el.dataset.error ?? '';
+      const message = this.showErrors ? errors[key] : undefined;
+      if (message) {
+        el.textContent = message;
+        el.classList.remove('hidden');
+      } else {
+        el.textContent = '';
+        el.classList.add('hidden');
+      }
+    });
+  }
+
+  private updateLiveRegions(): void {
+    const numEl = this.root.querySelector('#header-receipt-num');
+    if (numEl) numEl.textContent = this.receiptNumber;
+
+    this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
+      const isActive = btn.dataset.channel === this.form.channel;
+      btn.className = `channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+        isActive
+          ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A] shadow'
+          : 'bg-[#120E0C] text-[#E8D8B8]/75 border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+      }`;
+    });
+
+    (['mobile_money', 'virement', 'paypal'] as ReceiptChannel[]).forEach((ch) => {
+      const box = this.root.querySelector<HTMLElement>(`#fields-${ch}`);
+      if (box) box.classList.toggle('hidden', this.form.channel !== ch);
+    });
+
+    const commBox = this.root.querySelector<HTMLElement>('#custom-commission-box');
+    if (commBox) commBox.classList.toggle('hidden', !this.form.commissionManual);
+
+    if (this.showErrors) {
+      this.renderValidationErrors(validateReceiptForm(this.form).errors);
+    }
+
+    const breakdown = this.getBreakdown();
+    const cardSlot = this.root.querySelector('#commission-card-slot');
+    if (cardSlot) {
+      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel);
+    }
+
+    const previewSlot = this.root.querySelector('#receipt-preview-slot');
+    if (previewSlot && this.assets) {
+      previewSlot.innerHTML = renderReceiptPreview({
+        form: this.form,
+        breakdown,
+        receiptNumber: this.receiptNumber,
+        controlCode: this.getControlCode(),
+        issuedAt: this.issuedAt,
+        assets: this.assets,
+      });
+      this.applyResponsivePreviewScale();
+    }
+  }
+}

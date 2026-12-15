@@ -1,0 +1,178 @@
+import logoAssetUrl from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
+import { getSupabaseClient } from '@/services/supabaseClient';
+
+export interface ReceiptInlineAssets {
+  logoDataUrl: string;
+  cachetDataUrl: string;
+  signatureDataUrl: string;
+  hasCustomCachet: boolean;
+  hasCustomSignature: boolean;
+}
+
+const CUSTOM_CACHET_KEY = 'chreol_custom_cachet_b64';
+const CUSTOM_SIGNATURE_KEY = 'chreol_custom_signature_b64';
+
+function utf8ToBase64(svg: string): string {
+  const bytes = new TextEncoder().encode(svg);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return `data:image/svg+xml;base64,${btoa(binary)}`;
+}
+
+const FALLBACK_CACHET_SVG = utf8ToBase64(`
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="160" viewBox="0 0 160 160">
+  <g transform="rotate(-12 80 80)" opacity="0.88">
+    <circle cx="80" cy="80" r="68" fill="none" stroke="#92400E" stroke-width="3.5"/>
+    <circle cx="80" cy="80" r="60" fill="none" stroke="#C59A4A" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <circle cx="80" cy="80" r="40" fill="none" stroke="#92400E" stroke-width="1.5"/>
+    <text x="80" y="34" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="800" fill="#92400E" letter-spacing="1.2">CHREOL EMPIRE SARL</text>
+    <text x="80" y="76" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11" font-weight="900" fill="#92400E" letter-spacing="1">CERTIFIÉ</text>
+    <text x="80" y="92" text-anchor="middle" font-family="system-ui, sans-serif" font-size="8.5" font-weight="700" fill="#C59A4A" letter-spacing="0.8">DOUALA · CAMEROUN</text>
+    <text x="80" y="132" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9" font-weight="700" fill="#92400E" letter-spacing="1">TRANSFERT OFFICIEL</text>
+  </g>
+</svg>
+`);
+
+const FALLBACK_SIGNATURE_SVG = utf8ToBase64(`
+<svg xmlns="http://www.w3.org/2000/svg" width="180" height="64" viewBox="0 0 180 64">
+  <path d="M18 44 C26 16, 40 14, 44 40 C48 56, 62 20, 74 34 C82 44, 90 24, 102 36 C112 44, 128 24, 146 30 C156 33, 162 28, 168 25" fill="none" stroke="#171310" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M22 50 Q 90 42 160 47" fill="none" stroke="#C59A4A" stroke-width="1.4" stroke-linecap="round"/>
+</svg>
+`);
+
+async function fetchAsDataUrl(url: string): Promise<string | null> {
+  try {
+    const response = await fetch(url);
+    if (!response.ok) return null;
+    const blob = await response.blob();
+    if (!blob.type.startsWith('image/')) return null;
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          resolve(reader.result);
+        } else {
+          reject(new Error('FileReader result is not a string'));
+        }
+      };
+      reader.onerror = () => reject(new Error('FileReader failed'));
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return null;
+  }
+}
+
+let cachedAssets: ReceiptInlineAssets | null = null;
+
+function setLocalAssetBase64(kind: 'cachet' | 'signature', dataUrl: string | null): void {
+  const key = kind === 'cachet' ? CUSTOM_CACHET_KEY : CUSTOM_SIGNATURE_KEY;
+  try {
+    if (dataUrl) {
+      localStorage.setItem(key, dataUrl);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function getLocalAssetBase64(kind: 'cachet' | 'signature'): string | null {
+  const key = kind === 'cachet' ? CUSTOM_CACHET_KEY : CUSTOM_SIGNATURE_KEY;
+  try {
+    const val = localStorage.getItem(key);
+    return val && val.startsWith('data:image/') ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Sauvegarde le cachet ou la signature dans Supabase (`admin_assets`) + cache localStorage.
+ */
+export async function saveCustomAssetBase64(
+  kind: 'cachet' | 'signature',
+  dataUrl: string | null
+): Promise<void> {
+  setLocalAssetBase64(kind, dataUrl);
+  cachedAssets = null;
+
+  const client = getSupabaseClient();
+  if (!client) return;
+
+  if (dataUrl) {
+    await client
+      .from('admin_assets')
+      .upsert(
+        { key: kind, data_url: dataUrl, updated_at: new Date().toISOString() },
+        { onConflict: 'key' }
+      );
+  } else {
+    await client.from('admin_assets').delete().eq('key', kind);
+  }
+}
+
+async function fetchAssetsFromSupabase(): Promise<{
+  cachet: string | null;
+  signature: string | null;
+}> {
+  const client = getSupabaseClient();
+  if (!client) return { cachet: null, signature: null };
+
+  try {
+    const { data, error } = await client
+      .from('admin_assets')
+      .select('key, data_url')
+      .in('key', ['cachet', 'signature']);
+
+    if (error || !data) return { cachet: null, signature: null };
+
+    let cachet: string | null = null;
+    let signature: string | null = null;
+    for (const row of data as Array<{ key: string; data_url: string }>) {
+      if (row.key === 'cachet' && row.data_url.startsWith('data:image/')) {
+        cachet = row.data_url;
+        setLocalAssetBase64('cachet', cachet);
+      } else if (row.key === 'signature' && row.data_url.startsWith('data:image/')) {
+        signature = row.data_url;
+        setLocalAssetBase64('signature', signature);
+      }
+    }
+    return { cachet, signature };
+  } catch {
+    return { cachet: null, signature: null };
+  }
+}
+
+/**
+ * Précharge et inline en base64 le logo, le cachet et la signature.
+ * Priorité : Supabase `admin_assets` -> localStorage -> /assets/*.png -> SVG intégré.
+ */
+export async function loadReceiptInlineAssets(): Promise<ReceiptInlineAssets> {
+  if (cachedAssets) return cachedAssets;
+
+  const [supaAssets, logo] = await Promise.all([
+    fetchAssetsFromSupabase(),
+    fetchAsDataUrl(logoAssetUrl),
+  ]);
+
+  const customCachet = supaAssets.cachet ?? getLocalAssetBase64('cachet');
+  const customSignature = supaAssets.signature ?? getLocalAssetBase64('signature');
+
+  const [diskCachet, diskSignature] = await Promise.all([
+    customCachet ? Promise.resolve(null) : fetchAsDataUrl('/assets/cachet-chreol.png'),
+    customSignature ? Promise.resolve(null) : fetchAsDataUrl('/assets/signature-chreol.png'),
+  ]);
+
+  cachedAssets = {
+    logoDataUrl: logo ?? logoAssetUrl,
+    cachetDataUrl: customCachet ?? diskCachet ?? FALLBACK_CACHET_SVG,
+    signatureDataUrl: customSignature ?? diskSignature ?? FALLBACK_SIGNATURE_SVG,
+    hasCustomCachet: Boolean(customCachet),
+    hasCustomSignature: Boolean(customSignature),
+  };
+  return cachedAssets;
+}

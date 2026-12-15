@@ -1,0 +1,149 @@
+import type { ReceiptFormData } from '@/types/receipt';
+import { DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
+
+const COUNTER_PREFIX = 'chreol_receipt_counter_';
+const DRAFT_KEY = 'chreol_receipt_draft_v1';
+
+/**
+ * Retourne la clé YYYYMMDD locale du jour.
+ */
+export function getDateKey(date: Date = new Date()): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}${mm}${dd}`;
+}
+
+export function formatReceiptNumber(dateKey: string, sequence: number): string {
+  const seqStr = String(Math.max(1, sequence)).padStart(4, '0');
+  return `CET-${dateKey}-${seqStr}`;
+}
+
+export function getDailyCounter(date: Date = new Date()): number {
+  const key = `${COUNTER_PREFIX}${getDateKey(date)}`;
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? Number.parseInt(raw, 10) : 1;
+    return Number.isFinite(parsed) && parsed >= 1 ? parsed : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function peekNextReceiptNumber(date: Date = new Date()): string {
+  const dateKey = getDateKey(date);
+  const seq = getDailyCounter(date);
+  return formatReceiptNumber(dateKey, seq);
+}
+
+export function advanceReceiptCounter(date: Date = new Date()): string {
+  const dateKey = getDateKey(date);
+  const key = `${COUNTER_PREFIX}${dateKey}`;
+  const nextSeq = getDailyCounter(date) + 1;
+  try {
+    localStorage.setItem(key, String(nextSeq));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return formatReceiptNumber(dateKey, nextSeq);
+}
+
+export function resetDailyCounter(date: Date = new Date()): string {
+  const dateKey = getDateKey(date);
+  const key = `${COUNTER_PREFIX}${dateKey}`;
+  try {
+    localStorage.setItem(key, '1');
+  } catch {
+    // Ignore storage quota errors
+  }
+  return formatReceiptNumber(dateKey, 1);
+}
+
+/**
+ * Génère un code de contrôle local déterministe au format XXXX-XXXX-XXXX
+ * à partir du numéro de reçu, du montant et de la date.
+ */
+export function generateLocalControlCode(
+  receiptNumber: string,
+  amountEur: number,
+  dateKey: string
+): string {
+  const payload = `${receiptNumber}|${amountEur.toFixed(2)}|${dateKey}|CHREOL`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < payload.length; i += 1) {
+    const ch = payload.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + i;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const partA = (h1 >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  const partB = (h2 >>> 0).toString(16).toUpperCase().padStart(8, '0');
+  const combined = (partA + partB).slice(0, 12);
+  return `${combined.slice(0, 4)}-${combined.slice(4, 8)}-${combined.slice(8, 12)}`;
+}
+
+export function createDefaultFormData(): ReceiptFormData {
+  return {
+    senderName: '',
+    senderPhone: '',
+    executingService: 'Chreol Empire Transfert',
+    amountEur: 100,
+    status: 'ENCAISSE',
+    operatorName: 'CHREOL-OP1',
+    channel: 'mobile_money',
+
+    commissionManual: false,
+    manualCommissionEur: 3,
+    commissionReason: '',
+
+    mmCountry: 'Cameroun',
+    mmRecipientName: '',
+    mmRecipientPhone: '',
+    mmOperator: 'Orange Money',
+    exchangeRate: DEFAULT_EXCHANGE_RATE_FCFA,
+
+    virRecipientName: '',
+    virIban: '',
+    virBic: '',
+    virBankName: '',
+
+    ppRecipientName: '',
+    ppIdentifierType: 'email',
+    ppIdentifierValue: '',
+  };
+}
+
+export function saveDraft(data: ReceiptFormData): void {
+  try {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadDraft(): ReceiptFormData {
+  const defaults = createDefaultFormData();
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<ReceiptFormData>;
+    return {
+      ...defaults,
+      ...parsed,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function clearDraft(): ReceiptFormData {
+  const defaults = createDefaultFormData();
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return defaults;
+}
