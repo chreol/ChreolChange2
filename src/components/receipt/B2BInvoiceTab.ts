@@ -190,7 +190,7 @@ export function renderB2BPreview(data: B2BInvoiceData, assets: ReceiptInlineAsse
           <img
             src="${assets.b2bLogoDataUrl}"
             alt="CHREOL EMPIRE"
-            style="height:56px;width:auto;object-fit:contain;display:block;"
+            style="height:60px;width:60px;object-fit:cover;border-radius:9999px;display:block;"
           />
         </div>
       </div>
@@ -304,7 +304,7 @@ export function renderB2BPreview(data: B2BInvoiceData, assets: ReceiptInlineAsse
       <!-- Bloc promotionnel CHREOL EMPIRE (signature pied de page) -->
       <div style="margin-top:18px;padding-top:14px;border-top:1px solid #E5E7EB;">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:5px;">
-          <img src="${assets.b2bLogoDataUrl}" alt="Chreol Empire" style="height:20px;width:auto;object-fit:contain;" />
+          <img src="${assets.b2bLogoDataUrl}" alt="Chreol Empire" style="height:22px;width:22px;object-fit:cover;border-radius:9999px;" />
           <span style="font-size:10.5px;font-weight:900;color:#171310;letter-spacing:0.03em;">
             ${escapeHtml(data.promoHeadline)}
           </span>
@@ -455,6 +455,13 @@ export class B2BInvoiceController {
             <button type="button" id="b2b-btn-save" class="sm:col-span-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg cursor-pointer">
               💾 Sauvegarder la facture B2B (Supabase)
             </button>
+            <button type="button" id="b2b-btn-save-json" class="py-2.5 px-4 rounded-xl border border-[#C59A4A]/50 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm cursor-pointer">
+              📥 Sauvegarder en JSON
+            </button>
+            <label class="py-2.5 px-4 rounded-xl border border-white/20 hover:bg-white/10 text-[#E8D8B8] font-bold text-sm cursor-pointer text-center">
+              📂 Ouvrir un JSON
+              <input type="file" id="b2b-input-load-json" accept="application/json" class="hidden" />
+            </label>
             <button type="button" id="b2b-export-wa" class="sm:col-span-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0b2916] font-extrabold text-sm cursor-pointer">
               📲 Partager la facture B2B sur WhatsApp
             </button>
@@ -544,6 +551,38 @@ export class B2BInvoiceController {
     const getNode = () => this.container.querySelector<HTMLElement>('#b2b-export-node');
     const getPrefix = () => `B2B-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}`;
     const getSeg = () => sanitizeFilenameSegment(this.data.recipientName || 'B2B');
+
+    this.container.querySelector('#b2b-btn-save-json')?.addEventListener('click', () => {
+      const payload = {
+        kind: 'chreol_b2b_v1',
+        savedAt: new Date().toISOString(),
+        data: this.data,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${getPrefix()}_${getSeg()}.json`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.onToast('Facture B2B sauvegardée en JSON !');
+    });
+
+    this.container.querySelector<HTMLInputElement>('#b2b-input-load-json')?.addEventListener('change', async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as { data?: Partial<B2BInvoiceData> } & Partial<B2BInvoiceData>;
+        const incoming = parsed.data ?? parsed;
+        this.data = { ...createDefaultB2BData(), ...incoming };
+        saveB2BDraft(this.data);
+        this.render();
+        this.onToast('Facture B2B chargée — prête pour PDF ou PNG !');
+      } catch {
+        this.onToast('Fichier JSON B2B invalide.', 'error');
+      }
+    });
 
     this.container.querySelector('#b2b-btn-save')?.addEventListener('click', async () => {
       const node = getNode();

@@ -105,6 +105,22 @@ export function renderSettingsTab(
               }
             </div>
           </div>
+
+          <div class="sm:col-span-2 bg-[#120E0C] p-3 rounded-xl border border-[#C59A4A]/20 space-y-2">
+            <div class="text-xs font-bold text-[#E8D8B8]">Logo Facturier B2B</div>
+            <img src="${assets.b2bLogoDataUrl}" alt="Logo B2B" class="h-14 w-auto max-w-full object-contain rounded p-1" />
+            <div class="flex flex-wrap gap-2">
+              <label class="px-2.5 py-1 rounded bg-[#C59A4A] text-[#171310] text-xs font-bold cursor-pointer">
+                Changer le logo B2B
+                <input type="file" id="upload-b2b-logo" accept="image/*" class="hidden" />
+              </label>
+              ${
+                assets.hasCustomB2BLogo
+                  ? `<button type="button" id="reset-b2b-logo" class="px-2.5 py-1 rounded border border-white/20 text-xs text-[#E8D8B8] cursor-pointer">Réinitialiser</button>`
+                  : ''
+              }
+            </div>
+          </div>
         </div>
       </div>
     </div>

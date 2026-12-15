@@ -541,6 +541,13 @@ export class ReceiptAdminPage {
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                <button type="button" id="btn-save-receipt-json" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C59A4A]/50 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
+                  📥 Sauvegarder en JSON
+                </button>
+                <label class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/20 hover:bg-white/10 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
+                  📂 Ouvrir un JSON
+                  <input type="file" id="input-load-receipt-json" accept="application/json" class="hidden" />
+                </label>
                 <button type="button" id="btn-export-wa" class="sm:col-span-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0b2916] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
                   📲 Partager sur WhatsApp
                 </button>
@@ -751,6 +758,51 @@ export class ReceiptAdminPage {
     this.root
       .querySelector('#btn-save-only')
       ?.addEventListener('click', () => void this.handleSaveAndDispatch(false));
+
+    this.root.querySelector('#btn-save-receipt-json')?.addEventListener('click', () => {
+      const recipientSeg = sanitizeFilenameSegment(getRecipientDisplayName(this.form));
+      const payload = {
+        kind: 'chreol_receipt_v1',
+        receiptNumber: this.receiptNumber,
+        issuedAtIso: this.issuedAt.toISOString(),
+        form: this.form,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${this.receiptNumber}_${recipientSeg}.json`;
+      a.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      this.showToast(`Facture sauvegardée en JSON : ${this.receiptNumber}_${recipientSeg}.json`);
+    });
+
+    this.root.querySelector<HTMLInputElement>('#input-load-receipt-json')?.addEventListener('change', async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as {
+          receiptNumber?: string;
+          issuedAtIso?: string;
+          form?: Partial<ReceiptFormData>;
+        };
+        if (!parsed.form) {
+          throw new Error('Format JSON facture invalide.');
+        }
+        this.form = { ...this.form, ...parsed.form };
+        if (parsed.receiptNumber) this.receiptNumber = parsed.receiptNumber;
+        if (parsed.issuedAtIso) this.issuedAt = new Date(parsed.issuedAtIso);
+        this.showErrors = false;
+        saveDraft(this.form);
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+        this.showToast(`Facture ${this.receiptNumber} chargée — prête pour PDF ou PNG !`);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Erreur lecture JSON', 'error');
+      }
+    });
 
     this.root.querySelector('#btn-export-png')?.addEventListener('click', () => void this.handleExport('png'));
     this.root.querySelector('#btn-export-pdf')?.addEventListener('click', () => void this.handleExport('pdf'));
@@ -972,7 +1024,7 @@ export class ReceiptAdminPage {
       this.showToast('Connexion Supabase réussie !');
     });
 
-    const handleAssetUpload = (selector: string, kind: 'cachet' | 'signature') => {
+    const handleAssetUpload = (selector: string, kind: 'cachet' | 'signature' | 'b2b_logo') => {
       this.root.querySelector<HTMLInputElement>(selector)?.addEventListener('change', (e) => {
         const file = (e.target as HTMLInputElement).files?.[0];
         if (!file) return;
@@ -984,7 +1036,9 @@ export class ReceiptAdminPage {
             this.renderShell();
             this.bindEvents();
             this.updateLiveRegions();
-            this.showToast(`${kind === 'cachet' ? 'Cachet' : 'Signature'} sauvegardé(e) dans Supabase.`);
+            const label =
+              kind === 'cachet' ? 'Cachet' : kind === 'signature' ? 'Signature' : 'Logo B2B';
+            this.showToast(`${label} mis à jour !`);
           }
         };
         reader.readAsDataURL(file);
@@ -993,6 +1047,7 @@ export class ReceiptAdminPage {
 
     handleAssetUpload('#upload-cachet', 'cachet');
     handleAssetUpload('#upload-signature', 'signature');
+    handleAssetUpload('#upload-b2b-logo', 'b2b_logo');
 
     this.root.querySelector('#reset-cachet')?.addEventListener('click', async () => {
       await saveCustomAssetBase64('cachet', null);
@@ -1010,6 +1065,15 @@ export class ReceiptAdminPage {
       this.bindEvents();
       this.updateLiveRegions();
       this.showToast('Signature réinitialisée.', 'info');
+    });
+
+    this.root.querySelector('#reset-b2b-logo')?.addEventListener('click', async () => {
+      await saveCustomAssetBase64('b2b_logo', null);
+      this.assets = await loadReceiptInlineAssets();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Logo B2B réinitialisé.', 'info');
     });
   }
 

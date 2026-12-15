@@ -118,10 +118,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
   const { form, breakdown, receiptNumber, controlCode, issuedAt, assets } = props;
   const statusMeta = STATUS_META[form.status];
   const channelLabel = CHANNEL_LABELS[form.channel];
-  const channelLogo =
-    form.channel === 'mobile_money'
-      ? assets.operatorLogos[form.mmOperator] ?? assets.channelLogos.mobile_money
-      : assets.channelLogos[form.channel];
+  const channelLogo = assets.channelLogos[form.channel];
 
   const netPrimaryDisplay =
     form.channel === 'mobile_money' && breakdown.netAmountFcfa !== null

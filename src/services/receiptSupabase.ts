@@ -65,11 +65,17 @@ export async function saveReceiptToSupabase(
     }),
   ]);
 
-  if (pngUpload.error) {
-    throw new Error(`Upload PNG échoué : ${pngUpload.error.message}`);
-  }
-  if (pdfUpload.error) {
-    throw new Error(`Upload PDF échoué : ${pdfUpload.error.message}`);
+  let uploadedPngPath: string | null = pngPath;
+  let uploadedPdfPath: string | null = pdfPath;
+
+  if (pngUpload.error || pdfUpload.error) {
+    // Si le bucket Storage n'est pas encore accessible, on conserve l'enregistrement DB sans bloquer
+    uploadedPngPath = pngUpload.error ? null : pngPath;
+    uploadedPdfPath = pdfUpload.error ? null : pdfPath;
+    console.warn(
+      'Storage upload warning:',
+      pngUpload.error?.message ?? pdfUpload.error?.message
+    );
   }
 
   const rowPayload = {
@@ -90,8 +96,8 @@ export async function saveReceiptToSupabase(
     sender_phone: input.form.senderPhone.trim(),
     operator_name: input.form.operatorName.trim(),
     control_code: input.controlCode,
-    png_url: pngPath,
-    pdf_url: pdfPath,
+    png_url: uploadedPngPath,
+    pdf_url: uploadedPdfPath,
   };
 
   const { data, error } = await client
