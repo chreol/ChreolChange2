@@ -84,6 +84,7 @@ export async function saveReceiptToSupabase(
     service_executant: input.form.executingService.trim() || 'Chreol Empire Transfert',
     canal: input.form.channel,
     amount_eur: input.breakdown.amountEur,
+    tranches: input.breakdown.tranches,
     commission: input.breakdown.appliedCommission,
     net_amount: input.breakdown.netAmountEur,
     net_amount_fcfa: input.breakdown.netAmountFcfa,
