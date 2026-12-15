@@ -89,6 +89,8 @@ export function createDefaultFormData(): ReceiptFormData {
     senderName: '',
     senderPhone: '',
     executingService: 'Chreol Empire Transfert',
+    transactionNumber: '',
+    issuingBank: '',
     amountEur: 100,
     status: 'ENCAISSE',
     operatorName: 'CHREOL-OP1',
@@ -99,6 +101,7 @@ export function createDefaultFormData(): ReceiptFormData {
     commissionReason: '',
 
     mmCountry: 'Cameroun',
+    mmCustomCountry: '',
     mmRecipientName: '',
     mmRecipientPhone: '',
     mmOperator: 'Orange Money',
@@ -112,6 +115,8 @@ export function createDefaultFormData(): ReceiptFormData {
     ppRecipientName: '',
     ppIdentifierType: 'email',
     ppIdentifierValue: '',
+
+    operatorNote: '',
   };
 }
 

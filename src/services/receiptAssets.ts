@@ -1,12 +1,24 @@
 import logoAssetUrl from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
+import b2bLogoAssetUrl from '@/../assets/logo-chreol-b2b.jpg';
+import mtnImgUrl from '@/../assets/Mtn_Money.webp';
+import orangeImgUrl from '@/../assets/oange_Money.webp';
+import waveImgUrl from '@/../assets/wave.webp';
+import moovImgUrl from '@/../assets/moov.webp';
+import airtelImgUrl from '@/../assets/airtel.webp';
+import paypalImgUrl from '@/../assets/paypal.webp';
+import bankImgUrl from '@/../assets/alpha_bank.webp';
+import type { MobileMoneyOperator, ReceiptChannel } from '@/types/receipt';
 import { getSupabaseClient } from '@/services/supabaseClient';
 
 export interface ReceiptInlineAssets {
   logoDataUrl: string;
+  b2bLogoDataUrl: string;
   cachetDataUrl: string;
   signatureDataUrl: string;
   hasCustomCachet: boolean;
   hasCustomSignature: boolean;
+  channelLogos: Record<ReceiptChannel, string>;
+  operatorLogos: Record<MobileMoneyOperator, string>;
 }
 
 const CUSTOM_CACHET_KEY = 'chreol_custom_cachet_b64';
@@ -148,15 +160,33 @@ async function fetchAssetsFromSupabase(): Promise<{
 }
 
 /**
- * Précharge et inline en base64 le logo, le cachet et la signature.
- * Priorité : Supabase `admin_assets` -> localStorage -> /assets/*.png -> SVG intégré.
+ * Précharge et inline en base64 le logo, le cachet, la signature et les logos de paiement.
  */
 export async function loadReceiptInlineAssets(): Promise<ReceiptInlineAssets> {
   if (cachedAssets) return cachedAssets;
 
-  const [supaAssets, logo] = await Promise.all([
+  const [
+    supaAssets,
+    logo,
+    b2bLogo,
+    mtn,
+    orange,
+    wave,
+    moov,
+    airtel,
+    paypal,
+    bank,
+  ] = await Promise.all([
     fetchAssetsFromSupabase(),
     fetchAsDataUrl(logoAssetUrl),
+    fetchAsDataUrl(b2bLogoAssetUrl),
+    fetchAsDataUrl(mtnImgUrl),
+    fetchAsDataUrl(orangeImgUrl),
+    fetchAsDataUrl(waveImgUrl),
+    fetchAsDataUrl(moovImgUrl),
+    fetchAsDataUrl(airtelImgUrl),
+    fetchAsDataUrl(paypalImgUrl),
+    fetchAsDataUrl(bankImgUrl),
   ]);
 
   const customCachet = supaAssets.cachet ?? getLocalAssetBase64('cachet');
@@ -167,12 +197,35 @@ export async function loadReceiptInlineAssets(): Promise<ReceiptInlineAssets> {
     customSignature ? Promise.resolve(null) : fetchAsDataUrl('/assets/signature-chreol.png'),
   ]);
 
+  const mtnData = mtn ?? mtnImgUrl;
+  const orangeData = orange ?? orangeImgUrl;
+  const waveData = wave ?? waveImgUrl;
+  const moovData = moov ?? moovImgUrl;
+  const airtelData = airtel ?? airtelImgUrl;
+  const paypalData = paypal ?? paypalImgUrl;
+  const bankData = bank ?? bankImgUrl;
+  const logoData = logo ?? logoAssetUrl;
+
   cachedAssets = {
-    logoDataUrl: logo ?? logoAssetUrl,
+    logoDataUrl: logoData,
+    b2bLogoDataUrl: b2bLogo ?? b2bLogoAssetUrl,
     cachetDataUrl: customCachet ?? diskCachet ?? FALLBACK_CACHET_SVG,
     signatureDataUrl: customSignature ?? diskSignature ?? FALLBACK_SIGNATURE_SVG,
     hasCustomCachet: Boolean(customCachet),
     hasCustomSignature: Boolean(customSignature),
+    channelLogos: {
+      mobile_money: orangeData,
+      virement: bankData,
+      paypal: paypalData,
+    },
+    operatorLogos: {
+      'Orange Money': orangeData,
+      'MTN Mobile Money': mtnData,
+      Wave: waveData,
+      'Moov Money': moovData,
+      'Airtel Money': airtelData,
+      Autre: logoData,
+    },
   };
   return cachedAssets;
 }

@@ -33,9 +33,25 @@ export function filterSupabaseReceipts(
     if (filters.status !== 'ALL' && row.status !== filters.status) return false;
     if (filters.date && !row.created_at.startsWith(filters.date)) return false;
     if (q) {
-      const recipientName = row.recipient_data?.recipientDisplayName ?? '';
-      const hay = `${row.receipt_number} ${recipientName} ${row.sender_name ?? ''} ${row.sender_phone}`.toLowerCase();
-      if (!hay.includes(q)) return false;
+      // Recherche globale sur toutes les informations de la facture :
+      // code confidentiel, email, téléphone, n° commande, pays, banque émettrice, n° transaction, bénéficiaire...
+      const fullPayload = [
+        row.receipt_number,
+        row.control_code,
+        row.status,
+        row.service_executant,
+        row.canal,
+        row.sender_name ?? '',
+        row.sender_phone,
+        row.operator_name,
+        String(row.amount_eur),
+        String(row.net_amount),
+        String(row.net_amount_fcfa ?? ''),
+        JSON.stringify(row.recipient_data ?? {}),
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!fullPayload.includes(q)) return false;
     }
     return true;
   });
@@ -77,7 +93,7 @@ export function renderHistoryTab(
           id="history-filter-query"
           type="text"
           value="${escapeHtml(filters.query)}"
-          placeholder="Rechercher n° reçu, bénéficiaire, tél..."
+          placeholder="Rechercher code confidentiel, email, tél, n° commande, pays, banque..."
           class="rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none"
         />
         <input

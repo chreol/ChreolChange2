@@ -59,8 +59,10 @@ import { STATUS_META } from '@/components/receipt/StatusBadge';
 import { renderHistoryTab, type HistoryFilters } from '@/components/receipt/ReceiptHistoryTab';
 import { renderSettingsTab } from '@/components/receipt/ReceiptSettingsTab';
 import { logoutAdminSession } from '@/components/receipt/AdminAuthGate';
+import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
+import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
 
-type AdminTab = 'facturier' | 'history' | 'settings';
+type AdminTab = 'facturier' | 'b2b' | 'history' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -108,6 +110,7 @@ export class ReceiptAdminPage {
   private showErrors = false;
   private isSaving = false;
   private toastTimer: number | null = null;
+  private b2bController: B2BInvoiceController | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -288,6 +291,9 @@ export class ReceiptAdminPage {
           <button type="button" data-admin-tab="facturier" class="${tabBtnCls('facturier')}">
             📝 Facturier &amp; Aperçu
           </button>
+          <button type="button" data-admin-tab="b2b" class="${tabBtnCls('b2b')}">
+            🏢 Facturier B2B
+          </button>
           <button type="button" data-admin-tab="history" class="${tabBtnCls('history')}">
             📚 Historique Supabase (${this.history.length})
           </button>
@@ -302,16 +308,19 @@ export class ReceiptAdminPage {
           <section class="lg:col-span-6 space-y-5 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
             <!-- Sélecteur Canal -->
             <div>
-              <span class="${labelCls}">1. Canal de transfert</span>
+              <span class="${labelCls}">1. Mode de paiement / Type d'opération</span>
               <div class="grid grid-cols-3 gap-2" id="channel-tabs">
-                <button type="button" data-channel="mobile_money" class="channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
-                  📱 Mobile Money
+                <button type="button" data-channel="mobile_money" class="channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
+                  <img src="${this.assets?.channelLogos.mobile_money ?? ''}" alt="Mobile Money" class="w-5 h-5 rounded object-contain bg-white p-0.5 shrink-0" />
+                  <span>Mobile Money</span>
                 </button>
-                <button type="button" data-channel="virement" class="channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
-                  🏦 Virement
+                <button type="button" data-channel="virement" class="channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
+                  <img src="${this.assets?.channelLogos.virement ?? ''}" alt="Virement" class="w-5 h-5 rounded object-contain bg-white p-0.5 shrink-0" />
+                  <span>Virement</span>
                 </button>
-                <button type="button" data-channel="paypal" class="channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
-                  💳 PayPal
+                <button type="button" data-channel="paypal" class="channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
+                  <img src="${this.assets?.channelLogos.paypal ?? ''}" alt="PayPal" class="w-5 h-5 rounded object-contain bg-white p-0.5 shrink-0" />
+                  <span>PayPal</span>
                 </button>
               </div>
             </div>
@@ -358,6 +367,17 @@ export class ReceiptAdminPage {
                 </div>
               </div>
 
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-issuing-bank" class="${labelCls}">Banque émettrice (optionnel)</label>
+                  <input id="field-issuing-bank" type="text" value="${escapeAttr(this.form.issuingBank ?? '')}" placeholder="Ex: ZEN.COM, Revolut, BNP..." class="${inputCls}" />
+                </div>
+                <div>
+                  <label for="field-transaction-number" class="${labelCls}">N° de transaction (optionnel)</label>
+                  <input id="field-transaction-number" type="text" value="${escapeAttr(this.form.transactionNumber ?? '')}" placeholder="Ex: TXN-2026-9941" class="${inputCls}" />
+                </div>
+              </div>
+
               <div>
                 <label for="field-amount" class="${labelCls}">Montant encaissé (€) *</label>
                 <input id="field-amount" type="number" min="1" step="0.01" value="${this.form.amountEur}" class="${inputCls} text-base font-bold" />
@@ -396,15 +416,22 @@ export class ReceiptAdminPage {
                 <div>
                   <label for="field-mm-country" class="${labelCls}">Pays bénéficiaire *</label>
                   <select id="field-mm-country" class="${inputCls}">
-                    ${MM_COUNTRIES.map((c) => `<option value="${c}" ${this.form.mmCountry === c ? 'selected' : ''}>${c}</option>`).join('')}
+                    ${COUNTRY_OPTIONS.map((c) => `<option value="${c.name}" ${this.form.mmCountry === c.name ? 'selected' : ''}>${c.flag} ${c.name}</option>`).join('')}
                   </select>
                   <p data-error="mmCountry" class="text-xs text-red-400 mt-1 hidden"></p>
+                  <div id="mm-custom-country-box" class="${this.form.mmCountry === 'Autre' ? '' : 'hidden'} mt-2">
+                    <input id="field-mm-custom-country" type="text" value="${escapeAttr(this.form.mmCustomCountry ?? '')}" placeholder="Saisir le pays..." class="${inputCls}" />
+                    <p data-error="mmCustomCountry" class="text-xs text-red-400 mt-1 hidden"></p>
+                  </div>
                 </div>
                 <div>
                   <label for="field-mm-operator" class="${labelCls}">Opérateur Mobile Money *</label>
-                  <select id="field-mm-operator" class="${inputCls}">
-                    ${MM_OPERATORS.map((op) => `<option value="${op}" ${this.form.mmOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
-                  </select>
+                  <div class="flex items-center gap-2">
+                    <img id="mm-operator-logo-preview" src="${this.assets?.operatorLogos[this.form.mmOperator] ?? ''}" alt="${escapeAttr(this.form.mmOperator)}" class="w-9 h-9 rounded-lg object-contain bg-white border border-[#C59A4A]/50 p-1 shrink-0" />
+                    <select id="field-mm-operator" class="${inputCls}">
+                      ${MM_OPERATORS.map((op) => `<option value="${op}" ${this.form.mmOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
+                    </select>
+                  </div>
                 </div>
               </div>
 
@@ -487,6 +514,12 @@ export class ReceiptAdminPage {
                 </div>
               </div>
             </div>
+
+            <!-- Particularité / Note opérateur -->
+            <div class="border-t border-[#C59A4A]/20 pt-4">
+              <label for="field-operator-note" class="${labelCls}">Particularité / Note sur la facture (optionnel)</label>
+              <input id="field-operator-note" type="text" value="${escapeAttr(this.form.operatorNote ?? '')}" placeholder="Ex: Remise confirmée sur WhatsApp · Prioritaire" class="${inputCls}" />
+            </div>
           </section>
 
           <!-- Colonne Droite : Calcul + Sauvegarde Supabase/Envoi + Export + Aperçu 440px -->
@@ -498,9 +531,14 @@ export class ReceiptAdminPage {
               <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
                 Enregistrement Supabase, Envoi &amp; Exportation
               </div>
-              <button type="button" id="btn-save-dispatch" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
-                ☁️ Enregistrer (Supabase + Storage) &amp; Envoyer (Brevo / Telegram)
-              </button>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button type="button" id="btn-save-dispatch" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
+                  ☁️ Sauvegarder &amp; Envoyer (Email / Telegram)
+                </button>
+                <button type="button" id="btn-save-only" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-[#C59A4A] hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-extrabold text-sm transition-all cursor-pointer">
+                  💾 Sauvegarder uniquement
+                </button>
+              </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
                 <button type="button" id="btn-export-wa" class="sm:col-span-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0b2916] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
@@ -532,7 +570,12 @@ export class ReceiptAdminPage {
           </section>
         </main>
 
-        <!-- Onglet 2 : Historique Supabase -->
+        <!-- Onglet 2 : Facturier B2B indépendant -->
+        <section class="${this.activeTab === 'b2b' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <div id="b2b-tab-slot"></div>
+        </section>
+
+        <!-- Onglet 3 : Historique Supabase -->
         <section class="${this.activeTab === 'history' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
             ${renderHistoryTab(this.history, this.historyFilters, isSupaReady)}
@@ -596,6 +639,12 @@ export class ReceiptAdminPage {
     bindInput('#field-executing-service', (el) => {
       this.form.executingService = el.value;
     });
+    bindInput('#field-issuing-bank', (el) => {
+      this.form.issuingBank = el.value;
+    });
+    bindInput('#field-transaction-number', (el) => {
+      this.form.transactionNumber = el.value;
+    });
     bindInput('#field-operator', (el) => {
       this.form.operatorName = el.value;
     });
@@ -620,6 +669,12 @@ export class ReceiptAdminPage {
 
     bindInput('#field-mm-country', (el) => {
       this.form.mmCountry = el.value;
+      this.root
+        .querySelector('#mm-custom-country-box')
+        ?.classList.toggle('hidden', el.value !== 'Autre');
+    });
+    bindInput('#field-mm-custom-country', (el) => {
+      this.form.mmCustomCountry = el.value;
     });
     bindInput('#field-mm-operator', (el) => {
       this.form.mmOperator = el.value as MobileMoneyOperator;
@@ -656,6 +711,9 @@ export class ReceiptAdminPage {
     bindInput('#field-pp-value', (el) => {
       this.form.ppIdentifierValue = el.value;
     });
+    bindInput('#field-operator-note', (el) => {
+      this.form.operatorNote = el.value;
+    });
 
     this.root.querySelector('#btn-new-receipt')?.addEventListener('click', () => {
       const currentOp = this.form.operatorName;
@@ -689,7 +747,10 @@ export class ReceiptAdminPage {
 
     this.root
       .querySelector('#btn-save-dispatch')
-      ?.addEventListener('click', () => void this.handleSaveAndDispatch());
+      ?.addEventListener('click', () => void this.handleSaveAndDispatch(true));
+    this.root
+      .querySelector('#btn-save-only')
+      ?.addEventListener('click', () => void this.handleSaveAndDispatch(false));
 
     this.root.querySelector('#btn-export-png')?.addEventListener('click', () => void this.handleExport('png'));
     this.root.querySelector('#btn-export-pdf')?.addEventListener('click', () => void this.handleExport('pdf'));
@@ -698,6 +759,16 @@ export class ReceiptAdminPage {
 
     this.bindHistoryEvents();
     this.bindSettingsEvents();
+
+    const b2bSlot = this.root.querySelector<HTMLElement>('#b2b-tab-slot');
+    if (b2bSlot && this.assets) {
+      this.b2bController = new B2BInvoiceController(
+        b2bSlot,
+        this.assets,
+        (msg, variant) => this.showToast(msg, variant)
+      );
+      this.b2bController.render();
+    }
   }
 
   private bindHistoryEvents(): void {
@@ -942,7 +1013,7 @@ export class ReceiptAdminPage {
     });
   }
 
-  private async handleSaveAndDispatch(): Promise<void> {
+  private async handleSaveAndDispatch(sendNotifications = true): Promise<void> {
     if (this.isSaving) return;
     this.showErrors = true;
     const validation = validateReceiptForm(this.form);
@@ -996,12 +1067,17 @@ export class ReceiptAdminPage {
         this.settings
       );
 
-      // 2. Appel Edge Function (Brevo + Telegram)
+      // 2. Appel Edge Function (Brevo + Telegram) si demandé
       const channels: Array<'email' | 'telegram'> = [];
-      if (this.settings.emailEnabled) channels.push('email');
-      if (this.settings.telegramEnabled) channels.push('telegram');
+      if (sendNotifications) {
+        if (this.settings.emailEnabled) channels.push('email');
+        if (this.settings.telegramEnabled) channels.push('telegram');
+      }
 
-      const dispatchRes = await invokeReceiptNotifications(savedRow.id, channels, this.settings);
+      const dispatchRes =
+        channels.length > 0
+          ? await invokeReceiptNotifications(savedRow.id, channels, this.settings)
+          : { emailSent: false, telegramSent: false, errors: [] };
 
       // 3. Incrémentation automatique du compteur pour la prochaine facture
       const generatedNumber = this.receiptNumber;
@@ -1102,12 +1178,18 @@ export class ReceiptAdminPage {
 
     this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
       const isActive = btn.dataset.channel === this.form.channel;
-      btn.className = `channel-tab py-2.5 px-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+      btn.className = `channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
         isActive
           ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A] shadow'
           : 'bg-[#120E0C] text-[#E8D8B8]/75 border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
       }`;
     });
+
+    const opLogoEl = this.root.querySelector<HTMLImageElement>('#mm-operator-logo-preview');
+    if (opLogoEl && this.assets) {
+      opLogoEl.src = this.assets.operatorLogos[this.form.mmOperator] ?? this.assets.logoDataUrl;
+      opLogoEl.alt = this.form.mmOperator;
+    }
 
     (['mobile_money', 'virement', 'paypal'] as ReceiptChannel[]).forEach((ch) => {
       const box = this.root.querySelector<HTMLElement>(`#fields-${ch}`);

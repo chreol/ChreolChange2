@@ -42,6 +42,8 @@ export function validateReceiptForm(data: ReceiptFormData): ValidationResult {
   if (data.channel === 'mobile_money') {
     if (!data.mmCountry.trim()) {
       errors.mmCountry = 'Pays du bénéficiaire obligatoire.';
+    } else if (data.mmCountry === 'Autre' && !(data.mmCustomCountry ?? '').trim()) {
+      errors.mmCustomCountry = 'Veuillez saisir le nom du pays.';
     }
     if (!data.mmRecipientName.trim()) {
       errors.mmRecipientName = 'Nom complet du bénéficiaire obligatoire.';

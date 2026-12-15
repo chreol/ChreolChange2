@@ -1,4 +1,4 @@
-import { getSupabaseClient, loadDispatchSettings } from '@/services/supabaseClient';
+import { getSupabaseClient } from '@/services/supabaseClient';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 const SESSION_KEY = 'chreol_admin_session_token_v1';
@@ -40,12 +40,10 @@ export class AdminAuthGate {
   private codeSent = false;
   private statusMessage = '';
   private statusError = false;
-  private emailInput = '';
 
   constructor(root: HTMLElement, onAuthenticated: () => void) {
     this.root = root;
     this.onAuthenticated = onAuthenticated;
-    this.emailInput = loadDispatchSettings().emailRecipient;
   }
 
   public async checkAndMount(): Promise<void> {
@@ -108,25 +106,12 @@ export class AdminAuthGate {
           }
 
           <div class="space-y-3">
-            <div>
-              <label for="otp-email" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">
-                Email de réception (optionnel si configuré)
-              </label>
-              <input
-                id="otp-email"
-                type="email"
-                value="${this.emailInput.replace(/"/g, '&quot;')}"
-                placeholder="admin@chreolempire.com"
-                class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none"
-              />
-            </div>
-
             <button
               type="button"
               id="btn-request-otp"
               class="w-full py-2.5 px-4 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-extrabold text-sm transition-all cursor-pointer"
             >
-              ${this.codeSent ? '🔄 Renvoyer un code par Email & Telegram' : '🔐 Recevoir le code par Email & Telegram'}
+              ${this.codeSent ? '🔄 Renvoyer le code par Email & Telegram' : '🔐 Recevoir le code par Email & Telegram'}
             </button>
           </div>
 
@@ -171,11 +156,6 @@ export class AdminAuthGate {
   }
 
   private bindEvents(): void {
-    const emailEl = this.root.querySelector<HTMLInputElement>('#otp-email');
-    emailEl?.addEventListener('input', () => {
-      this.emailInput = emailEl.value;
-    });
-
     this.root.querySelector('#btn-request-otp')?.addEventListener('click', async () => {
       const client = getSupabaseClient();
       if (!client) {
@@ -191,7 +171,7 @@ export class AdminAuthGate {
 
       try {
         const { data, error } = await client.functions.invoke('admin-otp', {
-          body: { action: 'request', email: this.emailInput.trim() || undefined },
+          body: { action: 'request' },
         });
         if (error) throw new Error(error.message);
         const res = data as { emailSent?: boolean; telegramSent?: boolean; error?: string };

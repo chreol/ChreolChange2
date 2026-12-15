@@ -19,6 +19,8 @@ export interface ReceiptFormData {
   senderName: string;
   senderPhone: string;
   executingService: string; // Éditable, défaut "Chreol Empire Transfert"
+  transactionNumber?: string; // Numéro de transaction / référence externe
+  issuingBank?: string; // Banque ou établissement émetteur
   amountEur: number;
   status: ReceiptStatus;
   operatorName: string;
@@ -31,6 +33,7 @@ export interface ReceiptFormData {
 
   // Mobile Money
   mmCountry: string;
+  mmCustomCountry?: string;
   mmRecipientName: string;
   mmRecipientPhone: string;
   mmOperator: MobileMoneyOperator;
@@ -46,6 +49,9 @@ export interface ReceiptFormData {
   ppRecipientName: string;
   ppIdentifierType: PayPalIdentifierType;
   ppIdentifierValue: string;
+
+  // Particularité / Note opérateur (optionnel)
+  operatorNote?: string;
 }
 
 export interface CommissionBreakdown {
