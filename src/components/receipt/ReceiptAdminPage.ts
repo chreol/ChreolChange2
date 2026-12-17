@@ -36,8 +36,8 @@ import {
 import {
   captureReceiptDataUrls,
   copyReceiptImageToClipboard,
+  exportReceiptAsImage,
   exportReceiptAsPdf,
-  exportReceiptAsPng,
   shareReceiptOnWhatsApp,
 } from '@/services/receiptExport';
 import { saveReceiptRecord } from '@/services/receiptDb';
@@ -554,14 +554,22 @@ export class ReceiptAdminPage {
                 <button type="button" id="btn-export-wa" class="sm:col-span-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0b2916] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
                   📲 Partager sur WhatsApp
                 </button>
-                <button type="button" id="btn-export-png" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-sm transition-all cursor-pointer">
-                  🖼️ Télécharger PNG (HD)
-                </button>
+                <div class="sm:col-span-2 grid grid-cols-3 gap-2">
+                  <button type="button" id="btn-export-png" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    🖼️ PNG (HD)
+                  </button>
+                  <button type="button" id="btn-export-jpg" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C59A4A]/85 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    🖼️ JPG
+                  </button>
+                  <button type="button" id="btn-export-webp" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C59A4A]/70 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                    🖼️ WebP
+                  </button>
+                </div>
                 <button type="button" id="btn-export-pdf" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C59A4A]/60 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
                   📄 Télécharger PDF
                 </button>
-                <button type="button" id="btn-copy-img" class="sm:col-span-2 flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm transition-all cursor-pointer">
-                  📋 Copier l’image dans le presse-papiers
+                <button type="button" id="btn-copy-img" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm transition-all cursor-pointer">
+                  📋 Copier l’image
                 </button>
               </div>
             </div>
@@ -808,6 +816,8 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector('#btn-export-png')?.addEventListener('click', () => void this.handleExport('png'));
+    this.root.querySelector('#btn-export-jpg')?.addEventListener('click', () => void this.handleExport('jpg'));
+    this.root.querySelector('#btn-export-webp')?.addEventListener('click', () => void this.handleExport('webp'));
     this.root.querySelector('#btn-export-pdf')?.addEventListener('click', () => void this.handleExport('pdf'));
     this.root.querySelector('#btn-copy-img')?.addEventListener('click', () => void this.handleExport('copy'));
     this.root.querySelector('#btn-export-wa')?.addEventListener('click', () => void this.handleExport('whatsapp'));
@@ -1210,7 +1220,7 @@ export class ReceiptAdminPage {
     }
   }
 
-  private async handleExport(mode: 'png' | 'pdf' | 'copy' | 'whatsapp'): Promise<void> {
+  private async handleExport(mode: 'png' | 'jpg' | 'webp' | 'pdf' | 'copy' | 'whatsapp'): Promise<void> {
     this.showErrors = true;
     const validation = validateReceiptForm(this.form);
     this.renderValidationErrors(validation.errors);
@@ -1228,10 +1238,13 @@ export class ReceiptAdminPage {
     const recipientSeg = sanitizeFilenameSegment(getRecipientDisplayName(this.form));
 
     try {
-      if (mode === 'png') {
-        await exportReceiptAsPng(node, this.receiptNumber, recipientSeg);
+      if (mode === 'png' || mode === 'jpg' || mode === 'webp') {
+        const format = mode === 'jpg' ? 'jpeg' : mode;
+        const { ext } = await exportReceiptAsImage(node, this.receiptNumber, recipientSeg, format);
         await this.handleSaveAndDispatch(false);
-        this.showToast(`PNG téléchargé et facture sauvegardée : ${this.receiptNumber}_${recipientSeg}.png`);
+        this.showToast(
+          `${ext.toUpperCase()} téléchargé et facture sauvegardée : ${this.receiptNumber}_${recipientSeg}.${ext}`
+        );
       } else if (mode === 'pdf') {
         await exportReceiptAsPdf(node, this.receiptNumber, recipientSeg);
         await this.handleSaveAndDispatch(false);

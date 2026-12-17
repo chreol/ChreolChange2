@@ -1,5 +1,7 @@
-import { toBlob, toJpeg, toPng } from 'html-to-image';
+import { toBlob, toCanvas, toJpeg, toPng } from 'html-to-image';
 import { jsPDF } from 'jspdf';
+
+export type ReceiptImageFormat = 'png' | 'jpeg' | 'webp';
 
 export interface ExportShareOptions {
   receiptNumber: string;
@@ -86,6 +88,50 @@ export async function captureReceiptDataUrls(element: HTMLElement): Promise<{
 }
 
 /**
+ * Exporte le reçu en image haute résolution (PNG, JPG ou WebP).
+ */
+export async function exportReceiptAsImage(
+  element: HTMLElement,
+  receiptNumber: string,
+  recipientSegment: string,
+  format: ReceiptImageFormat
+): Promise<{ blob: Blob; ext: string }> {
+  await waitForImagesReady(element);
+  const opts = getExportOptions(element);
+
+  let blob: Blob;
+  let ext: string;
+
+  if (format === 'jpeg') {
+    const dataUrl = await toJpeg(element, { ...opts, quality: 0.94 });
+    const res = await fetch(dataUrl);
+    blob = await res.blob();
+    ext = 'jpg';
+  } else if (format === 'webp') {
+    const canvas = await toCanvas(element, opts);
+    blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Impossible de générer le fichier WebP.'))),
+        'image/webp',
+        0.92
+      );
+    });
+    ext = 'webp';
+  } else {
+    const dataUrl = await toPng(element, opts);
+    const res = await fetch(dataUrl);
+    blob = await res.blob();
+    ext = 'png';
+  }
+
+  if (!blob || blob.size < 100) {
+    throw new Error(`Le rendu ${ext.toUpperCase()} est vide.`);
+  }
+  triggerDownload(blob, `${receiptNumber}_${recipientSegment}.${ext}`);
+  return { blob, ext };
+}
+
+/**
  * Exporte le reçu en PNG haute résolution (pixelRatio: 3).
  */
 export async function exportReceiptAsPng(
@@ -93,14 +139,7 @@ export async function exportReceiptAsPng(
   receiptNumber: string,
   recipientSegment: string
 ): Promise<Blob> {
-  await waitForImagesReady(element);
-  const dataUrl = await toPng(element, getExportOptions(element));
-  const res = await fetch(dataUrl);
-  const blob = await res.blob();
-  if (!blob || blob.size < 100) {
-    throw new Error('Le rendu PNG est vide.');
-  }
-  triggerDownload(blob, `${receiptNumber}_${recipientSegment}.png`);
+  const { blob } = await exportReceiptAsImage(element, receiptNumber, recipientSegment, 'png');
   return blob;
 }
 

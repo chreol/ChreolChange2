@@ -2,8 +2,8 @@ import type { ReceiptInlineAssets } from '@/services/receiptAssets';
 import {
   captureReceiptDataUrls,
   copyReceiptImageToClipboard,
+  exportReceiptAsImage,
   exportReceiptAsPdf,
-  exportReceiptAsPng,
   shareReceiptOnWhatsApp,
 } from '@/services/receiptExport';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
@@ -465,14 +465,22 @@ export class B2BInvoiceController {
             <button type="button" id="b2b-export-wa" class="sm:col-span-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#0b2916] font-extrabold text-sm cursor-pointer">
               📲 Partager la facture B2B sur WhatsApp
             </button>
-            <button type="button" id="b2b-export-png" class="py-2.5 px-4 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-sm cursor-pointer">
-              🖼️ Télécharger PNG (HD)
-            </button>
+            <div class="sm:col-span-2 grid grid-cols-3 gap-2">
+              <button type="button" id="b2b-export-png" class="py-2.5 px-3 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+                🖼️ PNG (HD)
+              </button>
+              <button type="button" id="b2b-export-jpg" class="py-2.5 px-3 rounded-xl bg-[#C59A4A]/85 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+                🖼️ JPG
+              </button>
+              <button type="button" id="b2b-export-webp" class="py-2.5 px-3 rounded-xl bg-[#C59A4A]/70 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+                🖼️ WebP
+              </button>
+            </div>
             <button type="button" id="b2b-export-pdf" class="py-2.5 px-4 rounded-xl border border-[#C59A4A]/60 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm cursor-pointer">
               📄 Télécharger PDF
             </button>
-            <button type="button" id="b2b-copy-img" class="sm:col-span-2 py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm cursor-pointer">
-              📋 Copier l’image dans le presse-papiers
+            <button type="button" id="b2b-copy-img" class="py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm cursor-pointer">
+              📋 Copier l’image
             </button>
           </div>
 
@@ -645,9 +653,25 @@ export class B2BInvoiceController {
     this.container.querySelector('#b2b-export-png')?.addEventListener('click', async () => {
       const node = getNode();
       if (!node) return;
-      await exportReceiptAsPng(node, getPrefix(), getSeg());
+      await exportReceiptAsImage(node, getPrefix(), getSeg(), 'png');
       await saveB2BRecord(false);
       this.onToast('Facture B2B PNG téléchargée & sauvegardée !');
+    });
+
+    this.container.querySelector('#b2b-export-jpg')?.addEventListener('click', async () => {
+      const node = getNode();
+      if (!node) return;
+      await exportReceiptAsImage(node, getPrefix(), getSeg(), 'jpeg');
+      await saveB2BRecord(false);
+      this.onToast('Facture B2B JPG téléchargée & sauvegardée !');
+    });
+
+    this.container.querySelector('#b2b-export-webp')?.addEventListener('click', async () => {
+      const node = getNode();
+      if (!node) return;
+      await exportReceiptAsImage(node, getPrefix(), getSeg(), 'webp');
+      await saveB2BRecord(false);
+      this.onToast('Facture B2B WebP téléchargée & sauvegardée !');
     });
 
     this.container.querySelector('#b2b-export-pdf')?.addEventListener('click', async () => {
