@@ -64,8 +64,9 @@ import { renderSettingsTab } from '@/components/receipt/ReceiptSettingsTab';
 import { logoutAdminSession } from '@/components/receipt/AdminAuthGate';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
+import { MobileMoneyWithdrawalController } from '@/components/receipt/MobileMoneyWithdrawalTab';
 
-type AdminTab = 'facturier' | 'b2b' | 'history' | 'settings';
+type AdminTab = 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -114,6 +115,7 @@ export class ReceiptAdminPage {
   private isSaving = false;
   private toastTimer: number | null = null;
   private b2bController: B2BInvoiceController | null = null;
+  private withdrawalController: MobileMoneyWithdrawalController | null = null;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -293,6 +295,9 @@ export class ReceiptAdminPage {
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 flex flex-wrap gap-2">
           <button type="button" data-admin-tab="facturier" class="${tabBtnCls('facturier')}">
             📝 Facturier &amp; Aperçu
+          </button>
+          <button type="button" data-admin-tab="withdrawal" class="${tabBtnCls('withdrawal')}">
+            📲 Retrait Mobile Money
           </button>
           <button type="button" data-admin-tab="b2b" class="${tabBtnCls('b2b')}">
             🏢 Facturier B2B
@@ -588,7 +593,12 @@ export class ReceiptAdminPage {
           </section>
         </main>
 
-        <!-- Onglet 2 : Facturier B2B indépendant -->
+        <!-- Onglet 2 : Retrait Mobile Money -->
+        <section class="${this.activeTab === 'withdrawal' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <div id="withdrawal-tab-slot"></div>
+        </section>
+
+        <!-- Onglet 3 : Facturier B2B indépendant -->
         <section class="${this.activeTab === 'b2b' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="b2b-tab-slot"></div>
         </section>
@@ -833,6 +843,16 @@ export class ReceiptAdminPage {
         (msg, variant) => this.showToast(msg, variant)
       );
       this.b2bController.render();
+    }
+
+    const wdSlot = this.root.querySelector<HTMLElement>('#withdrawal-tab-slot');
+    if (wdSlot && this.assets) {
+      this.withdrawalController = new MobileMoneyWithdrawalController(
+        wdSlot,
+        this.assets,
+        (msg, variant) => this.showToast(msg, variant)
+      );
+      this.withdrawalController.render();
     }
   }
 
