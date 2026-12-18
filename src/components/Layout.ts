@@ -38,17 +38,53 @@ export class Layout {
               </span>
             </a>
 
-            <nav class="hidden lg:flex items-center space-x-3 xl:space-x-5">
+            <nav class="hidden lg:flex items-center space-x-2 xl:space-x-3">
               ${link('index.html', 'Accueil', 'home')}
-              ${link('africa.html', '🌍 Africa', 'africa')}
-              ${link('services.html', '🛎 Services', 'services')}
-              ${link('b2b.html', '🏢 B2B', 'b2b')}
-              ${link('client.html', '🛒 Commander / Client', 'client')}
+              <div class="relative group">
+                <button type="button" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 transition-all inline-flex items-center gap-1 cursor-pointer ${
+                  active === 'client' || active === 'africa'
+                    ? 'text-amber-300 bg-amber-400/15 border border-amber-400/40'
+                    : 'text-blue-100/80 border border-transparent hover:text-white hover:bg-white/10'
+                }">
+                  <span>Transactions</span>
+                  <span class="text-[10px] opacity-80">▾</span>
+                </button>
+                <div class="hidden group-hover:block focus-within:block absolute left-0 top-full pt-2 w-72 z-50">
+                  <div class="rounded-2xl border border-amber-400/40 bg-[#050d1f]/98 backdrop-blur-xl shadow-2xl p-3 space-y-2.5">
+                    <div class="rounded-xl bg-white/5 p-2.5 space-y-1.5">
+                      <div class="text-xs font-extrabold text-amber-300">📱 Mobile Money</div>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <a href="client.html#form-envoi-momo" class="px-2.5 py-1.5 rounded-lg bg-[#081229] hover:bg-amber-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📤 Envoi</a>
+                        <a href="client.html#form-retrait-momo" class="px-2.5 py-1.5 rounded-lg bg-[#081229] hover:bg-amber-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📥 Retrait</a>
+                      </div>
+                    </div>
+                    <div class="rounded-xl bg-white/5 p-2.5 space-y-1.5">
+                      <div class="text-xs font-extrabold text-blue-300">💳 PayPal</div>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <a href="client.html#form-envoi-paypal" class="px-2.5 py-1.5 rounded-lg bg-[#081229] hover:bg-blue-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📤 Envoi</a>
+                        <a href="client.html#form-retrait-paypal" class="px-2.5 py-1.5 rounded-lg bg-[#081229] hover:bg-blue-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📥 Retrait</a>
+                      </div>
+                    </div>
+                    <div class="rounded-xl bg-white/5 p-2.5 space-y-1.5">
+                      <div class="text-xs font-extrabold text-emerald-300">🏦 Virement Bancaire</div>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        <a href="client.html#form-envoi-virement" class="px-2.5 py-1.5 rounded-lg bg-[#081229] hover:bg-emerald-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📤 Envoi</a>
+                        <a href="client.html#form-retrait-virement" class="px-2.5 py-1.5 rounded-lg bg-[#081229] hover:bg-emerald-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📥 Retrait</a>
+                      </div>
+                    </div>
+                    <a href="africa.html" class="block px-3 py-2 rounded-xl border border-amber-400/25 hover:border-amber-400 text-xs font-bold text-amber-200 text-center transition-colors">
+                      🌍 Simulateur Afrique (14 pays)
+                    </a>
+                  </div>
+                </div>
+              </div>
+              ${link('b2b.html', 'B2B', 'b2b')}
+              ${link('services.html', 'Services', 'services')}
               <a href="services.html#tarifs" class="font-semibold text-sm whitespace-nowrap rounded-full px-3 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Tarifs</a>
             </nav>
 
             <!-- Barre de recherche globale -->
-            <div class="hidden md:block relative w-52 xl:w-64">
+            <div class="hidden md:block relative w-44 xl:w-56">
               <input
                 id="global-site-search"
                 type="search"
@@ -59,14 +95,17 @@ export class Layout {
               <div id="global-search-results" class="hidden absolute left-0 right-0 mt-1.5 rounded-xl border border-amber-400/40 bg-[#050d1f]/98 backdrop-blur-xl shadow-2xl overflow-hidden z-50"></div>
             </div>
 
-            <div class="flex items-center gap-3">
+            <div class="flex items-center gap-2">
+              <a href="client.html" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap rounded-lg px-3 py-2 border border-amber-400/45 text-amber-300 hover:bg-amber-400/15 transition-all">
+                👤 Espace Client
+              </a>
               <a href="${active === 'home' ? '#converter-container' : 'index.html#converter'}"
-                 class="sim-cta hidden xl:inline-flex items-center gap-1.5 text-sm font-bold whitespace-nowrap text-slate-900 px-4 py-2 rounded-lg shadow transition-all active:scale-95"
+                 class="sim-cta hidden xl:inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap text-slate-900 px-3.5 py-2 rounded-lg shadow transition-all active:scale-95"
                  style="background:linear-gradient(135deg,#fcd34d,#f59e0b)">
                 💱 Simuler un transfert
               </a>
               <button type="button" data-wa-contact data-wa-context="Contact général depuis le header"
-                      class="hidden lg:flex items-center gap-2 whitespace-nowrap border border-green-500/60 text-green-300 hover:bg-green-500/15 hover:border-green-400 text-sm font-bold py-2 px-4 rounded-full transition-all shadow-[0_0_18px_-6px_rgba(37,211,102,0.7)]">
+                      class="hidden lg:flex items-center gap-1.5 whitespace-nowrap border border-green-500/60 text-green-300 hover:bg-green-500/15 hover:border-green-400 text-xs font-bold py-2 px-3.5 rounded-full transition-all shadow-[0_0_18px_-6px_rgba(37,211,102,0.7)]">
                 ${waSvg('w-4 h-4')} Contactez-nous
               </button>
               <button type="button" data-wa-contact data-wa-context="Contact général depuis le header" class="lg:hidden text-green-400 p-1.5" aria-label="Nous contacter sur WhatsApp">
@@ -83,10 +122,22 @@ export class Layout {
           <div id="mobile-menu" class="hidden lg:hidden mt-3 pb-3 border-t border-white/10">
             <nav class="flex flex-col space-y-1 pt-3">
               ${mlink('index.html', 'Accueil', 'home')}
-              ${mlink('africa.html', '🌍 Africa', 'africa')}
+              <div class="px-3.5 py-2 rounded-xl bg-white/5 space-y-1.5">
+                <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">Transactions</div>
+                <div class="grid grid-cols-2 gap-1.5 text-xs">
+                  <a href="client.html#form-envoi-momo" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">📱 Envoi MoMo</a>
+                  <a href="client.html#form-retrait-momo" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">📲 Retrait MoMo</a>
+                  <a href="client.html#form-envoi-paypal" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">💳 Envoi PayPal</a>
+                  <a href="client.html#form-retrait-paypal" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">💳 Retrait PayPal</a>
+                  <a href="client.html#form-envoi-virement" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">🏦 Envoi Virement</a>
+                  <a href="client.html#form-retrait-virement" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">🏦 Retrait Virement</a>
+                </div>
+              </div>
+              ${mlink('b2b.html', '🏢 B2B', 'b2b')}
               ${mlink('services.html', '🛎 Services', 'services')}
-              ${mlink('b2b.html', '🏢 Espace B2B', 'b2b')}
-              ${mlink('client.html', '🛒 Commander / Espace Client', 'client')}
+              <a href="services.html#tarifs" class="px-3.5 py-2 rounded-full text-sm text-blue-100/85 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
+              ${mlink('client.html', '👤 Espace Client', 'client')}
+              ${mlink('africa.html', '🌍 Afrique (14 pays)', 'africa')}
               <div class="px-2 py-1.5">
                 <input
                   id="global-site-search-mobile"
@@ -95,8 +146,6 @@ export class Layout {
                   class="w-full rounded-full border border-amber-400/35 bg-white/10 px-3.5 py-2 text-xs text-white placeholder-blue-100/60 focus:border-amber-400 focus:outline-none"
                 />
               </div>
-              <a href="services.html#tarifs" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
-              <a href="index.html#how-it-works" class="px-3 py-2 rounded transition-colors text-gray-300 hover:bg-white/10 hover:text-white">📋 Comment ça marche</a>
               <a href="index.html#converter" class="px-3 py-2 rounded transition-colors text-amber-400 font-bold hover:bg-white/10">💱 Simuler un transfert</a>
               <button type="button" data-wa-contact data-wa-context="Assistance WhatsApp (menu mobile)"
                       class="px-3.5 py-2 rounded-full text-sm text-green-300 font-bold hover:bg-green-500/15 border border-green-500/40 text-left transition-all">
