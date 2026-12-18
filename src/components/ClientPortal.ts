@@ -80,7 +80,8 @@ export class ClientPortal {
 
   // État formulaire de commande
   private orderDirection: 'ENVOI' | 'RETRAIT' = 'ENVOI';
-  private orderChannel: 'MOMO' | 'PAYPAL' | 'VIREMENT' = 'MOMO';
+  private orderChannel: 'MOMO' | 'PAYPAL' | 'VIREMENT' | 'SERVICES' = 'MOMO';
+  private selectedServiceItem = 'Flyers / Design graphique (10 €+)';
   private sendCurrency: 'EUR' | 'FCFA' | 'USD' = 'EUR';
   private receiveCurrency: 'EUR' | 'FCFA' | 'USD' = 'FCFA';
   private serviceType: ClientOrderService = 'MM_ENVOI';
@@ -136,6 +137,18 @@ export class ClientPortal {
     currencyReceive: string;
   } {
     const amt = Math.max(0, Number.isFinite(this.amountInput) ? this.amountInput : 0);
+
+    if (this.orderChannel === 'SERVICES') {
+      return {
+        direction: 'EUR_TO_CFA',
+        amountSent: amt,
+        currencySent: this.sendCurrency,
+        commissionEur: 0,
+        netReceive: amt,
+        currencyReceive: this.sendCurrency,
+      };
+    }
+
     const cfaRate = this.orderDirection === 'RETRAIT' ? 660 : 650;
     const usdToEur = 0.92; // 1 USD ≈ 0.92 EUR
 
@@ -183,75 +196,81 @@ export class ClientPortal {
     const doneOrders = this.orders.filter((o) => ['ENVOYE', 'PAYE'].includes(o.status)).length;
 
     this.root.innerHTML = `
-      <div class="max-w-7xl mx-auto space-y-8">
-        <!-- En-tête Espace Client & Suivi de commande -->
-        <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-6 shadow-2xl flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div>
-            <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold mb-2">
-              🚀 ESPACE CLIENT &amp; COMMANDES EN LIGNE
-            </span>
-            <h1 class="text-2xl sm:text-3xl font-extrabold text-white">
-              ${
-                this.profile
-                  ? `Bienvenue, <span class="text-amber-400">${esc(this.profile.full_name)}</span>`
-                  : 'Commander &amp; Suivre votre transfert'
-              }
-            </h1>
-            <p class="text-sm text-blue-100/80 mt-1">
-              Créez votre commande en 1 minute, recevez votre suivi par email et gardez tout votre historique.
-            </p>
-          </div>
-
-          <!-- Barre de suivi instantané -->
-          <form id="track-order-form" class="flex flex-wrap sm:flex-nowrap gap-2 w-full lg:w-auto">
-            <input
-              id="track-order-input"
-              type="text"
-              value="${esc(this.trackQuery)}"
-              placeholder="Suivre n° CMD-2026..."
-              class="flex-1 sm:w-56 rounded-xl border border-amber-400/40 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white placeholder-blue-200/40 focus:border-amber-400 focus:outline-none"
-            />
-            <button type="submit" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm cursor-pointer">
-              🔍 Suivre
-            </button>
-          </form>
+      <div class="max-w-7xl mx-auto space-y-7">
+        <!-- En-tête Espace Client -->
+        <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-6 shadow-2xl">
+          <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold mb-2">
+            🚀 ESPACE CLIENT &amp; COMMANDES EN LIGNE
+          </span>
+          <h1 class="text-2xl sm:text-3xl font-extrabold text-white">
+            ${
+              this.profile
+                ? `Bienvenue, <span class="text-amber-400">${esc(this.profile.full_name)}</span>`
+                : 'Commander &amp; Suivre votre transfert'
+            }
+          </h1>
+          <p class="text-sm text-blue-100/80 mt-1">
+            Créez votre commande en 1 minute, recevez votre suivi par email et gardez tout votre historique.
+          </p>
         </div>
 
-        <!-- Résultat du suivi instantané -->
-        ${
-          this.trackedOrder
-            ? (() => {
-                const st = ORDER_STATUS_BADGE[this.trackedOrder.status];
-                return `
-                  <div class="rounded-2xl border border-emerald-400/40 bg-[#081229]/90 p-5 shadow-xl">
-                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 mb-3">
-                      <div>
-                        <div class="text-xs uppercase tracking-wider text-blue-200/70">Suivi de commande en direct</div>
-                        <div class="text-lg font-mono font-extrabold text-amber-300">${esc(this.trackedOrder.order_number)}</div>
-                      </div>
-                      <span class="px-3 py-1 rounded-full border text-xs font-extrabold ${st.cls}">
-                        ${st.label}
-                      </span>
-                    </div>
-                    <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm text-blue-100">
-                      <div><span class="text-xs text-blue-200/60 block">Service</span><strong>${esc(this.trackedOrder.service_type)}</strong></div>
-                      <div><span class="text-xs text-blue-200/60 block">Bénéficiaire</span><strong>${esc(this.trackedOrder.beneficiary_name || '—')}</strong></div>
-                      <div><span class="text-xs text-blue-200/60 block">Envoyé / Déposé</span><strong>${Number(this.trackedOrder.amount_sent).toLocaleString('fr-FR')} ${esc(this.trackedOrder.currency_sent)}</strong></div>
-                      <div><span class="text-xs text-blue-200/60 block">Net à recevoir</span><strong class="text-emerald-400">${Number(this.trackedOrder.net_receive).toLocaleString('fr-FR')} ${esc(this.trackedOrder.currency_receive)}</strong></div>
-                    </div>
-                  </div>
-                `;
-              })()
-            : this.trackQuery
-              ? `<div class="rounded-xl border border-red-400/40 bg-red-950/50 p-4 text-sm text-red-200">
-                   Aucune commande trouvée avec le numéro <strong>${esc(this.trackQuery)}</strong>.
-                 </div>`
-              : ''
-        }
-
+        <!-- Ordre mobile : 1. Mon compte client | 2. Passer commande | 3. Suivre la commande -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          <!-- Colonne Gauche : Canal de commande -->
-          <section class="lg:col-span-7 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
+          <!-- Suivre la commande (1er sur desktop, 3e sur mobile) -->
+          <section class="order-3 lg:order-1 lg:col-span-12 space-y-4">
+            <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 class="text-base font-extrabold text-white">🔍 Suivre une commande</h2>
+                <p class="text-xs text-blue-100/75">Entrez votre numéro de commande pour voir son avancement en direct.</p>
+              </div>
+              <form id="track-order-form" class="flex flex-wrap sm:flex-nowrap gap-2 w-full sm:w-auto">
+                <input
+                  id="track-order-input"
+                  type="text"
+                  value="${esc(this.trackQuery)}"
+                  placeholder="Suivre n° CMD-2026..."
+                  class="flex-1 sm:w-64 rounded-xl border border-amber-400/40 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white placeholder-blue-200/40 focus:border-amber-400 focus:outline-none"
+                />
+                <button type="submit" class="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold text-sm cursor-pointer">
+                  🔍 Suivre
+                </button>
+              </form>
+            </div>
+
+            ${
+              this.trackedOrder
+                ? (() => {
+                    const st = ORDER_STATUS_BADGE[this.trackedOrder.status];
+                    return `
+                      <div class="rounded-2xl border border-emerald-400/40 bg-[#081229]/90 p-5 shadow-xl">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 mb-3">
+                          <div>
+                            <div class="text-xs uppercase tracking-wider text-blue-200/70">Suivi de commande en direct</div>
+                            <div class="text-lg font-mono font-extrabold text-amber-300">${esc(this.trackedOrder.order_number)}</div>
+                          </div>
+                          <span class="px-3 py-1 rounded-full border text-xs font-extrabold ${st.cls}">
+                            ${st.label}
+                          </span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm text-blue-100">
+                          <div><span class="text-xs text-blue-200/60 block">Service</span><strong>${esc(this.trackedOrder.service_type)}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Bénéficiaire</span><strong>${esc(this.trackedOrder.beneficiary_name || '—')}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Envoyé / Déposé</span><strong>${Number(this.trackedOrder.amount_sent).toLocaleString('fr-FR')} ${esc(this.trackedOrder.currency_sent)}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Net à recevoir</span><strong class="text-emerald-400">${Number(this.trackedOrder.net_receive).toLocaleString('fr-FR')} ${esc(this.trackedOrder.currency_receive)}</strong></div>
+                        </div>
+                      </div>
+                    `;
+                  })()
+                : this.trackQuery
+                  ? `<div class="rounded-xl border border-red-400/40 bg-red-950/50 p-4 text-sm text-red-200">
+                       Aucune commande trouvée avec le numéro <strong>${esc(this.trackQuery)}</strong>.
+                     </div>`
+                  : ''
+            }
+          </section>
+
+          <!-- Passer une commande (2e sur desktop gauche, 2e sur mobile) -->
+          <section class="order-2 lg:order-2 lg:col-span-7 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
             <div class="border-b border-white/10 pb-3">
               <h2 class="text-lg font-extrabold text-white">🛒 Passer une commande</h2>
               <p class="text-xs text-blue-100/75">Renseignez votre email (optionnel) pour recevoir immédiatement le suivi automatique.</p>
@@ -305,14 +324,15 @@ export class ClientPortal {
 
               <!-- Canal / Formulaire -->
               <div>
-                <label class="${labelCls}">Canal (${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'})</label>
-                <div class="grid grid-cols-3 gap-2">
+                <label class="${labelCls}">Produit / Service à commander</label>
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   ${(
                     [
                       ['MOMO', `📱 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} MoMo`],
                       ['PAYPAL', `💳 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} PayPal`],
                       ['VIREMENT', `🏦 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} Virement`],
-                    ] as Array<['MOMO' | 'PAYPAL' | 'VIREMENT', string]>
+                      ['SERVICES', '🛎 Services'],
+                    ] as Array<['MOMO' | 'PAYPAL' | 'VIREMENT' | 'SERVICES', string]>
                   )
                     .map(
                       ([ch, label]) => `
@@ -326,6 +346,29 @@ export class ClientPortal {
                     .join('')}
                 </div>
               </div>
+
+              ${
+                this.orderChannel === 'SERVICES'
+                  ? `
+                    <div>
+                      <label for="ord-service-item" class="${labelCls}">Service CHREOL EMPIRE *</label>
+                      <select id="ord-service-item" class="${inputCls}">
+                        ${[
+                          'Flyers / Design graphique (10 €+)',
+                          'Rédaction CV bilingue FR / ENG (10 €+)',
+                          'Réservation Vol / Hôtel (Sur devis)',
+                          'Autre service digital CHREOL EMPIRE',
+                        ]
+                          .map(
+                            (svc) =>
+                              `<option value="${esc(svc)}" ${this.selectedServiceItem === svc ? 'selected' : ''}>${esc(svc)}</option>`
+                          )
+                          .join('')}
+                      </select>
+                    </div>
+                  `
+                  : ''
+              }
 
               <!-- Devises (EUR / CFA / USD pour MoMo ; EUR / CFA pour PayPal & Virement) -->
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -370,30 +413,36 @@ export class ClientPortal {
                 </div>
               </div>
 
-              <!-- Bénéficiaire & Montant -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label for="ord-country" class="${labelCls}">Pays</label>
-                  <select id="ord-country" class="${inputCls}">
-                    ${COUNTRY_OPTIONS.map((c) => `<option value="${c.name}">${c.flag} ${c.name}</option>`).join('')}
-                  </select>
-                </div>
-                <div>
-                  <label for="ord-operator" class="${labelCls}">Opérateur / Banque</label>
-                  <input id="ord-operator" type="text" placeholder="Ex: Orange Money, MTN, Wave, IBAN..." class="${inputCls}" />
-                </div>
-              </div>
+              ${
+                this.orderChannel === 'SERVICES'
+                  ? ''
+                  : `
+                    <!-- Bénéficiaire & Montant -->
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label for="ord-country" class="${labelCls}">Pays</label>
+                        <select id="ord-country" class="${inputCls}">
+                          ${COUNTRY_OPTIONS.map((c) => `<option value="${c.name}">${c.flag} ${c.name}</option>`).join('')}
+                        </select>
+                      </div>
+                      <div>
+                        <label for="ord-operator" class="${labelCls}">Opérateur / Banque</label>
+                        <input id="ord-operator" type="text" placeholder="Ex: Orange Money, MTN, Wave, IBAN..." class="${inputCls}" />
+                      </div>
+                    </div>
 
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label for="ord-ben-name" class="${labelCls}">Nom du bénéficiaire *</label>
-                  <input id="ord-ben-name" type="text" required placeholder="Nom complet du bénéficiaire" class="${inputCls}" />
-                </div>
-                <div>
-                  <label for="ord-ben-contact" class="${labelCls}">N° Mobile / IBAN / Email PayPal *</label>
-                  <input id="ord-ben-contact" type="text" required placeholder="+237... ou IBAN ou email" class="${inputCls}" />
-                </div>
-              </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label for="ord-ben-name" class="${labelCls}">Nom du bénéficiaire *</label>
+                        <input id="ord-ben-name" type="text" required placeholder="Nom complet du bénéficiaire" class="${inputCls}" />
+                      </div>
+                      <div>
+                        <label for="ord-ben-contact" class="${labelCls}">N° Mobile / IBAN / Email PayPal *</label>
+                        <input id="ord-ben-contact" type="text" required placeholder="+237... ou IBAN ou email" class="${inputCls}" />
+                      </div>
+                    </div>
+                  `
+              }
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <div>
@@ -430,8 +479,8 @@ export class ClientPortal {
             </form>
           </section>
 
-          <!-- Colonne Droite : Compte Client (Google / Local) & Tableau de bord -->
-          <section class="lg:col-span-5 space-y-6">
+          <!-- Colonne Droite : Compte Client (1er sur mobile, droite sur desktop) -->
+          <section class="order-1 lg:order-3 lg:col-span-5 space-y-6">
             ${
               !this.profile
                 ? `
@@ -839,6 +888,13 @@ export class ClientPortal {
     });
 
     const syncServiceTypeAndDefaults = () => {
+      if (this.orderChannel === 'SERVICES') {
+        this.serviceType = 'MM_ENVOI';
+        if (this.sendCurrency === 'USD') this.sendCurrency = 'EUR';
+        this.receiveCurrency = this.sendCurrency;
+        this.amountInput = this.sendCurrency === 'FCFA' ? 6500 : 10;
+        return;
+      }
       if (this.orderChannel === 'MOMO') {
         this.serviceType = this.orderDirection === 'RETRAIT' ? 'MM_RETRAIT' : 'MM_ENVOI';
       } else {
@@ -869,10 +925,10 @@ export class ClientPortal {
       });
     });
 
-    // Choix canal (MoMo / PayPal / Virement)
+    // Choix canal (MoMo / PayPal / Virement / Services)
     this.root.querySelectorAll<HTMLButtonElement>('[data-order-channel]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const ch = btn.dataset.orderChannel as 'MOMO' | 'PAYPAL' | 'VIREMENT' | undefined;
+        const ch = btn.dataset.orderChannel as 'MOMO' | 'PAYPAL' | 'VIREMENT' | 'SERVICES' | undefined;
         if (!ch) return;
         this.orderChannel = ch;
         syncServiceTypeAndDefaults();
@@ -880,6 +936,10 @@ export class ClientPortal {
         this.bindEvents();
         this.initGoogleButton();
       });
+    });
+
+    this.root.querySelector<HTMLSelectElement>('#ord-service-item')?.addEventListener('change', (e) => {
+      this.selectedServiceItem = (e.target as HTMLSelectElement).value;
     });
 
     // Devises envoi & réception
@@ -924,14 +984,25 @@ export class ClientPortal {
       const phone = this.root.querySelector<HTMLInputElement>('#ord-phone')?.value.trim() ?? '';
       const email = this.root.querySelector<HTMLInputElement>('#ord-email')?.value.trim() ?? '';
       const country = this.root.querySelector<HTMLSelectElement>('#ord-country')?.value ?? '';
-      const operatorName = this.root.querySelector<HTMLInputElement>('#ord-operator')?.value.trim() ?? '';
-      const benName = this.root.querySelector<HTMLInputElement>('#ord-ben-name')?.value.trim() ?? '';
-      const benContact = this.root.querySelector<HTMLInputElement>('#ord-ben-contact')?.value.trim() ?? '';
+      const operatorName =
+        this.orderChannel === 'SERVICES'
+          ? `SERVICE: ${this.selectedServiceItem}`
+          : this.root.querySelector<HTMLInputElement>('#ord-operator')?.value.trim() ?? '';
+      const benName =
+        this.orderChannel === 'SERVICES'
+          ? this.selectedServiceItem
+          : this.root.querySelector<HTMLInputElement>('#ord-ben-name')?.value.trim() ?? '';
+      const benContact =
+        this.orderChannel === 'SERVICES'
+          ? phone
+          : this.root.querySelector<HTMLInputElement>('#ord-ben-contact')?.value.trim() ?? '';
       const notesRaw = this.root.querySelector<HTMLInputElement>('#ord-notes')?.value.trim() ?? '';
       const opTag =
-        this.orderChannel !== 'MOMO'
-          ? `[${this.orderDirection} ${this.orderChannel}]`
-          : '';
+        this.orderChannel === 'SERVICES'
+          ? `[SERVICE: ${this.selectedServiceItem}]`
+          : this.orderChannel !== 'MOMO'
+            ? `[${this.orderDirection} ${this.orderChannel}]`
+            : '';
       const notes = [opTag, notesRaw].filter(Boolean).join(' ');
       const proofFile = this.root.querySelector<HTMLInputElement>('#ord-proof')?.files?.[0] ?? null;
       const p = this.computeOrderPreview();
