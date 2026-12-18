@@ -65,8 +65,9 @@ import { logoutAdminSession } from '@/components/receipt/AdminAuthGate';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
 import { MobileMoneyWithdrawalController } from '@/components/receipt/MobileMoneyWithdrawalTab';
+import { renderDashboardOverviewTab } from '@/components/receipt/DashboardOverviewTab';
 
-type AdminTab = 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'settings';
+type AdminTab = 'overview' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -102,7 +103,7 @@ function escapeAttr(val: string): string {
 
 export class ReceiptAdminPage {
   private root: HTMLElement;
-  private activeTab: AdminTab = 'facturier';
+  private activeTab: AdminTab = 'overview';
   private form: ReceiptFormData;
   private receiptNumber: string;
   private issuedAt: Date;
@@ -239,76 +240,174 @@ export class ReceiptAdminPage {
     `;
   }
 
+  private renderSidebarHeatmap(): string {
+    const daySet = new Set(this.history.map((r) => r.created_at.slice(0, 10)));
+    const cells: string[] = [];
+    for (let i = 13; i >= 0; i -= 1) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const active = daySet.has(key);
+      cells.push(
+        `<span class="w-3.5 h-3.5 rounded-[3px] ${
+          active ? 'bg-[#C59A4A]' : 'bg-[#27272A]'
+        }" title="${key}"></span>`
+      );
+    }
+    return cells.join('');
+  }
+
   private renderShell(): void {
     const inputCls =
       'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none focus:ring-1 focus:ring-[#C59A4A]';
     const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
     const isSupaReady = Boolean(getSupabaseClient(this.settings));
 
-    const tabBtnCls = (tab: AdminTab) =>
-      `px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
+    const sideItemCls = (tab: AdminTab) =>
+      `w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
         this.activeTab === tab
-          ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A]'
-          : 'bg-[#1F1A16] text-[#E8D8B8]/80 border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+          ? 'bg-white text-[#0B0B0D] shadow'
+          : 'text-zinc-300 hover:bg-white/5 hover:text-white'
       }`;
 
+    const topTabCls = (tab: AdminTab) =>
+      `px-3.5 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+        this.activeTab === tab
+          ? 'border-white text-white'
+          : 'border-transparent text-zinc-400 hover:text-zinc-200'
+      }`;
+
+    const sectionTitles: Record<AdminTab, { title: string; subtitle: string }> = {
+      overview: {
+        title: 'chreol-empire-admin',
+        subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) enregistrée(s) · ${this.stats.todayCount} aujourd'hui.`,
+      },
+      facturier: {
+        title: 'Facturier Envoi (EUR → Afrique)',
+        subtitle: 'Mobile Money, Virement Bancaire et PayPal avec aperçu 440px et export HD.',
+      },
+      withdrawal: {
+        title: 'Retrait Mobile Money (CFA → EUR)',
+        subtitle: 'Logique page d’accueil : taux 660 FCFA = 1 €, commission 3 € / tranche de 100 €.',
+      },
+      b2b: {
+        title: 'Facturier B2B Corporate',
+        subtitle: 'Confirmations de paiement personnalisables EUR / FCFA / USD avec mentions CHREOL EMPIRE.',
+      },
+      history: {
+        title: 'Historique Supabase',
+        subtitle: 'Recherche multi-critères, rechargement à l’identique, visualisation PNG/PDF et renvoi.',
+      },
+      settings: {
+        title: 'Paramètres & Assets',
+        subtitle: 'Connexion Supabase, notifications Brevo / Telegram, logo, cachet et signature.',
+      },
+    };
+    const currentMeta = sectionTitles[this.activeTab];
+
     this.root.innerHTML = `
-      <div class="min-h-screen bg-[#171310] text-[#E8D8B8] pb-12">
-        <!-- Top Header -->
-        <header class="border-b border-[#C59A4A]/30 bg-[#120E0C]/95 backdrop-blur sticky top-0 z-30">
-          <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-3">
-              <a href="index.html" class="text-xs font-semibold px-3 py-1.5 rounded-lg border border-[#C59A4A]/40 text-[#E8D8B8] hover:bg-[#C59A4A]/15 transition-colors">
-                ← Site public
+      <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row">
+        <!-- Sidebar gauche (style tamiso) -->
+        <aside class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col justify-between gap-4">
+          <div class="space-y-5">
+            <!-- Marque -->
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2.5">
+                <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#171310] border border-[#C59A4A]/50 p-0.5" />
+                <span class="text-base font-extrabold tracking-tight text-white">chreol<span class="text-[#C59A4A]">.</span></span>
+              </div>
+              <a href="index.html" class="text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors">
+                Site ↗
               </a>
-              <div>
-                <h1 class="text-base sm:text-lg font-extrabold tracking-wide text-[#C59A4A]">
-                  CHREOL EMPIRE · FACTURIER ADMIN
-                </h1>
-                <p class="text-xs text-[#E8D8B8]/70">
-                  Supabase (DB + Storage privé) · Brevo &amp; Telegram via Edge Function
-                </p>
+            </div>
+
+            <!-- Navigation principale -->
+            <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+              <button type="button" data-admin-tab="overview" class="${sideItemCls('overview')}">
+                <span>📊 Tableau de bord</span>
+              </button>
+              <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
+                <span>📝 Facturier Envoi</span>
+              </button>
+              <button type="button" data-admin-tab="withdrawal" class="${sideItemCls('withdrawal')}">
+                <span>📲 Retrait Mobile Money</span>
+              </button>
+              <button type="button" data-admin-tab="b2b" class="${sideItemCls('b2b')}">
+                <span>🏢 Facturier B2B</span>
+              </button>
+              <button type="button" data-admin-tab="history" class="${sideItemCls('history')}">
+                <span>📚 Historique</span>
+                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold">${this.history.length}</span>
+              </button>
+            </nav>
+          </div>
+
+          <!-- Widget activité + Paramètres & Déconnexion (desktop) -->
+          <div class="hidden lg:flex flex-col gap-3 pt-4 border-t border-[#27272A]">
+            <div class="space-y-2">
+              <div class="text-[11px] text-zinc-500">
+                Activité 14 derniers jours
+              </div>
+              <div class="grid grid-cols-7 gap-1.5 w-fit">
+                ${this.renderSidebarHeatmap()}
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#1F1A16] border border-[#C59A4A]/40 text-xs font-mono font-bold text-[#C59A4A]">
-                ${escapeAttr(this.receiptNumber)}
-              </span>
-              <button type="button" id="btn-new-receipt" class="px-3.5 py-1.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold hover:bg-[#d8ad5d] transition-colors cursor-pointer">
-                + Nouveau reçu
+            <div class="space-y-1 pt-2 border-t border-[#27272A]">
+              <button type="button" data-admin-tab="settings" class="${sideItemCls('settings')}">
+                <span>⚙️ Paramètres</span>
               </button>
-              <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/35 text-xs font-semibold text-[#E8D8B8]/80 hover:bg-white/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
-                ↺ Compteur 0001
-              </button>
-              <button type="button" id="btn-admin-logout" class="px-3 py-1.5 rounded-lg border border-red-500/40 text-xs font-semibold text-red-300 hover:bg-red-500/15 transition-colors cursor-pointer" title="Déconnexion admin">
-                🚪 Déconnexion
+              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer">
+                <span>🚪 Se déconnecter</span>
               </button>
             </div>
           </div>
-        </header>
+        </aside>
 
-        <!-- Barre de compteurs croissants (COUNT Supabase) -->
-        <div id="stats-bar-slot">${this.renderStatsBar()}</div>
+        <!-- Zone principale -->
+        <div class="flex-1 min-w-0 bg-[#0F0F12] pb-12">
+          <!-- En-tête principal -->
+          <header class="border-b border-[#27272A] bg-[#0F0F12]/95 backdrop-blur sticky top-0 z-30">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 class="text-lg sm:text-xl font-extrabold text-white tracking-tight">${currentMeta.title}</h1>
+                <p class="text-xs text-zinc-400">${currentMeta.subtitle}</p>
+              </div>
 
-        <!-- Navigation onglets -->
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 flex flex-wrap gap-2">
-          <button type="button" data-admin-tab="facturier" class="${tabBtnCls('facturier')}">
-            📝 Facturier &amp; Aperçu
-          </button>
-          <button type="button" data-admin-tab="withdrawal" class="${tabBtnCls('withdrawal')}">
-            📲 Retrait Mobile Money
-          </button>
-          <button type="button" data-admin-tab="b2b" class="${tabBtnCls('b2b')}">
-            🏢 Facturier B2B
-          </button>
-          <button type="button" data-admin-tab="history" class="${tabBtnCls('history')}">
-            📚 Historique Supabase (${this.history.length})
-          </button>
-          <button type="button" data-admin-tab="settings" class="${tabBtnCls('settings')}">
-            ⚙️ Supabase &amp; Cachet
-          </button>
-        </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
+                  ${escapeAttr(this.receiptNumber)}
+                </span>
+                <button type="button" id="btn-new-receipt" class="px-3.5 py-1.5 rounded-lg bg-white text-[#0B0B0D] text-xs font-extrabold hover:bg-zinc-200 transition-colors cursor-pointer">
+                  + Nouveau reçu
+                </button>
+                <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
+                  ↺ 0001
+                </button>
+                <button type="button" data-admin-tab="settings" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer">
+                  ⚙️
+                </button>
+              </div>
+            </div>
+
+            <!-- Sous-onglets horizontaux (style tamiso) -->
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-4 overflow-x-auto">
+              <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
+              <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
+              <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
+              <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
+              <button type="button" data-admin-tab="history" class="${topTabCls('history')}">Historique (${this.history.length})</button>
+              <button type="button" data-admin-tab="settings" class="${topTabCls('settings')}">Paramètres</button>
+            </div>
+          </header>
+
+          <!-- Barre de compteurs croissants -->
+          <div id="stats-bar-slot">${this.renderStatsBar()}</div>
+
+          <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
+          <section class="${this.activeTab === 'overview' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            ${renderDashboardOverviewTab(this.history, this.stats)}
+          </section>
 
         <!-- Onglet 1 : Facturier -->
         <main class="${this.activeTab === 'facturier' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -616,6 +715,7 @@ export class ReceiptAdminPage {
             ${this.assets ? renderSettingsTab(this.settings, this.assets) : ''}
           </div>
         </section>
+        </div>
 
         <div id="admin-toast" class="hidden"></div>
       </div>

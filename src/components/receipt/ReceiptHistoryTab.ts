@@ -126,10 +126,13 @@ export function renderHistoryTab(
                    const st = STATUS_META[row.status];
                    const dateStr = new Date(row.created_at).toLocaleString('fr-FR');
                    const recipientName = row.recipient_data?.recipientDisplayName ?? 'Bénéficiaire';
+                   const isWithdrawal = row.receipt_number.startsWith('RET-');
                    const netDisplay =
-                     row.canal === 'mobile_money' && row.net_amount_fcfa !== null
+                     !isWithdrawal && row.canal === 'mobile_money' && row.net_amount_fcfa !== null
                        ? `${Number(row.net_amount_fcfa).toLocaleString('fr-FR')} FCFA`
-                       : `${Number(row.net_amount).toFixed(2)} €`;
+                       : isWithdrawal && row.net_amount_fcfa !== null
+                         ? `${Number(row.net_amount_fcfa).toLocaleString('fr-FR')} FCFA`
+                         : `${Number(row.net_amount).toFixed(2)} € (payé)`;
 
                    return `
                      <div class="rounded-xl border border-[#C59A4A]/25 bg-[#120E0C] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">

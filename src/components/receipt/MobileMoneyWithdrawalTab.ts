@@ -747,7 +747,8 @@ export class MobileMoneyWithdrawalController {
           exchangeRate: totals.rate,
         });
         breakdown.netAmountEur = totals.netEur;
-        breakdown.netAmountFcfa = totals.netFcfa;
+        // Pour un retrait payé en EUR, on stocke netAmountFcfa = null afin que l'historique affiche le montant payé en €
+        breakdown.netAmountFcfa = this.data.payoutCurrency === 'EUR' ? null : totals.netFcfa;
 
         await saveReceiptToSupabase(
           {
