@@ -523,6 +523,10 @@ export class B2BInvoiceController {
     this.bindEvents();
     this.updatePreview();
     window.addEventListener('resize', () => this.applyScale());
+    const vp = this.container.querySelector<HTMLElement>('#b2b-responsive-viewport');
+    if (vp && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this.applyScale()).observe(vp);
+    }
   }
 
   private bindEvents(): void {
@@ -775,9 +779,11 @@ export class B2BInvoiceController {
     if (!viewport || !wrapper || !node) return;
 
     const availableWidth = viewport.clientWidth;
+    if (availableWidth <= 0) return;
     const nativeWidth = 560;
-    const scale = availableWidth > 0 && availableWidth < nativeWidth ? availableWidth / nativeWidth : 1;
+    const scale = availableWidth < nativeWidth ? availableWidth / nativeWidth : 1;
 
+    wrapper.style.width = `${nativeWidth}px`;
     wrapper.style.transform = scale < 1 ? `scale(${scale.toFixed(4)})` : '';
     const nativeHeight = node.offsetHeight || 760;
     viewport.style.height = scale < 1 ? `${Math.ceil(nativeHeight * scale) + 16}px` : '';

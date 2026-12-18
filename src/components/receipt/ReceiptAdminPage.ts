@@ -167,9 +167,11 @@ export class ReceiptAdminPage {
     if (!viewport || !wrapper || !node) return;
 
     const availableWidth = viewport.clientWidth;
+    if (availableWidth <= 0) return;
     const nativeWidth = 440;
-    const scale = availableWidth > 0 && availableWidth < nativeWidth ? availableWidth / nativeWidth : 1;
+    const scale = availableWidth < nativeWidth ? availableWidth / nativeWidth : 1;
 
+    wrapper.style.width = `${nativeWidth}px`;
     wrapper.style.transform = scale < 1 ? `scale(${scale.toFixed(4)})` : '';
     const nativeHeight = node.offsetHeight || 680;
     viewport.style.height = scale < 1 ? `${Math.ceil(nativeHeight * scale) + 16}px` : '';
@@ -289,7 +291,7 @@ export class ReceiptAdminPage {
     const isSupaReady = Boolean(getSupabaseClient(this.settings));
 
     const sideItemCls = (tab: AdminTab) =>
-      `w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+      `shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
         this.activeTab === tab
           ? 'bg-white text-[#0B0B0D] shadow'
           : 'text-zinc-300 hover:bg-white/5 hover:text-white'
@@ -409,8 +411,11 @@ export class ReceiptAdminPage {
                 <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
                   ↺ 0001
                 </button>
-                <button type="button" data-admin-tab="settings" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer">
+                <button type="button" data-admin-tab="settings" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer" title="Paramètres">
                   ⚙️
+                </button>
+                <button type="button" data-admin-logout class="lg:hidden px-2.5 py-1.5 rounded-lg border border-red-500/40 text-xs text-red-300 cursor-pointer" title="Se déconnecter">
+                  🚪
                 </button>
               </div>
             </div>
@@ -441,7 +446,7 @@ export class ReceiptAdminPage {
             <!-- Sélecteur Canal -->
             <div>
               <span class="${labelCls}">1. Mode de paiement / Type d'opération</span>
-              <div class="grid grid-cols-3 gap-2" id="channel-tabs">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" id="channel-tabs">
                 <button type="button" data-channel="mobile_money" class="channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
                   <img src="${this.assets?.channelLogos.mobile_money ?? ''}" alt="Mobile Money" class="w-5 h-5 rounded object-contain bg-white p-0.5 shrink-0" />
                   <span>Mobile Money</span>
@@ -911,9 +916,13 @@ export class ReceiptAdminPage {
       this.showToast(`Compteur réinitialisé à ${this.receiptNumber}`, 'info');
     });
 
-    this.root.querySelector('#btn-admin-logout')?.addEventListener('click', async () => {
+    const logoutHandler = async () => {
       await logoutAdminSession();
       window.location.reload();
+    };
+    this.root.querySelector('#btn-admin-logout')?.addEventListener('click', () => void logoutHandler());
+    this.root.querySelectorAll('[data-admin-logout]').forEach((btn) => {
+      btn.addEventListener('click', () => void logoutHandler());
     });
 
     this.root
@@ -978,6 +987,11 @@ export class ReceiptAdminPage {
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
     this.bindSettingsEvents();
+
+    const stdVp = this.root.querySelector<HTMLElement>('#receipt-responsive-viewport');
+    if (stdVp && typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => this.applyResponsivePreviewScale()).observe(stdVp);
+    }
 
     const b2bSlot = this.root.querySelector<HTMLElement>('#b2b-tab-slot');
     if (b2bSlot && this.assets) {
