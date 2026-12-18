@@ -174,7 +174,6 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
           }
         </div>
       </div>
-      </div>
     </div>
   `;
 }
@@ -200,168 +199,329 @@ export function renderDashboardOverviewTab(
     color: s.color,
   }));
 
-  // Courbe / Histogramme des 7 derniers jours
-  const days: Array<{ key: string; label: string; count: number; eur: number; comm: number }> = [];
+  // Calcul du secteur N°1 en commissions
+  const sortedByComm = [...byService].sort((a, b) => b.commissionEur - a.commissionEur);
+  const topSector = sortedByComm[0];
+  const topSectorShare =
+    totals.commissionEur > 0 && topSector
+      ? Math.round((topSector.commissionEur / totals.commissionEur) * 100)
+      : 0;
+
+  // 1) Activité des 7 derniers jours (toujours affichée)
+  const weekDays: Array<{ key: string; label: string; count: number; eur: number; comm: number }> = [];
   for (let i = 6; i >= 0; i -= 1) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     const key = d.toISOString().slice(0, 10);
     const label = d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit' });
-    days.push({ key, label, count: 0, eur: 0, comm: 0 });
+    weekDays.push({ key, label, count: 0, eur: 0, comm: 0 });
   }
-  for (const r of rows) {
+  for (const r of allRows) {
     if (r.status === 'ANNULE') continue;
     const dayKey = r.created_at.slice(0, 10);
-    const target = days.find((d) => d.key === dayKey);
+    const target = weekDays.find((d) => d.key === dayKey);
     if (target) {
       target.count += 1;
       target.eur += Number(r.amount_eur) || 0;
       target.comm += Number(r.commission) || 0;
     }
   }
-  const maxDayEur = Math.max(1, ...days.map((d) => d.eur));
+  const maxWeekEur = Math.max(1, ...weekDays.map((d) => d.eur));
+
+  // 2) Activité sur la période sélectionnée + Meilleurs jours
+  const byDayMap = new Map<string, { key: string; label: string; count: number; eur: number; comm: number }>();
+  const byMonthMap = new Map<string, { key: string; label: string; count: number; eur: number; comm: number }>();
+
+  for (const r of rows) {
+    if (r.status === 'ANNULE') continue;
+    const dayKey = r.created_at.slice(0, 10);
+    const monthKey = r.created_at.slice(0, 7);
+    const amt = Number(r.amount_eur) || 0;
+    const comm = Number(r.commission) || 0;
+
+    const existingDay = byDayMap.get(dayKey) ?? {
+      key: dayKey,
+      label: new Date(r.created_at).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' }),
+      count: 0,
+      eur: 0,
+      comm: 0,
+    };
+    existingDay.count += 1;
+    existingDay.eur += amt;
+    existingDay.comm += comm;
+    byDayMap.set(dayKey, existingDay);
+
+    const existingMonth = byMonthMap.get(monthKey) ?? {
+      key: monthKey,
+      label: new Date(`${monthKey}-01`).toLocaleDateString('fr-FR', { month: 'short', year: '2-digit' }),
+      count: 0,
+      eur: 0,
+      comm: 0,
+    };
+    existingMonth.count += 1;
+    existingMonth.eur += amt;
+    existingMonth.comm += comm;
+    byMonthMap.set(monthKey, existingMonth);
+  }
+
+  const bestDays = Array.from(byDayMap.values())
+    .sort((a, b) => b.comm - a.comm || b.eur - a.eur)
+    .slice(0, 5);
+
+  const useMonthlyBars =
+    periodFilter.preset === 'quarter' ||
+    periodFilter.preset === 'semester' ||
+    periodFilter.preset === 'year' ||
+    periodFilter.preset === 'all';
+
+  const periodBars = useMonthlyBars
+    ? Array.from(byMonthMap.values()).sort((a, b) => a.key.localeCompare(b.key))
+    : Array.from(byDayMap.values()).sort((a, b) => a.key.localeCompare(b.key)).slice(-14);
+  const maxPeriodEur = Math.max(1, ...periodBars.map((b) => b.eur));
+
+  const encaissePendingCount = rows.filter((r) => r.status === 'ENCAISSE').length;
+  const enCoursCount = rows.filter((r) => r.status === 'EN_COURS').length;
 
   return `
     <div class="space-y-5">
       ${renderPeriodSelectorBar(periodFilter, 'ov')}
 
       <div id="dashboard-export-node" class="space-y-5 bg-[#0F0F12] p-1 rounded-2xl">
-      <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <!-- Donut 1 : Volumes Bruts par service -->
-        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
-          <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+        <!-- Bannière Secteur N°1 en Commissions -->
+        <div class="rounded-2xl border border-[#C59A4A]/50 bg-gradient-to-r from-[#1F1A16] via-[#18181D] to-[#141418] p-4 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-[#C59A4A]/20 border border-[#C59A4A]/50 flex items-center justify-center text-xl">🏆</div>
             <div>
-              <h2 class="text-sm font-bold text-white">Argent passé entre vos mains (Brut)</h2>
-              <p class="text-xs text-zinc-400">Hors factures annulées</p>
+              <div class="text-[11px] uppercase tracking-wider font-bold text-[#C59A4A]">
+                Secteur le plus rentable en commissions (${describePeriod(periodFilter)})
+              </div>
+              <div class="text-base font-extrabold text-white">
+                ${
+                  topSector && topSector.commissionEur > 0
+                    ? `${topSector.label} — ${fmtEur(topSector.commissionEur)} (${topSectorShare}% de vos commissions)`
+                    : 'Aucune commission enregistrée sur cette période'
+                }
+              </div>
             </div>
-            <span class="text-sm font-extrabold text-[#C59A4A]">${fmtEur(totals.grossEur)}</span>
           </div>
-          <div class="flex flex-col sm:flex-row items-center gap-5">
-            ${buildDonutSvg(volumeSlices, `${Math.round(totals.grossEur)} €`, 'brut total')}
-            <div class="flex-1 w-full space-y-2">
-              ${byService
-                .map(
-                  (s) => `
-                <div class="flex items-center justify-between text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
-                    <span class="text-zinc-200 font-medium">${s.label}</span>
+          <div class="text-right">
+            <div class="text-[11px] text-zinc-400">Total commissions</div>
+            <div class="text-lg font-extrabold text-emerald-400 tabular-nums">${fmtEur(totals.commissionEur)}</div>
+          </div>
+        </div>
+
+        <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <!-- Donut 1 : Volumes Bruts par service -->
+          <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+            <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+              <div>
+                <h2 class="text-sm font-bold text-white">Argent passé entre vos mains (Brut)</h2>
+                <p class="text-xs text-zinc-400">Hors factures annulées</p>
+              </div>
+              <span class="text-sm font-extrabold text-[#C59A4A]">${fmtEur(totals.grossEur)}</span>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center gap-5">
+              ${buildDonutSvg(volumeSlices, `${Math.round(totals.grossEur)} €`, 'brut total')}
+              <div class="flex-1 w-full space-y-2">
+                ${byService
+                  .map(
+                    (s) => `
+                  <div class="flex items-center justify-between text-xs">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                      <span class="text-zinc-200 font-medium">${s.label}</span>
+                    </div>
+                    <span class="font-bold text-white tabular-nums">${fmtEur(s.grossEur)}</span>
                   </div>
-                  <span class="font-bold text-white tabular-nums">${fmtEur(s.grossEur)}</span>
-                </div>
-              `
-                )
-                .join('')}
+                `
+                  )
+                  .join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Donut 2 : Commissions dégagées par service -->
+          <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+            <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+              <div>
+                <h2 class="text-sm font-bold text-white">Commissions dégagées par service</h2>
+                <p class="text-xs text-zinc-400">Part conservée par CHREOL EMPIRE</p>
+              </div>
+              <span class="text-sm font-extrabold text-emerald-400">${fmtEur(totals.commissionEur)}</span>
+            </div>
+            <div class="flex flex-col sm:flex-row items-center gap-5">
+              ${buildDonutSvg(commissionSlices, `${totals.commissionEur.toFixed(0)} €`, 'commissions')}
+              <div class="flex-1 w-full space-y-2">
+                ${byService
+                  .map((s) => {
+                    const isTop = topSector && s.serviceType === topSector.serviceType && s.commissionEur > 0;
+                    return `
+                  <div class="flex items-center justify-between text-xs ${isTop ? 'bg-[#C59A4A]/10 px-2 py-1 rounded-md border border-[#C59A4A]/30' : ''}">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                      <span class="text-zinc-200 font-medium">${s.label} ${isTop ? '🏆' : ''}</span>
+                    </div>
+                    <span class="font-bold text-emerald-400 tabular-nums">${fmtEur(s.commissionEur)}</span>
+                  </div>
+                `;
+                  })
+                  .join('')}
+              </div>
             </div>
           </div>
         </div>
 
-        <!-- Donut 2 : Commissions dégagées par service -->
-        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
-          <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+        <!-- Tableau récapitulatif détaillé A / B / C / D / E + Total -->
+        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl overflow-x-auto">
+          <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h2 class="text-sm font-bold text-white">Commissions dégagées par service</h2>
-              <p class="text-xs text-zinc-400">Part conservée par CHREOL EMPIRE</p>
+              <h3 class="text-sm font-bold text-white">Bilan financier détaillé par section</h3>
+              <p class="text-xs text-zinc-400">Brut encaissé = Commissions gardées + Net reversé / payé aux bénéficiaires</p>
             </div>
-            <span class="text-sm font-extrabold text-emerald-400">${fmtEur(totals.commissionEur)}</span>
+            <span class="px-3 py-1 rounded-full border border-[#C59A4A]/40 bg-[#C59A4A]/10 text-xs font-semibold text-[#C59A4A]">
+              ${stats.todayCount} opération(s) aujourd'hui
+            </span>
           </div>
-          <div class="flex flex-col sm:flex-row items-center gap-5">
-            ${buildDonutSvg(commissionSlices, `${totals.commissionEur.toFixed(0)} €`, 'commissions')}
-            <div class="flex-1 w-full space-y-2">
-              ${byService
-                .map(
-                  (s) => `
-                <div class="flex items-center justify-between text-xs">
-                  <div class="flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
-                    <span class="text-zinc-200 font-medium">${s.label}</span>
-                  </div>
-                  <span class="font-bold text-emerald-400 tabular-nums">${fmtEur(s.commissionEur)}</span>
-                </div>
-              `
-                )
-                .join('')}
-            </div>
-          </div>
-        </div>
-      </div>
 
-      <!-- Tableau récapitulatif détaillé A / B / C / D / E + Total -->
-      <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl overflow-x-auto">
-        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <div>
-            <h3 class="text-sm font-bold text-white">Bilan financier détaillé par section</h3>
-            <p class="text-xs text-zinc-400">Brut encaissé = Commissions gardées + Net reversé / payé aux bénéficiaires</p>
-          </div>
-          <span class="px-3 py-1 rounded-full border border-[#C59A4A]/40 bg-[#C59A4A]/10 text-xs font-semibold text-[#C59A4A]">
-            ${stats.todayCount} opération(s) aujourd'hui
-          </span>
-        </div>
-
-        <table class="w-full text-left border-collapse min-w-[600px]">
-          <thead>
-            <tr class="border-b border-[#27272A] text-[11px] uppercase tracking-wider text-zinc-400">
-              <th class="py-2.5 pr-4">Service / Section</th>
-              <th class="py-2.5 px-3 text-right">Opérations</th>
-              <th class="py-2.5 px-3 text-right">Brut encaissé (€)</th>
-              <th class="py-2.5 px-3 text-right">Commissions dégagées (€)</th>
-              <th class="py-2.5 pl-3 text-right">Net reversé / payé (€)</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-[#27272A] text-sm">
-            ${byService
-              .map(
-                (s) => `
-              <tr class="hover:bg-white/[0.02]">
-                <td class="py-2.5 pr-4 font-semibold text-zinc-200 flex items-center gap-2">
-                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
-                  ${s.label}
-                </td>
-                <td class="py-2.5 px-3 text-right tabular-nums text-zinc-300">${s.count}</td>
-                <td class="py-2.5 px-3 text-right tabular-nums font-semibold text-white">${fmtEur(s.grossEur)}</td>
-                <td class="py-2.5 px-3 text-right tabular-nums font-bold text-emerald-400">${fmtEur(s.commissionEur)}</td>
-                <td class="py-2.5 pl-3 text-right tabular-nums font-semibold text-[#C59A4A]">${fmtEur(s.netEur)}</td>
+          <table class="w-full text-left border-collapse min-w-[600px]">
+            <thead>
+              <tr class="border-b border-[#27272A] text-[11px] uppercase tracking-wider text-zinc-400">
+                <th class="py-2.5 pr-4">Service / Section</th>
+                <th class="py-2.5 px-3 text-right">Opérations</th>
+                <th class="py-2.5 px-3 text-right">Brut encaissé (€)</th>
+                <th class="py-2.5 px-3 text-right">Commissions dégagées (€)</th>
+                <th class="py-2.5 pl-3 text-right">Net reversé / payé (€)</th>
               </tr>
-            `
-              )
-              .join('')}
-          </tbody>
-          <tfoot>
-            <tr class="border-t-2 border-[#C59A4A]/60 bg-[#18181D] text-sm font-extrabold">
-              <td class="py-3 pr-4 text-white">TOTAL GÉNÉRAL</td>
-              <td class="py-3 px-3 text-right tabular-nums text-white">${totals.count}</td>
-              <td class="py-3 px-3 text-right tabular-nums text-white">${fmtEur(totals.grossEur)}</td>
-              <td class="py-3 px-3 text-right tabular-nums text-emerald-400">${fmtEur(totals.commissionEur)}</td>
-              <td class="py-3 pl-3 text-right tabular-nums text-[#C59A4A]">${fmtEur(totals.netEur)}</td>
-            </tr>
-          </tfoot>
-        </table>
-      </div>
+            </thead>
+            <tbody class="divide-y divide-[#27272A] text-sm">
+              ${byService
+                .map((s) => {
+                  const isTop = topSector && s.serviceType === topSector.serviceType && s.commissionEur > 0;
+                  return `
+                <tr class="hover:bg-white/[0.02] ${isTop ? 'bg-[#C59A4A]/[0.06]' : ''}">
+                  <td class="py-2.5 pr-4 font-semibold text-zinc-200 flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                    <span>${s.label}</span>
+                    ${isTop ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] font-bold">TOP COMM.</span>' : ''}
+                  </td>
+                  <td class="py-2.5 px-3 text-right tabular-nums text-zinc-300">${s.count}</td>
+                  <td class="py-2.5 px-3 text-right tabular-nums font-semibold text-white">${fmtEur(s.grossEur)}</td>
+                  <td class="py-2.5 px-3 text-right tabular-nums font-bold text-emerald-400">${fmtEur(s.commissionEur)}</td>
+                  <td class="py-2.5 pl-3 text-right tabular-nums font-semibold text-[#C59A4A]">${fmtEur(s.netEur)}</td>
+                </tr>
+              `;
+                })
+                .join('')}
+            </tbody>
+            <tfoot>
+              <tr class="border-t-2 border-[#C59A4A]/60 bg-[#18181D] text-sm font-extrabold">
+                <td class="py-3 pr-4 text-white">TOTAL GÉNÉRAL</td>
+                <td class="py-3 px-3 text-right tabular-nums text-white">${totals.count}</td>
+                <td class="py-3 px-3 text-right tabular-nums text-white">${fmtEur(totals.grossEur)}</td>
+                <td class="py-3 px-3 text-right tabular-nums text-emerald-400">${fmtEur(totals.commissionEur)}</td>
+                <td class="py-3 pl-3 text-right tabular-nums text-[#C59A4A]">${fmtEur(totals.netEur)}</td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
 
-      <!-- Graphe d'activité sur 7 jours -->
-      <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
-        <div class="flex items-center justify-between mb-4">
-          <div>
-            <h3 class="text-sm font-bold text-white">Activité des 7 derniers jours</h3>
-            <p class="text-xs text-zinc-400">Volume brut encaissé (€) et commissions par jour</p>
+        <!-- Activités : 7 derniers jours + Période sélectionnée + Meilleurs jours -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- 7 derniers jours -->
+          <div class="lg:col-span-5 rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+            <div class="mb-4">
+              <h3 class="text-sm font-bold text-white">Activité des 7 derniers jours</h3>
+              <p class="text-xs text-zinc-400">Semaine glissante (toutes opérations actives)</p>
+            </div>
+            <div class="grid grid-cols-7 gap-2 items-end h-40 pt-4">
+              ${weekDays
+                .map((d) => {
+                  const pct = d.eur > 0 ? Math.max(10, Math.round((d.eur / maxWeekEur) * 100)) : 4;
+                  return `
+                    <div class="flex flex-col items-center h-full justify-end gap-1.5">
+                      <div class="text-[10px] font-semibold text-zinc-300 tabular-nums">${d.count > 0 ? `${Math.round(d.eur)}€` : '—'}</div>
+                      <div class="w-full max-w-[34px] rounded-t-md" style="height:${pct}%;background-color:${d.count > 0 ? '#C59A4A' : '#27272A'};" title="${d.label}: ${d.count} op. · Brut ${fmtEur(d.eur)} · Comm ${fmtEur(d.comm)}"></div>
+                      <div class="text-[10px] text-zinc-400 text-center leading-tight">${d.label}</div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>
+          </div>
+
+          <!-- Activité sur la période & Meilleurs jours -->
+          <div class="lg:col-span-7 rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white">
+                  ${useMonthlyBars ? 'Évolution mensuelle sur la période' : 'Activité détaillée sur la période'}
+                </h3>
+                <p class="text-xs text-zinc-400">${describePeriod(periodFilter)}</p>
+              </div>
+            </div>
+
+            ${
+              periodBars.length === 0
+                ? `<div class="py-6 text-center text-xs text-zinc-500 border border-dashed border-[#27272A] rounded-xl">Aucune activité sur cette période.</div>`
+                : `<div class="flex items-end gap-2 h-28 pt-2 overflow-x-auto">
+                     ${periodBars
+                       .map((b) => {
+                         const pct = b.eur > 0 ? Math.max(12, Math.round((b.eur / maxPeriodEur) * 100)) : 6;
+                         const isBest = bestDays[0] && b.key === bestDays[0].key;
+                         return `
+                           <div class="flex flex-col items-center justify-end h-full min-w-[36px] flex-1 gap-1">
+                             <div class="text-[10px] text-zinc-300 tabular-nums">${Math.round(b.eur)}€</div>
+                             <div class="w-full max-w-[30px] rounded-t-md" style="height:${pct}%;background-color:${isBest ? '#10B981' : '#C59A4A'};" title="${b.label}: ${b.count} op. · Brut ${fmtEur(b.eur)} · Comm ${fmtEur(b.comm)}"></div>
+                             <div class="text-[10px] text-zinc-400 truncate max-w-[46px]">${b.label}</div>
+                           </div>
+                         `;
+                       })
+                       .join('')}
+                   </div>`
+            }
+
+            <!-- Top Meilleurs jours -->
+            <div class="border-t border-[#27272A] pt-3">
+              <div class="text-xs font-bold text-zinc-300 mb-2">🌟 Meilleurs jours de la période</div>
+              ${
+                bestDays.length === 0
+                  ? `<div class="text-xs text-zinc-500">Aucun jour actif sur cette période.</div>`
+                  : `<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                       ${bestDays
+                         .map(
+                           (d, idx) => `
+                         <div class="flex items-center justify-between rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-xs">
+                           <span class="font-semibold text-white">${idx === 0 ? '🥇' : idx === 1 ? '🥈' : '🥉'} ${d.label} <span class="text-zinc-500">(${d.count} op.)</span></span>
+                           <span class="font-bold text-emerald-400 tabular-nums">+${fmtEur(d.comm)} comm.</span>
+                         </div>
+                       `
+                         )
+                         .join('')}
+                     </div>`
+              }
+            </div>
           </div>
         </div>
-        <div class="grid grid-cols-7 gap-2.5 items-end h-40 pt-4">
-          ${days
-            .map((d) => {
-              const pct = d.eur > 0 ? Math.max(10, Math.round((d.eur / maxDayEur) * 100)) : 4;
-              return `
-                <div class="flex flex-col items-center h-full justify-end gap-1.5">
-                  <div class="text-[10px] font-semibold text-zinc-300 tabular-nums">${d.count > 0 ? `${Math.round(d.eur)}€` : '—'}</div>
-                  <div class="w-full max-w-[38px] rounded-t-md transition-all" style="height:${pct}%;background-color:${d.count > 0 ? '#C59A4A' : '#27272A'};" title="${d.label}: ${d.count} facture(s) · Brut ${fmtEur(d.eur)} · Comm ${fmtEur(d.comm)}"></div>
-                  <div class="text-[10px] text-zinc-400 text-center leading-tight">${d.label}</div>
-                </div>
-              `;
-            })
-            .join('')}
+
+        <!-- Propositions de statuts & leviers de croissance -->
+        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+          <div class="text-sm font-bold text-white mb-2">📈 Statuts recommandés pour faire grimper l'activité</div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
+              <div class="font-bold text-amber-300 mb-1">1. Relance « ENCAISSÉ » (${encaissePendingCount}) &amp; « EN COURS » (${enCoursCount})</div>
+              <p class="text-zinc-400">Finaliser rapidement les dossiers en attente augmente la confiance et le taux de ré-envoi client sur WhatsApp.</p>
+            </div>
+            <div class="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3">
+              <div class="font-bold text-emerald-300 mb-1">2. Statut « VIP / FIDÉLITÉ » (paliers)</div>
+              <p class="text-zinc-400">Proposer -1 € de commission dès la 3ᵉ opération du mois sur <strong>${topSector ? topSector.shortLabel : 'votre secteur N°1'}</strong> pour accélérer le volume.</p>
+            </div>
+            <div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3">
+              <div class="font-bold text-sky-300 mb-1">3. Statut « B2B PRIORITAIRE »</div>
+              <p class="text-zinc-400">Mettre en avant les virements B2B avec facture PDF brandée CHREOL EMPIRE et taux de vente ajusté pour attirer les commerçants.</p>
+            </div>
+          </div>
         </div>
-      </div>
       </div>
     </div>
   `;

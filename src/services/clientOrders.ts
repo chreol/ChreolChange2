@@ -1,0 +1,781 @@
+import { getSupabaseClient } from '@/services/supabaseClient';
+import { getDateKey } from '@/services/receiptStorage';
+
+export type ClientOrderStatus =
+  | 'EN_ATTENTE'
+  | 'ENCAISSE'
+  | 'EN_COURS'
+  | 'ENVOYE'
+  | 'PAYE'
+  | 'ANNULE';
+
+export type ClientOrderService = 'MM_ENVOI' | 'MM_RETRAIT' | 'VIREMENT' | 'PAYPAL';
+
+export interface ClientProfile {
+  id: string;
+  member_number: number;
+  email: string | null;
+  full_name: string;
+  phone: string;
+  avatar_url: string | null;
+  auth_provider: 'google' | 'local';
+  wants_email_updates: boolean;
+  is_blocked: boolean;
+  admin_notes?: string | null;
+  created_at: string;
+}
+
+export interface ClientOrder {
+  id: string;
+  order_number: string;
+  client_id: string | null;
+  client_name: string;
+  client_phone: string;
+  client_email: string | null;
+  direction: 'EUR_TO_CFA' | 'CFA_TO_EUR';
+  service_type: ClientOrderService;
+  country: string | null;
+  operator_name: string | null;
+  beneficiary_name: string | null;
+  beneficiary_contact: string | null;
+  amount_sent: number;
+  currency_sent: string;
+  commission_eur: number;
+  net_receive: number;
+  currency_receive: string;
+  status: ClientOrderStatus;
+  notes: string | null;
+  payment_proof_path: string | null;
+  proof_expires_at?: string | null;
+  linked_receipt_number: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClientMessage {
+  id: string;
+  client_id: string | null;
+  member_number: number | null;
+  sender_name: string;
+  sender_phone: string;
+  sender_email: string | null;
+  subject: string;
+  message: string;
+  sender_role: 'client' | 'admin';
+  message_type: 'TEXT' | 'PROOF_REQUEST' | 'PROOF_SUBMITTED';
+  proof_path: string | null;
+  proof_expires_at: string | null;
+  is_read_by_admin: boolean;
+  is_read_by_client: boolean;
+  status: 'NOUVEAU' | 'LU' | 'TRAITE';
+  created_at: string;
+}
+
+const CLIENT_SESSION_KEY = 'chreol_client_profile_v1';
+
+export const GOOGLE_CLIENT_ID =
+  (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ||
+  '393370971048-sm2eibeko6mm38s15kjrellk36t5vrg0.apps.googleusercontent.com';
+
+export function getStoredClientProfile(): ClientProfile | null {
+  try {
+    const raw = localStorage.getItem(CLIENT_SESSION_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as ClientProfile;
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredClientProfile(profile: ClientProfile | null): void {
+  try {
+    if (profile) {
+      localStorage.setItem(CLIENT_SESSION_KEY, JSON.stringify(profile));
+    } else {
+      localStorage.removeItem(CLIENT_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+const PROFILE_COLUMNS =
+  'id, member_number, email, full_name, phone, avatar_url, auth_provider, wants_email_updates, is_blocked, admin_notes, created_at';
+
+export async function registerLocalClientAccount(input: {
+  fullName: string;
+  phone: string;
+  email?: string;
+  wantsEmailUpdates: boolean;
+  password: string;
+}): Promise<ClientProfile> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Connexion Supabase indisponible.');
+
+  const phone = input.phone.trim();
+  const email = input.email?.trim().toLowerCase() || null;
+
+  if (!input.fullName.trim() || !phone) {
+    throw new Error('Nom complet et numéro de téléphone obligatoires.');
+  }
+  if (input.wantsEmailUpdates && !email) {
+    throw new Error('Adresse email obligatoire pour recevoir les notifications par email.');
+  }
+  if (input.password.trim().length < 4) {
+    throw new Error('Mot de passe / code PIN : minimum 4 caractères.');
+  }
+
+  const passwordHash = await sha256Hex(input.password.trim());
+
+  const { data, error } = await client
+    .from('client_profiles')
+    .insert({
+      full_name: input.fullName.trim(),
+      phone,
+      email,
+      wants_email_updates: input.wantsEmailUpdates,
+      auth_provider: 'local',
+      password_hash: passwordHash,
+    })
+    .select(PROFILE_COLUMNS)
+    .single<ClientProfile>();
+
+  if (error || !data) {
+    const msg = error?.message ?? '';
+    if (msg.includes('relation') || msg.includes('does not exist')) {
+      throw new Error(
+        'La table client_profiles n’est pas encore créée dans Supabase (exécutez 007_client_orders.sql).'
+      );
+    }
+    throw new Error(
+      msg.includes('duplicate')
+        ? 'Un compte existe déjà avec cet email.'
+        : msg || 'Impossible de créer le compte.'
+    );
+  }
+
+  setStoredClientProfile(data);
+
+  // Notification Email + Telegram pour nouvel inscrit
+  await client.functions
+    .invoke('client-order-notify', {
+      body: { action: 'notify_signup', clientId: data.id },
+    })
+    .catch(() => undefined);
+
+  return data;
+}
+
+export async function loginLocalClientAccount(input: {
+  identifier: string;
+  password: string;
+}): Promise<ClientProfile> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Connexion Supabase indisponible.');
+
+  const idVal = input.identifier.trim();
+  const passwordHash = await sha256Hex(input.password.trim());
+
+  const { data, error } = await client
+    .from('client_profiles')
+    .select(`${PROFILE_COLUMNS}, password_hash`)
+    .or(`phone.eq.${idVal},email.eq.${idVal.toLowerCase()}`)
+    .limit(1)
+    .maybeSingle<ClientProfile & { password_hash?: string | null }>();
+
+  if (error) {
+    throw new Error(`Erreur connexion : ${error.message}`);
+  }
+  if (!data) {
+    throw new Error('Compte introuvable (vérifiez votre téléphone ou email).');
+  }
+  if (data.is_blocked) {
+    throw new Error('Votre compte a été suspendu par l’administrateur. Contactez le support.');
+  }
+  if (data.password_hash && data.password_hash !== passwordHash) {
+    throw new Error('Mot de passe incorrect.');
+  }
+
+  const profile: ClientProfile = {
+    id: data.id,
+    member_number: data.member_number,
+    email: data.email,
+    full_name: data.full_name,
+    phone: data.phone,
+    avatar_url: data.avatar_url,
+    auth_provider: data.auth_provider,
+    wants_email_updates: data.wants_email_updates,
+    is_blocked: data.is_blocked,
+    admin_notes: data.admin_notes,
+    created_at: data.created_at,
+  };
+  setStoredClientProfile(profile);
+  return profile;
+}
+
+export async function authenticateWithGoogleIdToken(
+  idToken: string,
+  phone?: string
+): Promise<{
+  profile?: ClientProfile;
+  needsPhone?: boolean;
+  googlePreview?: { email: string; name: string; picture: string };
+}> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Connexion Supabase indisponible.');
+
+  const { data, error } = await client.functions.invoke('client-order-notify', {
+    body: { action: 'google_auth', idToken, phone },
+  });
+
+  if (error) {
+    throw new Error(
+      `Service Google Auth indisponible (${error.message}). Vérifiez le déploiement de client-order-notify.`
+    );
+  }
+  const res = data as {
+    profile?: ClientProfile;
+    needsPhone?: boolean;
+    googlePreview?: { email: string; name: string; picture: string };
+    error?: string;
+  };
+  if (res.error) throw new Error(res.error);
+  if (res.profile) {
+    if (res.profile.is_blocked) {
+      throw new Error('Votre compte a été suspendu. Contactez le support.');
+    }
+    setStoredClientProfile(res.profile);
+  }
+  return res;
+}
+
+export async function updateClientAccountDetails(
+  clientId: string,
+  updates: {
+    fullName?: string;
+    phone?: string;
+    email?: string | null;
+    wantsEmailUpdates?: boolean;
+    newPassword?: string;
+    isBlocked?: boolean;
+    adminNotes?: string | null;
+  }
+): Promise<ClientProfile> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+  };
+  if (updates.fullName !== undefined) patch.full_name = updates.fullName.trim();
+  if (updates.phone !== undefined) patch.phone = updates.phone.trim();
+  if (updates.email !== undefined) patch.email = updates.email ? updates.email.trim().toLowerCase() : null;
+  if (updates.wantsEmailUpdates !== undefined) patch.wants_email_updates = updates.wantsEmailUpdates;
+  if (updates.isBlocked !== undefined) patch.is_blocked = updates.isBlocked;
+  if (updates.adminNotes !== undefined) patch.admin_notes = updates.adminNotes;
+  if (updates.newPassword && updates.newPassword.trim().length >= 4) {
+    patch.password_hash = await sha256Hex(updates.newPassword.trim());
+  }
+
+  const { data, error } = await client
+    .from('client_profiles')
+    .update(patch)
+    .eq('id', clientId)
+    .select(PROFILE_COLUMNS)
+    .single<ClientProfile>();
+
+  if (error || !data) {
+    throw new Error(`Mise à jour compte échouée : ${error?.message ?? 'Erreur'}`);
+  }
+
+  const current = getStoredClientProfile();
+  if (current && current.id === data.id) {
+    setStoredClientProfile(data);
+  }
+  return data;
+}
+
+export async function fetchAllClientProfiles(): Promise<ClientProfile[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from('client_profiles')
+    .select(PROFILE_COLUMNS)
+    .order('member_number', { ascending: false })
+    .limit(500);
+
+  if (error || !data) return [];
+  return data as ClientProfile[];
+}
+
+export async function deleteClientProfile(clientId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const { error } = await client.from('client_profiles').delete().eq('id', clientId);
+  if (error) throw new Error(`Suppression compte échouée : ${error.message}`);
+}
+
+export function generateOrderNumber(): string {
+  const now = new Date();
+  const dateKey = getDateKey(now);
+  const rand = String(Math.floor(1000 + Math.random() * 9000));
+  return `CMD-${dateKey}-${rand}`;
+}
+
+const ALLOWED_PROOF_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'application/pdf'];
+const MAX_PROOF_BYTES = 5 * 1024 * 1024; // 5 Mo max
+
+export function validateProofFile(file: File): void {
+  if (file.size > MAX_PROOF_BYTES) {
+    throw new Error('La preuve ne doit pas dépasser 5 Mo.');
+  }
+  if (file.type && !ALLOWED_PROOF_MIMES.includes(file.type)) {
+    throw new Error('Format non autorisé (PNG, JPG, WebP ou PDF uniquement).');
+  }
+}
+
+export function sevenDaysFromNowIso(): string {
+  return new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+}
+
+export async function cleanupExpiredPaymentProofs(): Promise<number> {
+  const client = getSupabaseClient();
+  if (!client) return 0;
+  try {
+    const { data, error } = await client.rpc('cleanup_expired_payment_proofs');
+    if (error) return 0;
+    return Number(data ?? 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function uploadOrderPaymentProof(
+  orderNumber: string,
+  file: File
+): Promise<string> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+  validateProofFile(file);
+
+  const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
+  const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'pdf'].includes(ext) ? ext : 'png';
+  const path = `proofs/${orderNumber}-${Date.now()}.${safeExt}`;
+
+  const { error: upErr } = await client.storage.from('receipts-files').upload(path, file, {
+    contentType: file.type || 'image/png',
+    upsert: true,
+  });
+
+  if (upErr) {
+    throw new Error(`Upload preuve échoué : ${upErr.message}`);
+  }
+
+  await client
+    .from('client_orders')
+    .update({
+      payment_proof_path: path,
+      proof_expires_at: sevenDaysFromNowIso(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('order_number', orderNumber);
+
+  return path;
+}
+
+export async function getOrderProofSignedUrl(path: string): Promise<string | null> {
+  const client = getSupabaseClient();
+  if (!client || !path) return null;
+  const { data, error } = await client.storage.from('receipts-files').createSignedUrl(path, 600);
+  if (error || !data) return null;
+  return data.signedUrl;
+}
+
+export async function createClientOrder(input: {
+  clientId?: string | null;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  direction: 'EUR_TO_CFA' | 'CFA_TO_EUR';
+  serviceType: ClientOrderService;
+  country?: string;
+  operatorName?: string;
+  beneficiaryName?: string;
+  beneficiaryContact?: string;
+  amountSent: number;
+  currencySent: string;
+  commissionEur: number;
+  netReceive: number;
+  currencyReceive: string;
+  notes?: string;
+  proofFile?: File | null;
+}): Promise<ClientOrder> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Connexion Supabase indisponible.');
+
+  const orderNumber = generateOrderNumber();
+
+  const { data, error } = await client
+    .from('client_orders')
+    .insert({
+      order_number: orderNumber,
+      client_id: input.clientId ?? null,
+      client_name: input.clientName.trim(),
+      client_phone: input.clientPhone.trim(),
+      client_email: input.clientEmail?.trim() || null,
+      direction: input.direction,
+      service_type: input.serviceType,
+      country: input.country?.trim() || null,
+      operator_name: input.operatorName?.trim() || null,
+      beneficiary_name: input.beneficiaryName?.trim() || null,
+      beneficiary_contact: input.beneficiaryContact?.trim() || null,
+      amount_sent: input.amountSent,
+      currency_sent: input.currencySent,
+      commission_eur: input.commissionEur,
+      net_receive: input.netReceive,
+      currency_receive: input.currencyReceive,
+      status: 'EN_ATTENTE',
+      notes: input.notes?.trim() || null,
+    })
+    .select('*')
+    .single<ClientOrder>();
+
+  if (error || !data) {
+    throw new Error(`Création commande échouée : ${error?.message ?? 'Erreur'}`);
+  }
+
+  if (input.proofFile) {
+    try {
+      const path = await uploadOrderPaymentProof(orderNumber, input.proofFile);
+      data.payment_proof_path = path;
+    } catch {
+      // Ne bloque pas la commande si l'upload preuve échoue
+    }
+  }
+
+  await client.functions
+    .invoke('client-order-notify', {
+      body: { action: 'notify_order', orderId: data.id, eventType: 'created' },
+    })
+    .catch(() => undefined);
+
+  return data;
+}
+
+export async function fetchClientOrdersByClientId(clientId: string): Promise<ClientOrder[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from('client_orders')
+    .select('*')
+    .eq('client_id', clientId)
+    .order('created_at', { ascending: false })
+    .limit(100);
+
+  if (error || !data) return [];
+  return data as ClientOrder[];
+}
+
+export async function fetchOrderByNumber(orderNumber: string): Promise<ClientOrder | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+
+  const { data, error } = await client
+    .from('client_orders')
+    .select('*')
+    .ilike('order_number', orderNumber.trim())
+    .maybeSingle<ClientOrder>();
+
+  if (error || !data) return null;
+  return data;
+}
+
+export async function fetchAllClientOrders(): Promise<ClientOrder[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+
+  const { data, error } = await client
+    .from('client_orders')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(200);
+
+  if (error || !data) return [];
+  return data as ClientOrder[];
+}
+
+export async function updateClientOrderStatus(
+  orderId: string,
+  status: ClientOrderStatus,
+  linkedReceiptNumber?: string
+): Promise<ClientOrder> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const patch: Record<string, unknown> = {
+    status,
+    updated_at: new Date().toISOString(),
+  };
+  if (linkedReceiptNumber) {
+    patch.linked_receipt_number = linkedReceiptNumber;
+  }
+
+  const { data, error } = await client
+    .from('client_orders')
+    .update(patch)
+    .eq('id', orderId)
+    .select('*')
+    .single<ClientOrder>();
+
+  if (error || !data) {
+    throw new Error(`Mise à jour statut : ${error?.message ?? 'Erreur'}`);
+  }
+
+  await client.functions
+    .invoke('client-order-notify', {
+      body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated' },
+    })
+    .catch(() => undefined);
+
+  return data;
+}
+
+export async function sendClientInternalMessage(input: {
+  clientId?: string | null;
+  memberNumber?: number;
+  senderName: string;
+  senderPhone: string;
+  senderEmail?: string;
+  subject: string;
+  message: string;
+}): Promise<{ emailSent: boolean; telegramSent: boolean }> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const { error: insertErr } = await client.from('client_messages').insert({
+    client_id: input.clientId ?? null,
+    member_number: input.memberNumber ?? null,
+    sender_name: input.senderName.trim(),
+    sender_phone: input.senderPhone.trim(),
+    sender_email: input.senderEmail?.trim() || null,
+    subject: input.subject.trim(),
+    message: input.message.trim(),
+    sender_role: 'client',
+    message_type: 'TEXT',
+    is_read_by_admin: false,
+    is_read_by_client: true,
+  });
+
+  if (insertErr) {
+    throw new Error(`Enregistrement message échoué : ${insertErr.message}`);
+  }
+
+  const { data, error } = await client.functions.invoke('client-order-notify', {
+    body: {
+      action: 'notify_message',
+      senderRole: 'client',
+      messageType: 'TEXT',
+      senderName: input.senderName.trim(),
+      senderPhone: input.senderPhone.trim(),
+      senderEmail: input.senderEmail?.trim() || undefined,
+      memberNumber: input.memberNumber,
+      subject: input.subject.trim(),
+      message: input.message.trim(),
+    },
+  });
+
+  if (error) throw new Error(error.message);
+  const res = data as { emailSent?: boolean; telegramSent?: boolean; error?: string };
+  if (res.error) throw new Error(res.error);
+  return { emailSent: Boolean(res.emailSent), telegramSent: Boolean(res.telegramSent) };
+}
+
+export async function fetchAllClientMessages(): Promise<ClientMessage[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  await cleanupExpiredPaymentProofs();
+  const { data, error } = await client
+    .from('client_messages')
+    .select('*')
+    .order('created_at', { ascending: true })
+    .limit(500);
+  if (error || !data) return [];
+  return data as ClientMessage[];
+}
+
+export async function fetchMessagesForClient(clientId: string): Promise<ClientMessage[]> {
+  const client = getSupabaseClient();
+  if (!client) return [];
+  const { data, error } = await client
+    .from('client_messages')
+    .select('*')
+    .eq('client_id', clientId)
+    .order('created_at', { ascending: true })
+    .limit(200);
+  if (error || !data) return [];
+  return data as ClientMessage[];
+}
+
+export async function markThreadReadByAdmin(
+  clientId: string | null,
+  senderPhone: string
+): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) return;
+  let query = client
+    .from('client_messages')
+    .update({ is_read_by_admin: true, status: 'LU' })
+    .eq('is_read_by_admin', false);
+  if (clientId) {
+    query = query.eq('client_id', clientId);
+  } else {
+    query = query.eq('sender_phone', senderPhone);
+  }
+  await query;
+}
+
+export async function sendAdminChatReply(input: {
+  clientId: string | null;
+  memberNumber: number | null;
+  recipientName: string;
+  recipientPhone: string;
+  recipientEmail: string | null;
+  message: string;
+  messageType?: 'TEXT' | 'PROOF_REQUEST';
+}): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const msgType = input.messageType ?? 'TEXT';
+  const { error: insertErr } = await client.from('client_messages').insert({
+    client_id: input.clientId,
+    member_number: input.memberNumber,
+    sender_name: input.recipientName,
+    sender_phone: input.recipientPhone,
+    sender_email: input.recipientEmail,
+    subject:
+      msgType === 'PROOF_REQUEST'
+        ? 'Demande de preuve de paiement'
+        : 'Réponse Support CHREOL EMPIRE',
+    message: input.message.trim(),
+    sender_role: 'admin',
+    message_type: msgType,
+    is_read_by_admin: true,
+    is_read_by_client: false,
+    status: 'TRAITE',
+  });
+
+  if (insertErr) {
+    throw new Error(`Envoi réponse échoué : ${insertErr.message}`);
+  }
+
+  await client.functions
+    .invoke('client-order-notify', {
+      body: {
+        action: 'notify_message',
+        senderRole: 'admin',
+        messageType: msgType,
+        senderName: input.recipientName,
+        senderPhone: input.recipientPhone,
+        senderEmail: input.recipientEmail ?? undefined,
+        memberNumber: input.memberNumber ?? undefined,
+        subject:
+          msgType === 'PROOF_REQUEST'
+            ? 'Demande de preuve de paiement'
+            : 'Réponse Support CHREOL EMPIRE',
+        message: input.message.trim(),
+      },
+    })
+    .catch(() => undefined);
+}
+
+export async function uploadChatPaymentProof(input: {
+  clientId: string | null;
+  memberNumber?: number;
+  senderName: string;
+  senderPhone: string;
+  senderEmail?: string | null;
+  file: File;
+}): Promise<string> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+  validateProofFile(input.file);
+
+  const ext = input.file.name.split('.').pop()?.toLowerCase() || 'png';
+  const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'pdf'].includes(ext) ? ext : 'png';
+  const path = `proofs/chat-${input.memberNumber ?? 'client'}-${Date.now()}.${safeExt}`;
+
+  const { error: upErr } = await client.storage.from('receipts-files').upload(path, input.file, {
+    contentType: input.file.type || 'image/png',
+    upsert: true,
+  });
+
+  if (upErr) {
+    throw new Error(`Upload preuve échoué : ${upErr.message}`);
+  }
+
+  const expiresAt = sevenDaysFromNowIso();
+  const { error: insertErr } = await client.from('client_messages').insert({
+    client_id: input.clientId,
+    member_number: input.memberNumber ?? null,
+    sender_name: input.senderName,
+    sender_phone: input.senderPhone,
+    sender_email: input.senderEmail ?? null,
+    subject: 'Preuve de paiement transmise',
+    message: `Preuve de paiement envoyée (${input.file.name}). Suppression automatique dans 7 jours.`,
+    sender_role: 'client',
+    message_type: 'PROOF_SUBMITTED',
+    proof_path: path,
+    proof_expires_at: expiresAt,
+    is_read_by_admin: false,
+    is_read_by_client: true,
+    status: 'NOUVEAU',
+  });
+
+  if (insertErr) {
+    throw new Error(`Enregistrement preuve échoué : ${insertErr.message}`);
+  }
+
+  await client.functions
+    .invoke('client-order-notify', {
+      body: {
+        action: 'notify_message',
+        senderRole: 'client',
+        messageType: 'PROOF_SUBMITTED',
+        senderName: input.senderName,
+        senderPhone: input.senderPhone,
+        senderEmail: input.senderEmail ?? undefined,
+        memberNumber: input.memberNumber,
+        subject: 'Preuve de paiement reçue via messagerie',
+        message: `Le client a transmis sa preuve (${input.file.name}).`,
+      },
+    })
+    .catch(() => undefined);
+
+  return path;
+}
+
+export async function sendClientOrdersSummaryEmail(clientId: string): Promise<number> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const { data, error } = await client.functions.invoke('client-order-notify', {
+    body: { action: 'send_summary', clientId },
+  });
+
+  if (error) throw new Error(error.message);
+  const res = data as { sent?: boolean; count?: number; error?: string };
+  if (res.error) throw new Error(res.error);
+  return res.count ?? 0;
+}

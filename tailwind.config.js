@@ -4,6 +4,7 @@ export default {
     "./index.html",
     "./africa.html",
     "./services.html",
+    "./client.html",
     "./admin.html",
     "./src/**/*.{js,ts,jsx,tsx}",  // ✅ Important : inclure .ts !
   ],

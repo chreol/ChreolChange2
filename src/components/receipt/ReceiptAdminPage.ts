@@ -81,8 +81,30 @@ import {
   findRecentDuplicate,
   promptDuplicateJustification,
 } from '@/services/receiptDuplicateCheck';
+import {
+  deleteClientProfile,
+  fetchAllClientMessages,
+  fetchAllClientOrders,
+  fetchAllClientProfiles,
+  getOrderProofSignedUrl,
+  markThreadReadByAdmin,
+  sendAdminChatReply,
+  updateClientAccountDetails,
+  updateClientOrderStatus,
+  type ClientMessage,
+  type ClientOrder,
+  type ClientOrderStatus,
+  type ClientProfile,
+} from '@/services/clientOrders';
+import { renderAdminOrdersTab, type OrdersFilter } from '@/components/receipt/AdminOrdersTab';
+import { renderAdminClientsTab, type ClientsTabFilter } from '@/components/receipt/AdminClientsTab';
+import {
+  buildChatThreads,
+  countUnreadMessages,
+  renderAdminMessagingTab,
+} from '@/components/receipt/AdminMessagingTab';
 
-type AdminTab = 'overview' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -126,6 +148,14 @@ export class ReceiptAdminPage {
   private settings: DispatchSettings;
   private stats: ReceiptStats = createEmptyStats();
   private history: SupabaseReceiptRow[] = [];
+  private clientOrders: ClientOrder[] = [];
+  private clientProfiles: ClientProfile[] = [];
+  private clientMessages: ClientMessage[] = [];
+  private selectedThreadKey: string | null = null;
+  private messageSearch = '';
+  private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
+  private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
+  private editingClientId: string | null = null;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -184,12 +214,18 @@ export class ReceiptAdminPage {
       return;
     }
     try {
-      const [rows, stats] = await Promise.all([
+      const [rows, stats, orders, profiles, messages] = await Promise.all([
         fetchReceiptsFromSupabase(this.settings),
         fetchStatsFromSupabase(this.settings),
+        fetchAllClientOrders(),
+        fetchAllClientProfiles(),
+        fetchAllClientMessages(),
       ]);
       this.history = rows;
       this.stats = stats;
+      this.clientOrders = orders;
+      this.clientProfiles = profiles;
+      this.clientMessages = messages;
     } catch (err) {
       this.showToast(
         err instanceof Error ? err.message : 'Erreur chargement Supabase',
@@ -307,7 +343,15 @@ export class ReceiptAdminPage {
     const sectionTitles: Record<AdminTab, { title: string; subtitle: string }> = {
       overview: {
         title: 'chreol-empire-admin',
-        subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) enregistrée(s) · ${this.stats.todayCount} aujourd'hui.`,
+        subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) · ${this.clientOrders.length} commande(s) client.`,
+      },
+      orders: {
+        title: 'Commandes Clients (Plateforme)',
+        subtitle: 'Suivi en temps réel, mise à jour de statut avec email client et conversion en facture.',
+      },
+      clients: {
+        title: 'Clients Inscrits (#50001+)',
+        subtitle: 'Gestion complète des comptes clients : modifier, bloquer, changer mot de passe ou supprimer.',
       },
       facturier: {
         title: 'Facturier Envoi (EUR → Afrique)',
@@ -324,6 +368,10 @@ export class ReceiptAdminPage {
       history: {
         title: 'Historique Supabase',
         subtitle: 'Recherche multi-critères, rechargement à l’identique, visualisation PNG/PDF et renvoi.',
+      },
+      messages: {
+        title: 'Messagerie interne & Preuves',
+        subtitle: 'Chats par client, réponse directe et demande de preuve de paiement en 1 clic.',
       },
       settings: {
         title: 'Paramètres & Assets',
@@ -353,6 +401,14 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="overview" class="${sideItemCls('overview')}">
                 <span>📊 Tableau de bord</span>
               </button>
+              <button type="button" data-admin-tab="orders" class="${sideItemCls('orders')}">
+                <span>🛒 Commandes</span>
+                <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">${this.clientOrders.length}</span>
+              </button>
+              <button type="button" data-admin-tab="clients" class="${sideItemCls('clients')}">
+                <span>👥 Inscrits</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>
+              </button>
               <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
                 <span>📝 Facturier Envoi</span>
               </button>
@@ -365,6 +421,15 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="history" class="${sideItemCls('history')}">
                 <span>📚 Historique</span>
                 <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold">${this.history.length}</span>
+              </button>
+              <button type="button" data-admin-tab="messages" class="${sideItemCls('messages')}">
+                <span>💬 Messagerie</span>
+                ${(() => {
+                  const unread = countUnreadMessages(this.clientMessages);
+                  return unread > 0
+                    ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow">${unread}</span>`
+                    : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold">0</span>`;
+                })()}
               </button>
             </nav>
           </div>
@@ -402,6 +467,9 @@ export class ReceiptAdminPage {
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
+                <button type="button" id="btn-global-refresh" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 bg-[#C59A4A]/15 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/25 transition-colors cursor-pointer" title="Actualiser les données Supabase">
+                  ↻ Actualiser
+                </button>
                 <span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
                   ${escapeAttr(this.receiptNumber)}
                 </span>
@@ -423,10 +491,15 @@ export class ReceiptAdminPage {
             <!-- Sous-onglets horizontaux (style tamiso) -->
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-4 overflow-x-auto">
               <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
+              <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
+              <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
               <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
               <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
               <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
               <button type="button" data-admin-tab="history" class="${topTabCls('history')}">Historique (${this.history.length})</button>
+              <button type="button" data-admin-tab="messages" class="${topTabCls('messages')}">
+                Messagerie ${countUnreadMessages(this.clientMessages) > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${countUnreadMessages(this.clientMessages)}</span>` : ''}
+              </button>
               <button type="button" data-admin-tab="settings" class="${topTabCls('settings')}">Paramètres</button>
             </div>
           </header>
@@ -437,6 +510,27 @@ export class ReceiptAdminPage {
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter)}
+          </section>
+
+          <!-- Onglet Commandes Clients -->
+          <section class="${this.activeTab === 'orders' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="orders-tab-slot">
+              ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter)}
+            </div>
+          </section>
+
+          <!-- Onglet Clients Inscrits (#50001+) -->
+          <section class="${this.activeTab === 'clients' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="clients-tab-slot">
+              ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
+            </div>
+          </section>
+
+          <!-- Onglet Messagerie Interne -->
+          <section class="${this.activeTab === 'messages' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="messages-tab-slot">
+              ${renderAdminMessagingTab(this.clientMessages, this.clientProfiles, this.selectedThreadKey, this.messageSearch)}
+            </div>
           </section>
 
         <!-- Onglet 1 : Facturier -->
@@ -984,6 +1078,17 @@ export class ReceiptAdminPage {
     this.root.querySelector('#btn-copy-img')?.addEventListener('click', () => void this.handleExport('copy'));
     this.root.querySelector('#btn-export-wa')?.addEventListener('click', () => void this.handleExport('whatsapp'));
 
+    this.root.querySelector('#btn-global-refresh')?.addEventListener('click', async () => {
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Données actualisées depuis Supabase !', 'info');
+    });
+
+    this.bindOrdersEvents();
+    this.bindClientsEvents();
+    this.bindMessagesEvents();
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
     this.bindSettingsEvents();
@@ -1012,6 +1117,335 @@ export class ReceiptAdminPage {
       );
       this.withdrawalController.render();
     }
+  }
+
+  private bindOrdersEvents(): void {
+    const refreshOrdersView = () => {
+      const slot = this.root.querySelector('#orders-tab-slot');
+      if (slot) {
+        slot.innerHTML = renderAdminOrdersTab(this.clientOrders, this.ordersFilter);
+        this.bindOrdersEvents();
+      }
+    };
+
+    this.root.querySelector('#btn-refresh-orders')?.addEventListener('click', async () => {
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Commandes actualisées !', 'info');
+    });
+
+    this.root.querySelector<HTMLInputElement>('#orders-filter-query')?.addEventListener('input', (e) => {
+      this.ordersFilter.query = (e.target as HTMLInputElement).value;
+      refreshOrdersView();
+    });
+
+    this.root.querySelector<HTMLSelectElement>('#orders-filter-status')?.addEventListener('change', (e) => {
+      this.ordersFilter.status = (e.target as HTMLSelectElement).value as ClientOrderStatus | 'ALL';
+      refreshOrdersView();
+    });
+
+    this.root.querySelectorAll<HTMLSelectElement>('[data-order-status-select]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const orderId = sel.dataset.orderStatusSelect;
+        if (!orderId) return;
+        try {
+          await updateClientOrderStatus(orderId, sel.value as ClientOrderStatus);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast('Statut de commande mis à jour (client notifié si email présent) !');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur statut', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-to-invoice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const orderId = btn.dataset.orderToInvoice;
+        const order = this.clientOrders.find((o) => o.id === orderId);
+        if (!order) return;
+
+        if (order.service_type === 'MM_RETRAIT') {
+          this.activeTab = 'withdrawal';
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Commande ${order.order_number} ouverte dans Retrait MM !`, 'info');
+          return;
+        }
+
+        this.form.senderName = order.client_name;
+        this.form.senderPhone = order.client_phone;
+        this.form.amountEur = Number(order.amount_sent) || 100;
+        this.form.transactionNumber = order.order_number;
+        this.form.operatorNote = order.notes ?? '';
+
+        if (order.service_type === 'PAYPAL') {
+          this.form.channel = 'paypal';
+          this.form.ppRecipientName = order.beneficiary_name ?? '';
+          this.form.ppIdentifierValue = order.beneficiary_contact ?? '';
+        } else if (order.service_type === 'VIREMENT') {
+          this.form.channel = 'virement';
+          this.form.virRecipientName = order.beneficiary_name ?? '';
+          this.form.virIban = order.beneficiary_contact ?? '';
+        } else {
+          this.form.channel = 'mobile_money';
+          this.form.mmCountry = order.country || 'Cameroun';
+          this.form.mmRecipientName = order.beneficiary_name ?? '';
+          this.form.mmRecipientPhone = order.beneficiary_contact ?? '';
+        }
+
+        this.activeTab = 'facturier';
+        saveDraft(this.form);
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+        this.showToast(`Commande ${order.order_number} chargée dans le facturier !`, 'info');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-open-proof]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const path = btn.dataset.orderOpenProof;
+        if (!path) return;
+        try {
+          const url = await getOrderProofSignedUrl(path);
+          if (!url) {
+            this.showToast('Impossible de générer le lien de la preuve.', 'error');
+            return;
+          }
+          window.open(url, '_blank', 'noopener,noreferrer');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur ouverture preuve', 'error');
+        }
+      });
+    });
+  }
+
+  private bindClientsEvents(): void {
+    const refreshClientsView = () => {
+      const slot = this.root.querySelector('#clients-tab-slot');
+      if (slot) {
+        slot.innerHTML = renderAdminClientsTab(
+          this.clientProfiles,
+          this.clientsFilter,
+          this.editingClientId
+        );
+        this.bindClientsEvents();
+      }
+    };
+
+    this.root.querySelector('#btn-refresh-clients')?.addEventListener('click', async () => {
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Liste des inscrits actualisée !', 'info');
+    });
+
+    this.root.querySelector<HTMLInputElement>('#clients-search-input')?.addEventListener('input', (e) => {
+      this.clientsFilter.search = (e.target as HTMLInputElement).value;
+      refreshClientsView();
+    });
+
+    this.root.querySelector<HTMLSelectElement>('#clients-status-filter')?.addEventListener('change', (e) => {
+      this.clientsFilter.status = (e.target as HTMLSelectElement).value as 'ALL' | 'ACTIVE' | 'BLOCKED';
+      refreshClientsView();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-client-edit-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.clientEditToggle ?? null;
+        this.editingClientId = this.editingClientId === id ? null : id;
+        refreshClientsView();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLFormElement>('[data-client-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = form.dataset.clientEditForm;
+        if (!id) return;
+        const fd = new FormData(form);
+        const fullName = String(fd.get('fullName') ?? '').trim();
+        const phone = String(fd.get('phone') ?? '').trim();
+        const email = String(fd.get('email') ?? '').trim();
+        const newPassword = String(fd.get('newPassword') ?? '').trim();
+        const adminNotes = String(fd.get('adminNotes') ?? '').trim();
+        const wantsEmailUpdates = fd.get('wantsEmailUpdates') === 'on';
+
+        try {
+          await updateClientAccountDetails(id, {
+            fullName,
+            phone,
+            email: email || null,
+            wantsEmailUpdates,
+            newPassword: newPassword || undefined,
+            adminNotes,
+          });
+          this.editingClientId = null;
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast('Compte client mis à jour !');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur modification client', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-client-toggle-block]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.clientToggleBlock;
+        const currentlyBlocked = btn.dataset.blocked === '1';
+        if (!id) return;
+        try {
+          await updateClientAccountDetails(id, { isBlocked: !currentlyBlocked });
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(!currentlyBlocked ? 'Compte bloqué.' : 'Compte débloqué !');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur blocage/déblocage', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-client-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.clientDelete;
+        const label = btn.dataset.clientLabel ?? id ?? '';
+        if (!id) return;
+        if (!window.confirm(`Supprimer définitivement le compte ${label} ?`)) return;
+        try {
+          await deleteClientProfile(id);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Compte ${label} supprimé.`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur suppression compte', 'error');
+        }
+      });
+    });
+  }
+
+  private bindMessagesEvents(): void {
+    const refreshMessagesView = () => {
+      const slot = this.root.querySelector('#messages-tab-slot');
+      if (slot) {
+        slot.innerHTML = renderAdminMessagingTab(
+          this.clientMessages,
+          this.clientProfiles,
+          this.selectedThreadKey,
+          this.messageSearch
+        );
+        this.bindMessagesEvents();
+      }
+    };
+
+    this.root.querySelector('#btn-refresh-messages')?.addEventListener('click', async () => {
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Messagerie actualisée !', 'info');
+    });
+
+    this.root.querySelector<HTMLInputElement>('#msg-search-input')?.addEventListener('input', (e) => {
+      this.messageSearch = (e.target as HTMLInputElement).value;
+      refreshMessagesView();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-chat-thread]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const key = btn.dataset.chatThread ?? null;
+        this.selectedThreadKey = key;
+        const threads = buildChatThreads(this.clientMessages, this.clientProfiles);
+        const thread = threads.find((t) => t.threadKey === key);
+        if (thread && thread.unreadCount > 0) {
+          await markThreadReadByAdmin(thread.clientId, thread.phone);
+          this.clientMessages = await fetchAllClientMessages();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          return;
+        }
+        refreshMessagesView();
+      });
+    });
+
+    this.root.querySelector('#btn-request-proof-1click')?.addEventListener('click', async (e) => {
+      const key = (e.currentTarget as HTMLButtonElement).dataset.threadKey;
+      const threads = buildChatThreads(this.clientMessages, this.clientProfiles);
+      const thread = threads.find((t) => t.threadKey === key);
+      if (!thread) return;
+      try {
+        await sendAdminChatReply({
+          clientId: thread.clientId,
+          memberNumber: thread.memberNumber,
+          recipientName: thread.name,
+          recipientPhone: thread.phone,
+          recipientEmail: thread.email,
+          message:
+            'Merci de nous transmettre votre preuve de paiement (capture d’écran ou PDF) directement via le bouton ci-dessous.',
+          messageType: 'PROOF_REQUEST',
+        });
+        this.clientMessages = await fetchAllClientMessages();
+        refreshMessagesView();
+        this.showToast(`Option d’envoi de preuve accordée à ${thread.name} !`);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Erreur demande de preuve', 'error');
+      }
+    });
+
+    this.root.querySelector('#admin-chat-reply-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const form = e.currentTarget as HTMLFormElement;
+      const key = form.dataset.threadKey;
+      const input = this.root.querySelector<HTMLInputElement>('#admin-chat-reply-input');
+      const text = input?.value.trim() ?? '';
+      if (!text) return;
+      const threads = buildChatThreads(this.clientMessages, this.clientProfiles);
+      const thread = threads.find((t) => t.threadKey === key);
+      if (!thread) return;
+      try {
+        await sendAdminChatReply({
+          clientId: thread.clientId,
+          memberNumber: thread.memberNumber,
+          recipientName: thread.name,
+          recipientPhone: thread.phone,
+          recipientEmail: thread.email,
+          message: text,
+          messageType: 'TEXT',
+        });
+        this.clientMessages = await fetchAllClientMessages();
+        refreshMessagesView();
+        this.showToast('Réponse envoyée !');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Erreur envoi réponse', 'error');
+      }
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-msg-open-proof]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const path = btn.dataset.msgOpenProof;
+        if (!path) return;
+        const url = await getOrderProofSignedUrl(path);
+        if (!url) {
+          this.showToast('Preuve expirée (> 7 jours) ou introuvable.', 'error');
+          return;
+        }
+        window.open(url, '_blank', 'noopener,noreferrer');
+      });
+    });
   }
 
   private bindPeriodAndReportEvents(): void {

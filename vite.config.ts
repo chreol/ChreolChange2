@@ -26,6 +26,7 @@ build: {
       main: resolve(__dirname, 'index.html'),
       africa: resolve(__dirname, 'africa.html'),
       services: resolve(__dirname, 'services.html'),
+      client: resolve(__dirname, 'client.html'),
       admin: resolve(__dirname, 'admin.html'),
     },
     output: {
