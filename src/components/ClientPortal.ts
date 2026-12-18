@@ -82,9 +82,11 @@ export class ClientPortal {
   private momoAmount = 100;
   private paypalDir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
   private paypalCurrency: 'EUR' | 'FCFA' = 'EUR';
+  private paypalPayout: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS';
   private paypalAmount = 100;
   private virementDir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
   private virementCurrency: 'EUR' | 'FCFA' = 'EUR';
+  private virementPayout: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS';
   private virementAmount = 100;
 
   constructor(root: HTMLElement) {
@@ -173,7 +175,8 @@ export class ClientPortal {
     channel: 'MOMO' | 'PAYPAL' | 'VIREMENT',
     dir: 'ENVOI' | 'RETRAIT',
     amount: number,
-    currency: 'EUR' | 'FCFA' = 'EUR'
+    currency: 'EUR' | 'FCFA' = 'EUR',
+    payoutMode: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS'
   ): {
     amountSent: number;
     currencySent: string;
@@ -214,9 +217,24 @@ export class ClientPortal {
       };
     }
 
-    // PayPal ou Virement (option EUR / FCFA)
-    const rate = dir === 'RETRAIT' ? 660 : 650;
-    const grossEur = currency === 'FCFA' ? amt / rate : amt;
+    // Retrait PayPal ou Retrait Virement : client envoie € (PayPal / Virement) -> reçoit EUR (IRIS, Virement, Espèces) ou FCFA (Mobile Money)
+    if (dir === 'RETRAIT') {
+      const tranches = amt > 0 ? Math.ceil(amt / 100) : 0;
+      const commissionEur = tranches * baseFee;
+      const netEur = Math.max(0, Number((amt - commissionEur).toFixed(2)));
+      const isMomoOut = payoutMode === 'MOMO';
+      return {
+        amountSent: amt,
+        currencySent: 'EUR',
+        tranches,
+        commissionEur,
+        netReceive: isMomoOut ? Math.round(netEur * 650) : netEur,
+        currencyReceive: isMomoOut ? 'FCFA' : 'EUR',
+      };
+    }
+
+    // Envoi PayPal ou Envoi Virement (option EUR / FCFA)
+    const grossEur = currency === 'FCFA' ? amt / 650 : amt;
     const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
     const commissionEur = tranches * baseFee;
     const netEur = Math.max(0, Number((grossEur - commissionEur).toFixed(2)));
@@ -237,8 +255,8 @@ export class ClientPortal {
       'w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white placeholder-blue-200/40 focus:border-amber-400 focus:outline-none';
     const labelCls = 'block text-xs font-bold uppercase tracking-wider text-blue-100/80 mb-1';
     const momoPrev = this.computeCardPreview('MOMO', this.momoDir, this.momoAmount, this.momoDir === 'RETRAIT' ? 'FCFA' : 'EUR');
-    const paypalPrev = this.computeCardPreview('PAYPAL', this.paypalDir, this.paypalAmount, this.paypalCurrency);
-    const virementPrev = this.computeCardPreview('VIREMENT', this.virementDir, this.virementAmount, this.virementCurrency);
+    const paypalPrev = this.computeCardPreview('PAYPAL', this.paypalDir, this.paypalAmount, this.paypalCurrency, this.paypalPayout);
+    const virementPrev = this.computeCardPreview('VIREMENT', this.virementDir, this.virementAmount, this.virementCurrency, this.virementPayout);
 
     const totalOrders = this.orders.length;
     const inProgressOrders = this.orders.filter((o) =>
@@ -494,39 +512,79 @@ export class ClientPortal {
                     </div>
                   </div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label class="${labelCls}">Nom bénéficiaire (optionnel)</label>
-                      <input name="benName" type="text" placeholder="Ex: Claire Ndi" class="${inputCls}" />
-                    </div>
-                    <div>
-                      <label class="${labelCls}">Devise (EUR / CFA)</label>
-                      <select id="paypal-currency-select" name="currency" class="${inputCls}">
-                        <option value="EUR" ${this.paypalCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
-                        <option value="FCFA" ${this.paypalCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
-                      </select>
-                    </div>
-                  </div>
+                  ${
+                    this.paypalDir === 'RETRAIT'
+                      ? `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">Titulaire PayPal qui envoie *</label>
+                            <input name="benName" type="text" required placeholder="Votre nom PayPal" class="${inputCls}" />
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Compte PayPal expéditeur *</label>
+                            <input name="ppValue" type="text" required placeholder="votre-email@paypal.com" class="${inputCls}" />
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">En retour, vous recevez *</label>
+                            <select id="paypal-payout-select" name="payoutMode" class="${inputCls}">
+                              <option value="IRIS" ${this.paypalPayout === 'IRIS' ? 'selected' : ''}>🇪🇺 Euros — IRIS</option>
+                              <option value="VIREMENT" ${this.paypalPayout === 'VIREMENT' ? 'selected' : ''}>🏦 Euros — Virement Bancaire</option>
+                              <option value="ESPECES" ${this.paypalPayout === 'ESPECES' ? 'selected' : ''}>💵 Euros — Espèces (Athènes)</option>
+                              <option value="MOMO" ${this.paypalPayout === 'MOMO' ? 'selected' : ''}>📱 FCFA — Mobile Money</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Coordonnées de réception *</label>
+                            <input name="payoutTarget" type="text" required placeholder="${
+                              this.paypalPayout === 'MOMO'
+                                ? '+2376... (Orange / MTN / Wave)'
+                                : this.paypalPayout === 'IRIS'
+                                  ? 'N° téléphone / VAT IRIS'
+                                  : this.paypalPayout === 'VIREMENT'
+                                    ? 'IBAN + BIC de réception'
+                                    : 'Nom pour retrait espèces'
+                            }" class="${inputCls}" />
+                          </div>
+                        </div>
+                      `
+                      : `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">Nom bénéficiaire (optionnel)</label>
+                            <input name="benName" type="text" placeholder="Ex: Claire Ndi" class="${inputCls}" />
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Devise (EUR / CFA)</label>
+                            <select id="paypal-currency-select" name="currency" class="${inputCls}">
+                              <option value="EUR" ${this.paypalCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
+                              <option value="FCFA" ${this.paypalCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
+                            </select>
+                          </div>
+                        </div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label class="${labelCls}">Type identifiant *</label>
-                      <select name="ppType" class="${inputCls}">
-                        <option value="email">Email</option>
-                        <option value="phone">Téléphone</option>
-                        <option value="paypal_me">PayPal.me</option>
-                        <option value="direct_link">Lien direct</option>
-                      </select>
-                    </div>
-                    <div class="sm:col-span-2">
-                      <label class="${labelCls}">Identifiant PayPal *</label>
-                      <input name="ppValue" type="text" required placeholder="claire@gmail.com ou paypal.me/claire" class="${inputCls}" />
-                    </div>
-                  </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label class="${labelCls}">Type identifiant *</label>
+                            <select name="ppType" class="${inputCls}">
+                              <option value="email">Email</option>
+                              <option value="phone">Téléphone</option>
+                              <option value="paypal_me">PayPal.me</option>
+                              <option value="direct_link">Lien direct</option>
+                            </select>
+                          </div>
+                          <div class="sm:col-span-2">
+                            <label class="${labelCls}">Identifiant PayPal *</label>
+                            <input name="ppValue" type="text" required placeholder="claire@gmail.com ou paypal.me/claire" class="${inputCls}" />
+                          </div>
+                        </div>
+                      `
+                  }
 
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                     <div>
-                      <label class="${labelCls}">Montant (${this.paypalCurrency}) *</label>
+                      <label class="${labelCls}">Montant (${this.paypalDir === 'RETRAIT' ? 'EUR' : this.paypalCurrency}) *</label>
                       <input id="paypal-amount-input" name="amount" type="number" min="1" step="any" required value="${this.paypalAmount}" class="${inputCls} font-bold text-base" />
                     </div>
                     <div class="rounded-xl border border-blue-400/35 bg-[#081229] p-3 text-xs space-y-1">
@@ -591,39 +649,79 @@ export class ClientPortal {
                     </div>
                   </div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label class="${labelCls}">Nom complet bénéficiaire *</label>
-                      <input name="benName" type="text" required placeholder="Ex: Société / Nom complet" class="${inputCls}" />
-                    </div>
-                    <div>
-                      <label class="${labelCls}">Devise (EUR / CFA)</label>
-                      <select id="virement-currency-select" name="currency" class="${inputCls}">
-                        <option value="EUR" ${this.virementCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
-                        <option value="FCFA" ${this.virementCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
-                      </select>
-                    </div>
-                  </div>
+                  ${
+                    this.virementDir === 'RETRAIT'
+                      ? `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">Titulaire du virement envoyé *</label>
+                            <input name="benName" type="text" required placeholder="Nom / Société émettrice" class="${inputCls}" />
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Banque émettrice (optionnel)</label>
+                            <input name="virBank" type="text" placeholder="Ex: Revolut, BNP, ZEN..." class="${inputCls}" />
+                          </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">En retour, vous recevez *</label>
+                            <select id="virement-payout-select" name="payoutMode" class="${inputCls}">
+                              <option value="IRIS" ${this.virementPayout === 'IRIS' ? 'selected' : ''}>🇪🇺 Euros — IRIS</option>
+                              <option value="VIREMENT" ${this.virementPayout === 'VIREMENT' ? 'selected' : ''}>🏦 Euros — Virement Bancaire</option>
+                              <option value="ESPECES" ${this.virementPayout === 'ESPECES' ? 'selected' : ''}>💵 Euros — Espèces (Athènes)</option>
+                              <option value="MOMO" ${this.virementPayout === 'MOMO' ? 'selected' : ''}>📱 FCFA — Mobile Money</option>
+                            </select>
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Coordonnées de réception *</label>
+                            <input name="payoutTarget" type="text" required placeholder="${
+                              this.virementPayout === 'MOMO'
+                                ? '+2376... (Orange / MTN / Wave)'
+                                : this.virementPayout === 'IRIS'
+                                  ? 'N° téléphone / VAT IRIS'
+                                  : this.virementPayout === 'VIREMENT'
+                                    ? 'IBAN + BIC de réception'
+                                    : 'Nom pour retrait espèces'
+                            }" class="${inputCls}" />
+                          </div>
+                        </div>
+                      `
+                      : `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">Nom complet bénéficiaire *</label>
+                            <input name="benName" type="text" required placeholder="Ex: Société / Nom complet" class="${inputCls}" />
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Devise (EUR / CFA)</label>
+                            <select id="virement-currency-select" name="currency" class="${inputCls}">
+                              <option value="EUR" ${this.virementCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
+                              <option value="FCFA" ${this.virementCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
+                            </select>
+                          </div>
+                        </div>
 
-                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label class="${labelCls}">Numéro IBAN *</label>
-                      <input name="virIban" type="text" required placeholder="CM2110002000300040005000678" class="${inputCls} font-mono uppercase" />
-                    </div>
-                    <div>
-                      <label class="${labelCls}">Code BIC / SWIFT *</label>
-                      <input name="virBic" type="text" required placeholder="AFRICMCX" class="${inputCls} font-mono uppercase" />
-                    </div>
-                  </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label class="${labelCls}">Numéro IBAN *</label>
+                            <input name="virIban" type="text" required placeholder="CM2110002000300040005000678" class="${inputCls} font-mono uppercase" />
+                          </div>
+                          <div>
+                            <label class="${labelCls}">Code BIC / SWIFT *</label>
+                            <input name="virBic" type="text" required placeholder="AFRICMCX" class="${inputCls} font-mono uppercase" />
+                          </div>
+                        </div>
 
-                  <div>
-                    <label class="${labelCls}">Banque (optionnel)</label>
-                    <input name="virBank" type="text" placeholder="Ex: Afriland First Bank" class="${inputCls}" />
-                  </div>
+                        <div>
+                          <label class="${labelCls}">Banque (optionnel)</label>
+                          <input name="virBank" type="text" placeholder="Ex: Afriland First Bank" class="${inputCls}" />
+                        </div>
+                      `
+                  }
 
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                     <div>
-                      <label class="${labelCls}">Montant (${this.virementCurrency}) *</label>
+                      <label class="${labelCls}">Montant (${this.virementDir === 'RETRAIT' ? 'EUR' : this.virementCurrency}) *</label>
                       <input id="virement-amount-input" name="amount" type="number" min="1" step="any" required value="${this.virementAmount}" class="${inputCls} font-bold text-base" />
                     </div>
                     <div class="rounded-xl border border-emerald-400/35 bg-[#081229] p-3 text-xs space-y-1">
@@ -1103,6 +1201,20 @@ export class ClientPortal {
       this.initGoogleButton();
     });
 
+    this.root.querySelector<HTMLSelectElement>('#paypal-payout-select')?.addEventListener('change', (e) => {
+      this.paypalPayout = (e.target as HTMLSelectElement).value as 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO';
+      this.render();
+      this.bindEvents();
+      this.initGoogleButton();
+    });
+
+    this.root.querySelector<HTMLSelectElement>('#virement-payout-select')?.addEventListener('change', (e) => {
+      this.virementPayout = (e.target as HTMLSelectElement).value as 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO';
+      this.render();
+      this.bindEvents();
+      this.initGoogleButton();
+    });
+
     const bindAmountLive = (
       inputSel: string,
       channel: 'MOMO' | 'PAYPAL' | 'VIREMENT',
@@ -1113,6 +1225,7 @@ export class ClientPortal {
         const val = Number.parseFloat((e.target as HTMLInputElement).value) || 0;
         let dir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
         let curr: 'EUR' | 'FCFA' = 'EUR';
+        let payout: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS';
         if (channel === 'MOMO') {
           this.momoAmount = val;
           dir = this.momoDir;
@@ -1120,13 +1233,15 @@ export class ClientPortal {
         } else if (channel === 'PAYPAL') {
           this.paypalAmount = val;
           dir = this.paypalDir;
-          curr = this.paypalCurrency;
+          curr = dir === 'RETRAIT' ? 'EUR' : this.paypalCurrency;
+          payout = this.paypalPayout;
         } else {
           this.virementAmount = val;
           dir = this.virementDir;
-          curr = this.virementCurrency;
+          curr = dir === 'RETRAIT' ? 'EUR' : this.virementCurrency;
+          payout = this.virementPayout;
         }
-        const p = this.computeCardPreview(channel, dir, val, curr);
+        const p = this.computeCardPreview(channel, dir, val, curr, payout);
         const commEl = this.root.querySelector(commSel);
         const netEl = this.root.querySelector(netSel);
         if (commEl) commEl.textContent = `${p.commissionEur.toFixed(2)} €`;
@@ -1166,11 +1281,14 @@ export class ClientPortal {
           ? dir === 'RETRAIT'
             ? 'FCFA'
             : 'EUR'
-          : channel === 'PAYPAL'
-            ? this.paypalCurrency
-            : this.virementCurrency;
+          : dir === 'RETRAIT'
+            ? 'EUR'
+            : channel === 'PAYPAL'
+              ? this.paypalCurrency
+              : this.virementCurrency;
 
-      const p = this.computeCardPreview(channel, dir, amount, curr);
+      const payout = channel === 'PAYPAL' ? this.paypalPayout : this.virementPayout;
+      const p = this.computeCardPreview(channel, dir, amount, curr, payout);
       let serviceType: ClientOrderService = 'MM_ENVOI';
       let country = 'International';
       let operatorName = '';
@@ -1186,21 +1304,48 @@ export class ClientPortal {
         beneficiaryContact = String(fd.get('benPhone') ?? '').trim();
       } else if (channel === 'PAYPAL') {
         serviceType = 'PAYPAL';
-        const ppType = String(fd.get('ppType') ?? 'email');
-        operatorName = `[${dir}] PayPal (${ppType})`;
-        beneficiaryName = String(fd.get('benName') ?? '').trim() || 'Bénéficiaire PayPal';
-        beneficiaryContact = String(fd.get('ppValue') ?? '').trim();
-        extraNotes = [`[${dir} PAYPAL]`, notes].filter(Boolean).join(' ');
+        if (dir === 'RETRAIT') {
+          const ppFrom = String(fd.get('ppValue') ?? '').trim();
+          const payoutTarget = String(fd.get('payoutTarget') ?? '').trim();
+          operatorName = `[RETRAIT PAYPAL → ${this.paypalPayout}]`;
+          beneficiaryName = String(fd.get('benName') ?? '').trim() || senderName;
+          beneficiaryContact = payoutTarget;
+          extraNotes = [`[RETRAIT PAYPAL] De: ${ppFrom}`, `Restitution ${this.paypalPayout}: ${payoutTarget}`, notes]
+            .filter(Boolean)
+            .join(' | ');
+        } else {
+          const ppType = String(fd.get('ppType') ?? 'email');
+          operatorName = `[ENVOI] PayPal (${ppType})`;
+          beneficiaryName = String(fd.get('benName') ?? '').trim() || 'Bénéficiaire PayPal';
+          beneficiaryContact = String(fd.get('ppValue') ?? '').trim();
+          extraNotes = [`[ENVOI PAYPAL]`, notes].filter(Boolean).join(' ');
+        }
       } else {
         serviceType = 'VIREMENT';
-        const bic = String(fd.get('virBic') ?? '').trim().toUpperCase();
-        const bank = String(fd.get('virBank') ?? '').trim();
-        operatorName = `[${dir}] ${bank ? `${bank} (BIC: ${bic})` : `BIC: ${bic}`}`;
-        beneficiaryName = String(fd.get('benName') ?? '').trim();
-        beneficiaryContact = String(fd.get('virIban') ?? '').trim().toUpperCase();
-        extraNotes = [`[${dir} VIREMENT]`, `BIC: ${bic}`, bank ? `Banque: ${bank}` : '', notes]
-          .filter(Boolean)
-          .join(' | ');
+        if (dir === 'RETRAIT') {
+          const bank = String(fd.get('virBank') ?? '').trim();
+          const payoutTarget = String(fd.get('payoutTarget') ?? '').trim();
+          operatorName = `[RETRAIT VIREMENT → ${this.virementPayout}]`;
+          beneficiaryName = String(fd.get('benName') ?? '').trim() || senderName;
+          beneficiaryContact = payoutTarget;
+          extraNotes = [
+            `[RETRAIT VIREMENT]`,
+            bank ? `Banque émettrice: ${bank}` : '',
+            `Restitution ${this.virementPayout}: ${payoutTarget}`,
+            notes,
+          ]
+            .filter(Boolean)
+            .join(' | ');
+        } else {
+          const bic = String(fd.get('virBic') ?? '').trim().toUpperCase();
+          const bank = String(fd.get('virBank') ?? '').trim();
+          operatorName = `[ENVOI] ${bank ? `${bank} (BIC: ${bic})` : `BIC: ${bic}`}`;
+          beneficiaryName = String(fd.get('benName') ?? '').trim();
+          beneficiaryContact = String(fd.get('virIban') ?? '').trim().toUpperCase();
+          extraNotes = [`[ENVOI VIREMENT]`, `BIC: ${bic}`, bank ? `Banque: ${bank}` : '', notes]
+            .filter(Boolean)
+            .join(' | ');
+        }
       }
 
       try {

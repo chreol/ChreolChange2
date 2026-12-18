@@ -6,6 +6,9 @@
     { "source": "/client", "destination": "/client.html" },
     { "source": "/client/", "destination": "/client.html" },
     { "source": "/b2b", "destination": "/b2b.html" },
-    { "source": "/b2b/", "destination": "/b2b.html" }
+    { "source": "/b2b/", "destination": "/b2b.html" },
+    { "source": "/mobile-money", "destination": "/mobile-money.html" },
+    { "source": "/paypal", "destination": "/paypal.html" },
+    { "source": "/virement", "destination": "/virement.html" }
   ]
 }

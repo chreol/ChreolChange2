@@ -28,6 +28,9 @@ build: {
       services: resolve(__dirname, 'services.html'),
       b2b: resolve(__dirname, 'b2b.html'),
       client: resolve(__dirname, 'client.html'),
+      mobileMoney: resolve(__dirname, 'mobile-money.html'),
+      paypal: resolve(__dirname, 'paypal.html'),
+      virement: resolve(__dirname, 'virement.html'),
       admin: resolve(__dirname, 'admin.html'),
     },
     output: {
