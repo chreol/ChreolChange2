@@ -22,7 +22,6 @@ import {
   type ClientOrderStatus,
   type ClientProfile,
 } from '@/services/clientOrders';
-import { getCommission } from '@/services/calculator';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 
 declare global {
@@ -78,14 +77,10 @@ export class ClientPortal {
   private regWantsEmail = false;
   private ordWantsEmail = false;
 
-  // État formulaire de commande
-  private orderDirection: 'ENVOI' | 'RETRAIT' = 'ENVOI';
-  private orderChannel: 'MOMO' | 'PAYPAL' | 'VIREMENT' | 'SERVICES' = 'MOMO';
-  private selectedServiceItem = 'Flyers / Design graphique (10 €+)';
-  private sendCurrency: 'EUR' | 'FCFA' | 'USD' = 'EUR';
-  private receiveCurrency: 'EUR' | 'FCFA' | 'USD' = 'FCFA';
-  private serviceType: ClientOrderService = 'MM_ENVOI';
-  private amountInput = 100;
+  // Montants par défaut des 3 cadres d'envoi
+  private momoAmount = 100;
+  private paypalAmount = 100;
+  private virementAmount = 100;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -128,66 +123,32 @@ export class ClientPortal {
     this.toastTimer = window.setTimeout(() => el.classList.add('hidden'), 4500);
   }
 
-  private computeOrderPreview(): {
-    direction: 'EUR_TO_CFA' | 'CFA_TO_EUR';
-    amountSent: number;
-    currencySent: string;
+  private computeCardPreview(
+    channel: 'MOMO' | 'PAYPAL' | 'VIREMENT',
+    amountEur: number
+  ): {
+    amountEur: number;
+    tranches: number;
     commissionEur: number;
-    netReceive: number;
-    currencyReceive: string;
+    netEur: number;
+    netFcfa: number;
   } {
-    const amt = Math.max(0, Number.isFinite(this.amountInput) ? this.amountInput : 0);
-
-    if (this.orderChannel === 'SERVICES') {
-      return {
-        direction: 'EUR_TO_CFA',
-        amountSent: amt,
-        currencySent: this.sendCurrency,
-        commissionEur: 0,
-        netReceive: amt,
-        currencyReceive: this.sendCurrency,
-      };
-    }
-
-    const cfaRate = this.orderDirection === 'RETRAIT' ? 660 : 650;
-    const usdToEur = 0.92; // 1 USD ≈ 0.92 EUR
-
-    // Équivalent brut en EUR pour calculer les tranches de 100 € (logique dashboard)
-    const grossEur =
-      this.sendCurrency === 'FCFA'
-        ? amt / cfaRate
-        : this.sendCurrency === 'USD'
-          ? amt * usdToEur
-          : amt;
-
-    const baseFee =
-      this.orderChannel === 'VIREMENT' ? 5 : this.orderChannel === 'PAYPAL' ? 6 : 3;
-    const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
-    const comm = tranches * baseFee;
-    const netEur = Math.max(0, Number((grossEur - comm).toFixed(2)));
-
-    let netReceive = netEur;
-    if (this.receiveCurrency === 'FCFA') {
-      netReceive = Math.round(netEur * 650);
-    } else if (this.receiveCurrency === 'USD') {
-      netReceive = Number((netEur / usdToEur).toFixed(2));
-    }
-
-    return {
-      direction: this.orderDirection === 'RETRAIT' ? 'CFA_TO_EUR' : 'EUR_TO_CFA',
-      amountSent: amt,
-      currencySent: this.sendCurrency,
-      commissionEur: comm,
-      netReceive,
-      currencyReceive: this.receiveCurrency,
-    };
+    const amt = Math.max(0, Number.isFinite(amountEur) ? amountEur : 0);
+    const baseFee = channel === 'VIREMENT' ? 5 : channel === 'PAYPAL' ? 6 : 3;
+    const tranches = amt > 0 ? Math.ceil(amt / 100) : 0;
+    const commissionEur = tranches * baseFee;
+    const netEur = Math.max(0, Number((amt - commissionEur).toFixed(2)));
+    const netFcfa = Math.round(netEur * 650);
+    return { amountEur: amt, tranches, commissionEur, netEur, netFcfa };
   }
 
   private render(): void {
     const inputCls =
       'w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white placeholder-blue-200/40 focus:border-amber-400 focus:outline-none';
     const labelCls = 'block text-xs font-bold uppercase tracking-wider text-blue-100/80 mb-1';
-    const preview = this.computeOrderPreview();
+    const momoPrev = this.computeCardPreview('MOMO', this.momoAmount);
+    const paypalPrev = this.computeCardPreview('PAYPAL', this.paypalAmount);
+    const virementPrev = this.computeCardPreview('VIREMENT', this.virementAmount);
 
     const totalOrders = this.orders.length;
     const inProgressOrders = this.orders.filter((o) =>
@@ -307,176 +268,248 @@ export class ClientPortal {
                 : ''
             }
 
-            <form id="client-order-form" class="space-y-4">
-              <!-- Opération : Envoi ou Retrait -->
-              <div class="grid grid-cols-2 gap-2">
-                <button type="button" data-order-dir="ENVOI" class="py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                  this.orderDirection === 'ENVOI'
-                    ? 'bg-amber-400 text-slate-950 border-amber-400 shadow'
-                    : 'bg-[#050d1f] text-blue-100 border-white/15 hover:border-amber-400/50'
-                }">📤 ENVOI</button>
-                <button type="button" data-order-dir="RETRAIT" class="py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
-                  this.orderDirection === 'RETRAIT'
-                    ? 'bg-amber-400 text-slate-950 border-amber-400 shadow'
-                    : 'bg-[#050d1f] text-blue-100 border-white/15 hover:border-amber-400/50'
-                }">📥 RETRAIT</button>
-              </div>
-
-              <!-- Canal / Formulaire -->
-              <div>
-                <label class="${labelCls}">Produit / Service à commander</label>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  ${(
-                    [
-                      ['MOMO', `📱 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} MoMo`],
-                      ['PAYPAL', `💳 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} PayPal`],
-                      ['VIREMENT', `🏦 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} Virement`],
-                      ['SERVICES', '🛎 Services'],
-                    ] as Array<['MOMO' | 'PAYPAL' | 'VIREMENT' | 'SERVICES', string]>
-                  )
-                    .map(
-                      ([ch, label]) => `
-                    <button type="button" data-order-channel="${ch}" class="py-2.5 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      this.orderChannel === ch
-                        ? 'bg-white text-slate-950 border-white shadow'
-                        : 'bg-[#050d1f] text-blue-100 border-white/15 hover:border-amber-400/50'
-                    }">${label}</button>
-                  `
-                    )
-                    .join('')}
-                </div>
-              </div>
-
-              ${
-                this.orderChannel === 'SERVICES'
-                  ? `
-                    <div>
-                      <label for="ord-service-item" class="${labelCls}">Service CHREOL EMPIRE *</label>
-                      <select id="ord-service-item" class="${inputCls}">
-                        ${[
-                          'Flyers / Design graphique (10 €+)',
-                          'Rédaction CV bilingue FR / ENG (10 €+)',
-                          'Réservation Vol / Hôtel (Sur devis)',
-                          'Autre service digital CHREOL EMPIRE',
-                        ]
-                          .map(
-                            (svc) =>
-                              `<option value="${esc(svc)}" ${this.selectedServiceItem === svc ? 'selected' : ''}>${esc(svc)}</option>`
-                          )
-                          .join('')}
-                      </select>
-                    </div>
-                  `
-                  : ''
-              }
-
-              <!-- Devises (EUR / CFA / USD pour MoMo ; EUR / CFA pour PayPal & Virement) -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label for="ord-send-currency" class="${labelCls}">Devise envoyée / déposée</label>
-                  <select id="ord-send-currency" class="${inputCls}">
-                    <option value="EUR" ${this.sendCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
-                    <option value="FCFA" ${this.sendCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
-                    ${this.orderChannel === 'MOMO' ? `<option value="USD" ${this.sendCurrency === 'USD' ? 'selected' : ''}>🇺🇸 USD ($)</option>` : ''}
-                  </select>
-                </div>
-                <div>
-                  <label for="ord-receive-currency" class="${labelCls}">Devise reçue</label>
-                  <select id="ord-receive-currency" class="${inputCls}">
-                    <option value="FCFA" ${this.receiveCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
-                    <option value="EUR" ${this.receiveCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
-                    ${this.orderChannel === 'MOMO' ? `<option value="USD" ${this.receiveCurrency === 'USD' ? 'selected' : ''}>🇺🇸 USD ($)</option>` : ''}
-                  </select>
-                </div>
-              </div>
-
-              <!-- Coordonnées client -->
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label for="ord-name" class="${labelCls}">Votre nom complet *</label>
-                  <input id="ord-name" type="text" required value="${esc(this.profile?.full_name ?? '')}" placeholder="Ex: Jean Mballa" class="${inputCls}" />
-                </div>
-                <div>
-                  <label for="ord-phone" class="${labelCls}">Votre téléphone WhatsApp *</label>
-                  <input id="ord-phone" type="tel" required value="${esc(this.profile?.phone ?? '')}" placeholder="+33612345678" class="${inputCls}" />
-                </div>
-              </div>
-
-              <div class="space-y-2">
-                <label class="inline-flex items-center gap-2 text-xs text-blue-100 cursor-pointer select-none">
-                  <input id="ord-wants-email" type="checkbox" ${this.ordWantsEmail ? 'checked' : ''} class="rounded border-amber-400/50 bg-[#050d1f] text-amber-400" />
-                  <span>Recevoir les confirmations &amp; suivis par email (email obligatoire si coché)</span>
-                </label>
-                <div>
-                  <label for="ord-email" class="${labelCls}">Adresse email ${this.ordWantsEmail ? '*' : '(optionnel)'}</label>
-                  <input id="ord-email" type="email" ${this.ordWantsEmail ? 'required' : ''} value="${esc(this.profile?.email ?? '')}" placeholder="vous@exemple.com" class="${inputCls}" />
-                </div>
-              </div>
-
-              ${
-                this.orderChannel === 'SERVICES'
-                  ? ''
-                  : `
-                    <!-- Bénéficiaire & Montant -->
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label for="ord-country" class="${labelCls}">Pays</label>
-                        <select id="ord-country" class="${inputCls}">
-                          ${COUNTRY_OPTIONS.map((c) => `<option value="${c.name}">${c.flag} ${c.name}</option>`).join('')}
-                        </select>
-                      </div>
-                      <div>
-                        <label for="ord-operator" class="${labelCls}">Opérateur / Banque</label>
-                        <input id="ord-operator" type="text" placeholder="Ex: Orange Money, MTN, Wave, IBAN..." class="${inputCls}" />
-                      </div>
-                    </div>
-
-                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label for="ord-ben-name" class="${labelCls}">Nom du bénéficiaire *</label>
-                        <input id="ord-ben-name" type="text" required placeholder="Nom complet du bénéficiaire" class="${inputCls}" />
-                      </div>
-                      <div>
-                        <label for="ord-ben-contact" class="${labelCls}">N° Mobile / IBAN / Email PayPal *</label>
-                        <input id="ord-ben-contact" type="text" required placeholder="+237... ou IBAN ou email" class="${inputCls}" />
-                      </div>
-                    </div>
-                  `
-              }
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                <div>
-                  <label for="ord-amount" class="${labelCls}">
-                    ${this.orderDirection === 'RETRAIT' ? `Montant déposé (${this.sendCurrency}) *` : `Montant envoyé (${this.sendCurrency}) *`}
-                  </label>
-                  <input id="ord-amount" type="number" min="1" step="any" required value="${this.amountInput}" class="${inputCls} font-bold text-base" />
-                </div>
-                <div class="rounded-xl border border-amber-400/35 bg-[#050d1f] p-3 text-xs space-y-1">
-                  <div class="flex justify-between text-blue-100/80">
-                    <span>Commission estimée</span>
-                    <strong class="text-amber-300" id="ord-preview-comm">${preview.commissionEur.toFixed(2)} €</strong>
+            <div class="space-y-6">
+              <!-- CADRE 1 : 📱 Envoi MoMo -->
+              <form id="form-envoi-momo" class="rounded-2xl border border-amber-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <h3 class="text-base font-extrabold text-white">📱 Envoi MoMo</h3>
+                    <p class="text-[11px] text-blue-100/70">Mobile Money · 1 € = 650 FCFA · Commission 3 € / tranche de 100 €</p>
                   </div>
-                  <div class="flex justify-between text-sm font-extrabold text-white">
-                    <span>Net à recevoir</span>
-                    <span class="text-emerald-400" id="ord-preview-net">${preview.netReceive.toLocaleString('fr-FR')} ${preview.currencyReceive}</span>
+                  <span class="px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold">3 € / 100 €</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Nom expéditeur (optionnel)</label>
+                    <input name="senderName" type="text" value="${esc(this.profile?.full_name ?? '')}" placeholder="Ex: Marc Dupont" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">WhatsApp expéditeur *</label>
+                    <input name="senderPhone" type="tel" required value="${esc(this.profile?.phone ?? '')}" placeholder="+33612345678" class="${inputCls}" />
                   </div>
                 </div>
-              </div>
 
-              <div>
-                <label for="ord-notes" class="${labelCls}">Instructions / Remarque (optionnel)</label>
-                <input id="ord-notes" type="text" placeholder="Précision utile pour notre équipe..." class="${inputCls}" />
-              </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Pays bénéficiaire *</label>
+                    <select name="mmCountry" class="${inputCls}">
+                      ${COUNTRY_OPTIONS.map((c) => `<option value="${c.name}">${c.flag} ${c.name}</option>`).join('')}
+                    </select>
+                  </div>
+                  <div>
+                    <label class="${labelCls}">Opérateur Mobile Money *</label>
+                    <select name="mmOperator" class="${inputCls}">
+                      <option value="Orange Money">Orange Money</option>
+                      <option value="MTN Mobile Money">MTN Mobile Money</option>
+                      <option value="Wave">Wave</option>
+                      <option value="Moov Money">Moov Money</option>
+                      <option value="Airtel Money">Airtel Money</option>
+                      <option value="Autre">Autre</option>
+                    </select>
+                  </div>
+                </div>
 
-              <div>
-                <label for="ord-proof" class="${labelCls}">Preuve de paiement (capture d'écran ou PDF, optionnel)</label>
-                <input id="ord-proof" type="file" accept="image/*,application/pdf" class="w-full text-xs text-blue-100 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-amber-400/20 file:text-amber-300 file:font-bold hover:file:bg-amber-400/30 cursor-pointer" />
-              </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Nom complet bénéficiaire *</label>
+                    <input name="benName" type="text" required placeholder="Ex: Jean Mballa" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">Téléphone bénéficiaire *</label>
+                    <input name="benPhone" type="tel" required placeholder="+237690000000" class="${inputCls}" />
+                  </div>
+                </div>
 
-              <button type="submit" class="w-full py-3.5 px-5 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:brightness-105 transition-all cursor-pointer">
-                ✅ Valider ma commande &amp; recevoir mon n° de suivi
-              </button>
-            </form>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label class="${labelCls}">Montant encaissé (€) *</label>
+                    <input id="momo-amount-input" name="amountEur" type="number" min="1" step="any" required value="${this.momoAmount}" class="${inputCls} font-bold text-base" />
+                  </div>
+                  <div class="rounded-xl border border-amber-400/35 bg-[#081229] p-3 text-xs space-y-1">
+                    <div class="flex justify-between text-blue-100/80">
+                      <span>Commission (3 € / tr.)</span>
+                      <strong class="text-amber-300" id="momo-preview-comm">${momoPrev.commissionEur.toFixed(2)} €</strong>
+                    </div>
+                    <div class="flex justify-between text-sm font-extrabold text-white">
+                      <span>Net à recevoir</span>
+                      <span class="text-emerald-400" id="momo-preview-net">${momoPrev.netFcfa.toLocaleString('fr-FR')} FCFA</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Email suivi (optionnel)</label>
+                    <input name="senderEmail" type="email" value="${esc(this.profile?.email ?? '')}" placeholder="vous@exemple.com" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">Preuve de paiement (optionnel)</label>
+                    <input name="proofFile" type="file" accept="image/*,application/pdf" class="w-full text-xs text-blue-100 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-amber-400/20 file:text-amber-300 file:font-bold cursor-pointer" />
+                  </div>
+                </div>
+
+                <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
+
+                <button type="submit" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:brightness-105 cursor-pointer">
+                  📱 Valider Envoi MoMo
+                </button>
+              </form>
+
+              <!-- CADRE 2 : 💳 Envoi PayPal -->
+              <form id="form-envoi-paypal" class="rounded-2xl border border-blue-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <h3 class="text-base font-extrabold text-white">💳 Envoi PayPal</h3>
+                    <p class="text-[11px] text-blue-100/70">Envoi direct PayPal · Commission 6 € / tranche de 100 €</p>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-blue-400/15 border border-blue-400/40 text-blue-300 text-[11px] font-extrabold">6 € / 100 €</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Nom expéditeur (optionnel)</label>
+                    <input name="senderName" type="text" value="${esc(this.profile?.full_name ?? '')}" placeholder="Ex: Marc Dupont" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">WhatsApp expéditeur *</label>
+                    <input name="senderPhone" type="tel" required value="${esc(this.profile?.phone ?? '')}" placeholder="+33612345678" class="${inputCls}" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="${labelCls}">Nom bénéficiaire (optionnel)</label>
+                  <input name="benName" type="text" placeholder="Ex: Claire Ndi" class="${inputCls}" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label class="${labelCls}">Type identifiant *</label>
+                    <select name="ppType" class="${inputCls}">
+                      <option value="email">Email</option>
+                      <option value="phone">Téléphone</option>
+                      <option value="paypal_me">PayPal.me</option>
+                      <option value="direct_link">Lien direct</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label class="${labelCls}">Identifiant PayPal bénéficiaire *</label>
+                    <input name="ppValue" type="text" required placeholder="claire@gmail.com ou paypal.me/claire" class="${inputCls}" />
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label class="${labelCls}">Montant encaissé (€) *</label>
+                    <input id="paypal-amount-input" name="amountEur" type="number" min="1" step="any" required value="${this.paypalAmount}" class="${inputCls} font-bold text-base" />
+                  </div>
+                  <div class="rounded-xl border border-blue-400/35 bg-[#081229] p-3 text-xs space-y-1">
+                    <div class="flex justify-between text-blue-100/80">
+                      <span>Commission (6 € / tr.)</span>
+                      <strong class="text-amber-300" id="paypal-preview-comm">${paypalPrev.commissionEur.toFixed(2)} €</strong>
+                    </div>
+                    <div class="flex justify-between text-sm font-extrabold text-white">
+                      <span>Net envoyé PayPal</span>
+                      <span class="text-emerald-400" id="paypal-preview-net">${paypalPrev.netEur.toLocaleString('fr-FR')} €</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Email suivi (optionnel)</label>
+                    <input name="senderEmail" type="email" value="${esc(this.profile?.email ?? '')}" placeholder="vous@exemple.com" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">Preuve de paiement (optionnel)</label>
+                    <input name="proofFile" type="file" accept="image/*,application/pdf" class="w-full text-xs text-blue-100 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-blue-400/20 file:text-blue-300 file:font-bold cursor-pointer" />
+                  </div>
+                </div>
+
+                <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
+
+                <button type="submit" class="w-full py-3 px-4 rounded-xl bg-white hover:bg-blue-50 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer">
+                  💳 Valider Envoi PayPal
+                </button>
+              </form>
+
+              <!-- CADRE 3 : 🏦 Envoi Virement -->
+              <form id="form-envoi-virement" class="rounded-2xl border border-emerald-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl">
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                  <div>
+                    <h3 class="text-base font-extrabold text-white">🏦 Envoi Virement</h3>
+                    <p class="text-[11px] text-blue-100/70">Virement Bancaire IBAN / BIC · Commission 5 € / tranche de 100 €</p>
+                  </div>
+                  <span class="px-2.5 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-extrabold">5 € / 100 €</span>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Nom expéditeur (optionnel)</label>
+                    <input name="senderName" type="text" value="${esc(this.profile?.full_name ?? '')}" placeholder="Ex: Marc Dupont" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">WhatsApp expéditeur *</label>
+                    <input name="senderPhone" type="tel" required value="${esc(this.profile?.phone ?? '')}" placeholder="+33612345678" class="${inputCls}" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="${labelCls}">Nom complet bénéficiaire *</label>
+                  <input name="benName" type="text" required placeholder="Ex: Société / Nom complet" class="${inputCls}" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Numéro IBAN *</label>
+                    <input name="virIban" type="text" required placeholder="CM2110002000300040005000678" class="${inputCls} font-mono uppercase" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">Code BIC / SWIFT *</label>
+                    <input name="virBic" type="text" required placeholder="AFRICMCX" class="${inputCls} font-mono uppercase" />
+                  </div>
+                </div>
+
+                <div>
+                  <label class="${labelCls}">Banque (optionnel)</label>
+                  <input name="virBank" type="text" placeholder="Ex: Afriland First Bank" class="${inputCls}" />
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                  <div>
+                    <label class="${labelCls}">Montant encaissé (€) *</label>
+                    <input id="virement-amount-input" name="amountEur" type="number" min="1" step="any" required value="${this.virementAmount}" class="${inputCls} font-bold text-base" />
+                  </div>
+                  <div class="rounded-xl border border-emerald-400/35 bg-[#081229] p-3 text-xs space-y-1">
+                    <div class="flex justify-between text-blue-100/80">
+                      <span>Commission (5 € / tr.)</span>
+                      <strong class="text-amber-300" id="virement-preview-comm">${virementPrev.commissionEur.toFixed(2)} €</strong>
+                    </div>
+                    <div class="flex justify-between text-sm font-extrabold text-white">
+                      <span>Net viré</span>
+                      <span class="text-emerald-400" id="virement-preview-net">${virementPrev.netEur.toLocaleString('fr-FR')} €</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label class="${labelCls}">Email suivi (optionnel)</label>
+                    <input name="senderEmail" type="email" value="${esc(this.profile?.email ?? '')}" placeholder="vous@exemple.com" class="${inputCls}" />
+                  </div>
+                  <div>
+                    <label class="${labelCls}">Preuve de paiement (optionnel)</label>
+                    <input name="proofFile" type="file" accept="image/*,application/pdf" class="w-full text-xs text-blue-100 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-400/20 file:text-emerald-300 file:font-bold cursor-pointer" />
+                  </div>
+                </div>
+
+                <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
+
+                <button type="submit" class="w-full py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer">
+                  🏦 Valider Envoi Virement
+                </button>
+              </form>
+            </div>
           </section>
 
           <!-- Colonne Droite : Compte Client (1er sur mobile, droite sur desktop) -->
@@ -887,153 +920,103 @@ export class ClientPortal {
       this.initGoogleButton();
     });
 
-    const syncServiceTypeAndDefaults = () => {
-      if (this.orderChannel === 'SERVICES') {
-        this.serviceType = 'MM_ENVOI';
-        if (this.sendCurrency === 'USD') this.sendCurrency = 'EUR';
-        this.receiveCurrency = this.sendCurrency;
-        this.amountInput = this.sendCurrency === 'FCFA' ? 6500 : 10;
-        return;
-      }
-      if (this.orderChannel === 'MOMO') {
-        this.serviceType = this.orderDirection === 'RETRAIT' ? 'MM_RETRAIT' : 'MM_ENVOI';
-      } else {
-        this.serviceType = this.orderChannel;
-        if (this.sendCurrency === 'USD') this.sendCurrency = 'EUR';
-        if (this.receiveCurrency === 'USD') this.receiveCurrency = 'FCFA';
-      }
-      this.amountInput = this.sendCurrency === 'FCFA' ? 66000 : 100;
+    const bindAmountLive = (
+      inputSel: string,
+      channel: 'MOMO' | 'PAYPAL' | 'VIREMENT',
+      commSel: string,
+      netSel: string
+    ) => {
+      this.root.querySelector<HTMLInputElement>(inputSel)?.addEventListener('input', (e) => {
+        const val = Number.parseFloat((e.target as HTMLInputElement).value) || 0;
+        if (channel === 'MOMO') this.momoAmount = val;
+        if (channel === 'PAYPAL') this.paypalAmount = val;
+        if (channel === 'VIREMENT') this.virementAmount = val;
+        const p = this.computeCardPreview(channel, val);
+        const commEl = this.root.querySelector(commSel);
+        const netEl = this.root.querySelector(netSel);
+        if (commEl) commEl.textContent = `${p.commissionEur.toFixed(2)} €`;
+        if (netEl) {
+          netEl.textContent =
+            channel === 'MOMO'
+              ? `${p.netFcfa.toLocaleString('fr-FR')} FCFA`
+              : `${p.netEur.toLocaleString('fr-FR')} €`;
+        }
+      });
     };
 
-    // Choix Envoi / Retrait
-    this.root.querySelectorAll<HTMLButtonElement>('[data-order-dir]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const dir = btn.dataset.orderDir as 'ENVOI' | 'RETRAIT' | undefined;
-        if (!dir) return;
-        this.orderDirection = dir;
-        if (dir === 'RETRAIT') {
-          this.sendCurrency = 'FCFA';
-          this.receiveCurrency = 'EUR';
-        } else {
-          this.sendCurrency = 'EUR';
-          this.receiveCurrency = 'FCFA';
-        }
-        syncServiceTypeAndDefaults();
-        this.render();
-        this.bindEvents();
-        this.initGoogleButton();
-      });
-    });
+    bindAmountLive('#momo-amount-input', 'MOMO', '#momo-preview-comm', '#momo-preview-net');
+    bindAmountLive('#paypal-amount-input', 'PAYPAL', '#paypal-preview-comm', '#paypal-preview-net');
+    bindAmountLive('#virement-amount-input', 'VIREMENT', '#virement-preview-comm', '#virement-preview-net');
 
-    // Choix canal (MoMo / PayPal / Virement / Services)
-    this.root.querySelectorAll<HTMLButtonElement>('[data-order-channel]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const ch = btn.dataset.orderChannel as 'MOMO' | 'PAYPAL' | 'VIREMENT' | 'SERVICES' | undefined;
-        if (!ch) return;
-        this.orderChannel = ch;
-        syncServiceTypeAndDefaults();
-        this.render();
-        this.bindEvents();
-        this.initGoogleButton();
-      });
-    });
+    const submitChannelOrder = async (
+      form: HTMLFormElement,
+      channel: 'MOMO' | 'PAYPAL' | 'VIREMENT'
+    ) => {
+      const fd = new FormData(form);
+      const senderPhone = String(fd.get('senderPhone') ?? '').trim();
+      const senderName = String(fd.get('senderName') ?? '').trim() || senderPhone;
+      const senderEmail = String(fd.get('senderEmail') ?? '').trim();
+      const amountEur = Number.parseFloat(String(fd.get('amountEur') ?? '0')) || 0;
+      const notes = String(fd.get('notes') ?? '').trim();
+      const proofFile = form.querySelector<HTMLInputElement>('input[name="proofFile"]')?.files?.[0] ?? null;
 
-    this.root.querySelector<HTMLSelectElement>('#ord-service-item')?.addEventListener('change', (e) => {
-      this.selectedServiceItem = (e.target as HTMLSelectElement).value;
-    });
-
-    // Devises envoi & réception
-    this.root.querySelector<HTMLSelectElement>('#ord-send-currency')?.addEventListener('change', (e) => {
-      this.sendCurrency = (e.target as HTMLSelectElement).value as 'EUR' | 'FCFA' | 'USD';
-      this.amountInput = this.sendCurrency === 'FCFA' ? 66000 : 100;
-      this.render();
-      this.bindEvents();
-      this.initGoogleButton();
-    });
-
-    this.root.querySelector<HTMLSelectElement>('#ord-receive-currency')?.addEventListener('change', (e) => {
-      this.receiveCurrency = (e.target as HTMLSelectElement).value as 'EUR' | 'FCFA' | 'USD';
-      this.render();
-      this.bindEvents();
-      this.initGoogleButton();
-    });
-
-    // Calcul live montant commande
-    this.root.querySelector<HTMLInputElement>('#ord-amount')?.addEventListener('input', (e) => {
-      this.amountInput = Number.parseFloat((e.target as HTMLInputElement).value) || 0;
-      const p = this.computeOrderPreview();
-      const commEl = this.root.querySelector('#ord-preview-comm');
-      const netEl = this.root.querySelector('#ord-preview-net');
-      if (commEl) commEl.textContent = `${p.commissionEur.toFixed(2)} €`;
-      if (netEl) netEl.textContent = `${p.netReceive.toLocaleString('fr-FR')} ${p.currencyReceive}`;
-    });
-
-    // Checkbox email suivi sur commande
-    this.root.querySelector<HTMLInputElement>('#ord-wants-email')?.addEventListener('change', (e) => {
-      this.ordWantsEmail = (e.target as HTMLInputElement).checked;
-      const emailEl = this.root.querySelector<HTMLInputElement>('#ord-email');
-      if (emailEl) {
-        emailEl.required = this.ordWantsEmail;
-      }
-    });
-
-    // Soumission commande
-    this.root.querySelector('#client-order-form')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const name = this.root.querySelector<HTMLInputElement>('#ord-name')?.value.trim() ?? '';
-      const phone = this.root.querySelector<HTMLInputElement>('#ord-phone')?.value.trim() ?? '';
-      const email = this.root.querySelector<HTMLInputElement>('#ord-email')?.value.trim() ?? '';
-      const country = this.root.querySelector<HTMLSelectElement>('#ord-country')?.value ?? '';
-      const operatorName =
-        this.orderChannel === 'SERVICES'
-          ? `SERVICE: ${this.selectedServiceItem}`
-          : this.root.querySelector<HTMLInputElement>('#ord-operator')?.value.trim() ?? '';
-      const benName =
-        this.orderChannel === 'SERVICES'
-          ? this.selectedServiceItem
-          : this.root.querySelector<HTMLInputElement>('#ord-ben-name')?.value.trim() ?? '';
-      const benContact =
-        this.orderChannel === 'SERVICES'
-          ? phone
-          : this.root.querySelector<HTMLInputElement>('#ord-ben-contact')?.value.trim() ?? '';
-      const notesRaw = this.root.querySelector<HTMLInputElement>('#ord-notes')?.value.trim() ?? '';
-      const opTag =
-        this.orderChannel === 'SERVICES'
-          ? `[SERVICE: ${this.selectedServiceItem}]`
-          : this.orderChannel !== 'MOMO'
-            ? `[${this.orderDirection} ${this.orderChannel}]`
-            : '';
-      const notes = [opTag, notesRaw].filter(Boolean).join(' ');
-      const proofFile = this.root.querySelector<HTMLInputElement>('#ord-proof')?.files?.[0] ?? null;
-      const p = this.computeOrderPreview();
-
-      if (!name || !phone || p.amountSent <= 0) {
-        this.showToast('Veuillez remplir votre nom, téléphone et montant.', 'error');
+      if (!senderPhone || amountEur <= 0) {
+        this.showToast('Veuillez renseigner votre WhatsApp et un montant valide.', 'error');
         return;
       }
-      if (this.ordWantsEmail && !email) {
-        this.showToast('Adresse email obligatoire si vous souhaitez recevoir le suivi par email.', 'error');
-        return;
+
+      const p = this.computeCardPreview(channel, amountEur);
+      let serviceType: ClientOrderService = 'MM_ENVOI';
+      let country = 'International';
+      let operatorName = '';
+      let beneficiaryName = '';
+      let beneficiaryContact = '';
+      let netReceive = p.netEur;
+      let currencyReceive = 'EUR';
+      let extraNotes = notes;
+
+      if (channel === 'MOMO') {
+        serviceType = 'MM_ENVOI';
+        country = String(fd.get('mmCountry') ?? 'Cameroun');
+        operatorName = String(fd.get('mmOperator') ?? 'Orange Money');
+        beneficiaryName = String(fd.get('benName') ?? '').trim();
+        beneficiaryContact = String(fd.get('benPhone') ?? '').trim();
+        netReceive = p.netFcfa;
+        currencyReceive = 'FCFA';
+      } else if (channel === 'PAYPAL') {
+        serviceType = 'PAYPAL';
+        const ppType = String(fd.get('ppType') ?? 'email');
+        operatorName = `PayPal (${ppType})`;
+        beneficiaryName = String(fd.get('benName') ?? '').trim() || 'Bénéficiaire PayPal';
+        beneficiaryContact = String(fd.get('ppValue') ?? '').trim();
+      } else {
+        serviceType = 'VIREMENT';
+        const bic = String(fd.get('virBic') ?? '').trim().toUpperCase();
+        const bank = String(fd.get('virBank') ?? '').trim();
+        operatorName = bank ? `${bank} (BIC: ${bic})` : `BIC: ${bic}`;
+        beneficiaryName = String(fd.get('benName') ?? '').trim();
+        beneficiaryContact = String(fd.get('virIban') ?? '').trim().toUpperCase();
+        extraNotes = [`BIC: ${bic}`, bank ? `Banque: ${bank}` : '', notes].filter(Boolean).join(' | ');
       }
 
       try {
         const order = await createClientOrder({
           clientId: this.profile?.id ?? null,
-          clientName: name,
-          clientPhone: phone,
-          clientEmail: email || undefined,
-          direction: p.direction,
-          serviceType: this.serviceType,
+          clientName: senderName,
+          clientPhone: senderPhone,
+          clientEmail: senderEmail || undefined,
+          direction: 'EUR_TO_CFA',
+          serviceType,
           country,
           operatorName,
-          beneficiaryName: benName,
-          beneficiaryContact: benContact,
-          amountSent: p.amountSent,
-          currencySent: p.currencySent,
+          beneficiaryName,
+          beneficiaryContact,
+          amountSent: p.amountEur,
+          currencySent: 'EUR',
           commissionEur: p.commissionEur,
-          netReceive: p.netReceive,
-          currencyReceive: p.currencyReceive,
-          notes,
+          netReceive,
+          currencyReceive,
+          notes: extraNotes,
           proofFile,
         });
         this.lastCreatedOrder = order;
@@ -1044,10 +1027,24 @@ export class ClientPortal {
         }
         this.render();
         this.bindEvents();
+        this.initGoogleButton();
         this.showToast(`Commande ${order.order_number} créée avec succès !`);
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : 'Erreur création commande', 'error');
       }
+    };
+
+    this.root.querySelector<HTMLFormElement>('#form-envoi-momo')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void submitChannelOrder(e.currentTarget as HTMLFormElement, 'MOMO');
+    });
+    this.root.querySelector<HTMLFormElement>('#form-envoi-paypal')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void submitChannelOrder(e.currentTarget as HTMLFormElement, 'PAYPAL');
+    });
+    this.root.querySelector<HTMLFormElement>('#form-envoi-virement')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void submitChannelOrder(e.currentTarget as HTMLFormElement, 'VIREMENT');
     });
 
     // Mode auth
