@@ -79,6 +79,10 @@ export class ClientPortal {
   private ordWantsEmail = false;
 
   // État formulaire de commande
+  private orderDirection: 'ENVOI' | 'RETRAIT' = 'ENVOI';
+  private orderChannel: 'MOMO' | 'PAYPAL' | 'VIREMENT' = 'MOMO';
+  private sendCurrency: 'EUR' | 'FCFA' | 'USD' = 'EUR';
+  private receiveCurrency: 'EUR' | 'FCFA' | 'USD' = 'FCFA';
   private serviceType: ClientOrderService = 'MM_ENVOI';
   private amountInput = 100;
 
@@ -132,46 +136,37 @@ export class ClientPortal {
     currencyReceive: string;
   } {
     const amt = Math.max(0, Number.isFinite(this.amountInput) ? this.amountInput : 0);
+    const cfaRate = this.orderDirection === 'RETRAIT' ? 660 : 650;
+    const usdToEur = 0.92; // 1 USD ≈ 0.92 EUR
 
-    if (this.serviceType === 'MM_RETRAIT') {
-      const grossEur = amt / 660;
-      const comm = getCommission(grossEur);
-      const netEur = Math.max(0, Math.floor(grossEur - comm));
-      return {
-        direction: 'CFA_TO_EUR',
-        amountSent: amt,
-        currencySent: 'FCFA',
-        commissionEur: comm,
-        netReceive: netEur,
-        currencyReceive: 'EUR',
-      };
-    }
+    // Équivalent brut en EUR pour calculer les tranches de 100 € (logique dashboard)
+    const grossEur =
+      this.sendCurrency === 'FCFA'
+        ? amt / cfaRate
+        : this.sendCurrency === 'USD'
+          ? amt * usdToEur
+          : amt;
 
     const baseFee =
-      this.serviceType === 'VIREMENT' ? 5 : this.serviceType === 'PAYPAL' ? 6 : 3;
-    const tranches = amt > 0 ? Math.ceil(amt / 100) : 0;
+      this.orderChannel === 'VIREMENT' ? 5 : this.orderChannel === 'PAYPAL' ? 6 : 3;
+    const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
     const comm = tranches * baseFee;
-    const netEur = Math.max(0, Number((amt - comm).toFixed(2)));
-    const netFcfa = Math.round(netEur * 650);
+    const netEur = Math.max(0, Number((grossEur - comm).toFixed(2)));
 
-    if (this.serviceType === 'MM_ENVOI') {
-      return {
-        direction: 'EUR_TO_CFA',
-        amountSent: amt,
-        currencySent: 'EUR',
-        commissionEur: comm,
-        netReceive: netFcfa,
-        currencyReceive: 'FCFA',
-      };
+    let netReceive = netEur;
+    if (this.receiveCurrency === 'FCFA') {
+      netReceive = Math.round(netEur * 650);
+    } else if (this.receiveCurrency === 'USD') {
+      netReceive = Number((netEur / usdToEur).toFixed(2));
     }
 
     return {
-      direction: 'EUR_TO_CFA',
+      direction: this.orderDirection === 'RETRAIT' ? 'CFA_TO_EUR' : 'EUR_TO_CFA',
       amountSent: amt,
-      currencySent: 'EUR',
+      currencySent: this.sendCurrency,
       commissionEur: comm,
-      netReceive: netEur,
-      currencyReceive: 'EUR',
+      netReceive,
+      currencyReceive: this.receiveCurrency,
     };
   }
 
@@ -294,28 +289,61 @@ export class ClientPortal {
             }
 
             <form id="client-order-form" class="space-y-4">
-              <!-- Service -->
+              <!-- Opération : Envoi ou Retrait -->
+              <div class="grid grid-cols-2 gap-2">
+                <button type="button" data-order-dir="ENVOI" class="py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                  this.orderDirection === 'ENVOI'
+                    ? 'bg-amber-400 text-slate-950 border-amber-400 shadow'
+                    : 'bg-[#050d1f] text-blue-100 border-white/15 hover:border-amber-400/50'
+                }">📤 ENVOI</button>
+                <button type="button" data-order-dir="RETRAIT" class="py-2.5 px-3 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                  this.orderDirection === 'RETRAIT'
+                    ? 'bg-amber-400 text-slate-950 border-amber-400 shadow'
+                    : 'bg-[#050d1f] text-blue-100 border-white/15 hover:border-amber-400/50'
+                }">📥 RETRAIT</button>
+              </div>
+
+              <!-- Canal / Formulaire -->
               <div>
-                <label class="${labelCls}">Service souhaité</label>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <label class="${labelCls}">Canal (${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'})</label>
+                <div class="grid grid-cols-3 gap-2">
                   ${(
                     [
-                      ['MM_ENVOI', '📱 Envoi MoMo'],
-                      ['MM_RETRAIT', '📲 Retrait MoMo'],
-                      ['VIREMENT', '🏦 Virement'],
-                      ['PAYPAL', '💳 PayPal'],
-                    ] as Array<[ClientOrderService, string]>
+                      ['MOMO', `📱 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} MoMo`],
+                      ['PAYPAL', `💳 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} PayPal`],
+                      ['VIREMENT', `🏦 ${this.orderDirection === 'ENVOI' ? 'Envoi' : 'Retrait'} Virement`],
+                    ] as Array<['MOMO' | 'PAYPAL' | 'VIREMENT', string]>
                   )
                     .map(
-                      ([svc, label]) => `
-                    <button type="button" data-order-svc="${svc}" class="py-2.5 px-2.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                      this.serviceType === svc
-                        ? 'bg-amber-400 text-slate-950 border-amber-400 shadow'
+                      ([ch, label]) => `
+                    <button type="button" data-order-channel="${ch}" class="py-2.5 px-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                      this.orderChannel === ch
+                        ? 'bg-white text-slate-950 border-white shadow'
                         : 'bg-[#050d1f] text-blue-100 border-white/15 hover:border-amber-400/50'
                     }">${label}</button>
                   `
                     )
                     .join('')}
+                </div>
+              </div>
+
+              <!-- Devises (EUR / CFA / USD pour MoMo ; EUR / CFA pour PayPal & Virement) -->
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="ord-send-currency" class="${labelCls}">Devise envoyée / déposée</label>
+                  <select id="ord-send-currency" class="${inputCls}">
+                    <option value="EUR" ${this.sendCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
+                    <option value="FCFA" ${this.sendCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
+                    ${this.orderChannel === 'MOMO' ? `<option value="USD" ${this.sendCurrency === 'USD' ? 'selected' : ''}>🇺🇸 USD ($)</option>` : ''}
+                  </select>
+                </div>
+                <div>
+                  <label for="ord-receive-currency" class="${labelCls}">Devise reçue</label>
+                  <select id="ord-receive-currency" class="${inputCls}">
+                    <option value="FCFA" ${this.receiveCurrency === 'FCFA' ? 'selected' : ''}>🇨🇲 CFA (FCFA)</option>
+                    <option value="EUR" ${this.receiveCurrency === 'EUR' ? 'selected' : ''}>🇪🇺 EUR (€)</option>
+                    ${this.orderChannel === 'MOMO' ? `<option value="USD" ${this.receiveCurrency === 'USD' ? 'selected' : ''}>🇺🇸 USD ($)</option>` : ''}
+                  </select>
                 </div>
               </div>
 
@@ -370,7 +398,7 @@ export class ClientPortal {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 <div>
                   <label for="ord-amount" class="${labelCls}">
-                    ${this.serviceType === 'MM_RETRAIT' ? 'Montant déposé (FCFA) *' : 'Montant envoyé (€) *'}
+                    ${this.orderDirection === 'RETRAIT' ? `Montant déposé (${this.sendCurrency}) *` : `Montant envoyé (${this.sendCurrency}) *`}
                   </label>
                   <input id="ord-amount" type="number" min="1" step="any" required value="${this.amountInput}" class="${inputCls} font-bold text-base" />
                 </div>
@@ -810,17 +838,64 @@ export class ClientPortal {
       this.initGoogleButton();
     });
 
-    // Choix service commande
-    this.root.querySelectorAll<HTMLButtonElement>('[data-order-svc]').forEach((btn) => {
+    const syncServiceTypeAndDefaults = () => {
+      if (this.orderChannel === 'MOMO') {
+        this.serviceType = this.orderDirection === 'RETRAIT' ? 'MM_RETRAIT' : 'MM_ENVOI';
+      } else {
+        this.serviceType = this.orderChannel;
+        if (this.sendCurrency === 'USD') this.sendCurrency = 'EUR';
+        if (this.receiveCurrency === 'USD') this.receiveCurrency = 'FCFA';
+      }
+      this.amountInput = this.sendCurrency === 'FCFA' ? 66000 : 100;
+    };
+
+    // Choix Envoi / Retrait
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-dir]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const svc = btn.dataset.orderSvc as ClientOrderService | undefined;
-        if (!svc) return;
-        this.serviceType = svc;
-        this.amountInput = svc === 'MM_RETRAIT' ? 66000 : 100;
+        const dir = btn.dataset.orderDir as 'ENVOI' | 'RETRAIT' | undefined;
+        if (!dir) return;
+        this.orderDirection = dir;
+        if (dir === 'RETRAIT') {
+          this.sendCurrency = 'FCFA';
+          this.receiveCurrency = 'EUR';
+        } else {
+          this.sendCurrency = 'EUR';
+          this.receiveCurrency = 'FCFA';
+        }
+        syncServiceTypeAndDefaults();
         this.render();
         this.bindEvents();
         this.initGoogleButton();
       });
+    });
+
+    // Choix canal (MoMo / PayPal / Virement)
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-channel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const ch = btn.dataset.orderChannel as 'MOMO' | 'PAYPAL' | 'VIREMENT' | undefined;
+        if (!ch) return;
+        this.orderChannel = ch;
+        syncServiceTypeAndDefaults();
+        this.render();
+        this.bindEvents();
+        this.initGoogleButton();
+      });
+    });
+
+    // Devises envoi & réception
+    this.root.querySelector<HTMLSelectElement>('#ord-send-currency')?.addEventListener('change', (e) => {
+      this.sendCurrency = (e.target as HTMLSelectElement).value as 'EUR' | 'FCFA' | 'USD';
+      this.amountInput = this.sendCurrency === 'FCFA' ? 66000 : 100;
+      this.render();
+      this.bindEvents();
+      this.initGoogleButton();
+    });
+
+    this.root.querySelector<HTMLSelectElement>('#ord-receive-currency')?.addEventListener('change', (e) => {
+      this.receiveCurrency = (e.target as HTMLSelectElement).value as 'EUR' | 'FCFA' | 'USD';
+      this.render();
+      this.bindEvents();
+      this.initGoogleButton();
     });
 
     // Calcul live montant commande
@@ -852,7 +927,12 @@ export class ClientPortal {
       const operatorName = this.root.querySelector<HTMLInputElement>('#ord-operator')?.value.trim() ?? '';
       const benName = this.root.querySelector<HTMLInputElement>('#ord-ben-name')?.value.trim() ?? '';
       const benContact = this.root.querySelector<HTMLInputElement>('#ord-ben-contact')?.value.trim() ?? '';
-      const notes = this.root.querySelector<HTMLInputElement>('#ord-notes')?.value.trim() ?? '';
+      const notesRaw = this.root.querySelector<HTMLInputElement>('#ord-notes')?.value.trim() ?? '';
+      const opTag =
+        this.orderChannel !== 'MOMO'
+          ? `[${this.orderDirection} ${this.orderChannel}]`
+          : '';
+      const notes = [opTag, notesRaw].filter(Boolean).join(' ');
       const proofFile = this.root.querySelector<HTMLInputElement>('#ord-proof')?.files?.[0] ?? null;
       const p = this.computeOrderPreview();
 
