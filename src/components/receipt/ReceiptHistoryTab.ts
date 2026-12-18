@@ -1,11 +1,36 @@
-import type { ReceiptStatus, SupabaseReceiptRow } from '@/types/receipt';
+import type { ReceiptServiceType, ReceiptStatus, SupabaseReceiptRow } from '@/types/receipt';
 import { STATUS_META } from '@/components/receipt/StatusBadge';
+import { resolveReceiptServiceType } from '@/services/receiptAnalytics';
 
 export interface HistoryFilters {
   query: string;
   date: string;
   status: ReceiptStatus | 'ALL';
+  serviceType: ReceiptServiceType | 'ALL';
 }
+
+const SERVICE_BADGE: Record<ReceiptServiceType, { label: string; cls: string }> = {
+  MM_ENVOI: {
+    label: 'Envoi MM',
+    cls: 'bg-amber-500/15 text-amber-300 border-amber-500/40',
+  },
+  MM_RETRAIT: {
+    label: 'Retrait MM',
+    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
+  },
+  PAYPAL: {
+    label: 'PayPal',
+    cls: 'bg-purple-500/15 text-purple-300 border-purple-500/40',
+  },
+  B2B: {
+    label: 'B2B',
+    cls: 'bg-zinc-200/15 text-zinc-200 border-zinc-400/40',
+  },
+  VIREMENT: {
+    label: 'Virement',
+    cls: 'bg-blue-500/15 text-blue-300 border-blue-500/40',
+  },
+};
 
 function escapeHtml(text: string): string {
   return text
@@ -31,15 +56,17 @@ export function filterSupabaseReceipts(
   const q = filters.query.trim().toLowerCase();
   return rows.filter((row) => {
     if (filters.status !== 'ALL' && row.status !== filters.status) return false;
+    if (filters.serviceType !== 'ALL' && resolveReceiptServiceType(row) !== filters.serviceType) {
+      return false;
+    }
     if (filters.date && !row.created_at.startsWith(filters.date)) return false;
     if (q) {
-      // Recherche globale sur toutes les informations de la facture :
-      // code confidentiel, email, téléphone, n° commande, pays, banque émettrice, n° transaction, bénéficiaire...
       const fullPayload = [
         row.receipt_number,
         row.control_code,
         row.status,
         row.service_executant,
+        row.duplicate_note ?? '',
         row.canal,
         row.sender_name ?? '',
         row.sender_phone,
@@ -64,16 +91,23 @@ export function renderHistoryTab(
 ): string {
   const filtered = filterSupabaseReceipts(rows, filters);
 
+  const servicePill = (val: ReceiptServiceType | 'ALL', label: string) =>
+    `<button type="button" data-history-service="${val}" class="px-3 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+      filters.serviceType === val
+        ? 'bg-white text-[#0B0B0D] border-white'
+        : 'bg-[#120E0C] text-zinc-300 border-[#27272A] hover:border-zinc-500'
+    }">${label}</button>`;
+
   return `
-    <div class="bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 space-y-4 shadow-xl">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#C59A4A]/20 pb-3">
+    <div class="bg-[#141418] border border-[#27272A] rounded-2xl p-5 space-y-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
         <div>
-          <h2 class="text-base font-extrabold text-[#C59A4A]">Historique Supabase (table <code>receipts</code>)</h2>
-          <p class="text-xs text-[#E8D8B8]/70">
+          <h2 class="text-base font-extrabold text-white">Historique unifié Supabase (tous services)</h2>
+          <p class="text-xs text-zinc-400">
             ${
               supabaseConfigured
-                ? `${filtered.length} reçu(s) affiché(s) sur ${rows.length} chargé(s) depuis Supabase`
-                : 'Supabase non configuré — renseignez URL et clé anon dans Paramètres.'
+                ? `${filtered.length} reçu(s) affiché(s) sur ${rows.length} enregistré(s)`
+                : 'Supabase non configuré — vérifiez Paramètres.'
             }
           </p>
         </div>
@@ -87,29 +121,40 @@ export function renderHistoryTab(
         </div>
       </div>
 
-      <!-- Filtres -->
+      <!-- Filtres rapides par service -->
+      <div class="flex flex-wrap gap-2">
+        ${servicePill('ALL', 'Tous')}
+        ${servicePill('MM_ENVOI', 'Envoi Mobile Money')}
+        ${servicePill('MM_RETRAIT', 'Retrait Mobile Money')}
+        ${servicePill('PAYPAL', 'PayPal')}
+        ${servicePill('B2B', 'B2B')}
+        ${servicePill('VIREMENT', 'Virement')}
+      </div>
+
+      <!-- Filtres recherche / date / état -->
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <input
           id="history-filter-query"
           type="text"
           value="${escapeHtml(filters.query)}"
           placeholder="Rechercher code confidentiel, email, tél, n° commande, pays, banque..."
-          class="rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none"
+          class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-[#C59A4A] focus:outline-none"
         />
         <input
           id="history-filter-date"
           type="date"
           value="${escapeHtml(filters.date)}"
-          class="rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
+          class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
         />
         <select
           id="history-filter-status"
-          class="rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
+          class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
         >
           <option value="ALL" ${filters.status === 'ALL' ? 'selected' : ''}>Tous les états</option>
           <option value="ENCAISSE" ${filters.status === 'ENCAISSE' ? 'selected' : ''}>Encaissé</option>
           <option value="EN_COURS" ${filters.status === 'EN_COURS' ? 'selected' : ''}>En cours</option>
           <option value="ENVOYE" ${filters.status === 'ENVOYE' ? 'selected' : ''}>Envoyé</option>
+          <option value="PAYE" ${filters.status === 'PAYE' ? 'selected' : ''}>Payé (décaissé)</option>
           <option value="ANNULE" ${filters.status === 'ANNULE' ? 'selected' : ''}>Annulé</option>
         </select>
       </div>
@@ -117,38 +162,49 @@ export function renderHistoryTab(
       <!-- Liste -->
       ${
         filtered.length === 0
-          ? `<div class="py-10 text-center text-sm text-[#E8D8B8]/60 border border-dashed border-[#C59A4A]/25 rounded-xl">
+          ? `<div class="py-10 text-center text-sm text-zinc-500 border border-dashed border-[#27272A] rounded-xl">
                Aucun reçu enregistré dans Supabase ne correspond aux filtres.
              </div>`
           : `<div class="space-y-2.5 max-h-[620px] overflow-y-auto pr-1">
                ${filtered
                  .map((row) => {
-                   const st = STATUS_META[row.status];
+                   const st = STATUS_META[row.status] ?? STATUS_META.ENCAISSE;
+                   const svcType = resolveReceiptServiceType(row);
+                   const svcMeta = SERVICE_BADGE[svcType];
                    const dateStr = new Date(row.created_at).toLocaleString('fr-FR');
                    const recipientName = row.recipient_data?.recipientDisplayName ?? 'Bénéficiaire';
-                   const isWithdrawal = row.receipt_number.startsWith('RET-');
+                   const isWithdrawal = svcType === 'MM_RETRAIT';
                    const netDisplay =
                      !isWithdrawal && row.canal === 'mobile_money' && row.net_amount_fcfa !== null
                        ? `${Number(row.net_amount_fcfa).toLocaleString('fr-FR')} FCFA`
                        : isWithdrawal && row.net_amount_fcfa !== null
                          ? `${Number(row.net_amount_fcfa).toLocaleString('fr-FR')} FCFA`
-                         : `${Number(row.net_amount).toFixed(2)} € (payé)`;
+                         : `${Number(row.net_amount).toFixed(2)} €${isWithdrawal ? ' (payé)' : ''}`;
 
                    return `
-                     <div class="rounded-xl border border-[#C59A4A]/25 bg-[#120E0C] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                     <div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
                            <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${escapeHtml(row.receipt_number)}</span>
+                           <span class="px-2 py-0.5 rounded border text-[11px] font-bold ${svcMeta.cls}">
+                             ${svcMeta.label}
+                           </span>
                            <span class="px-2 py-0.5 rounded text-[11px] font-bold" style="background:${st.bgColor};color:${st.textColor};border:1px solid ${st.borderColor};">
                              ${escapeHtml(st.shortLabel)}
                            </span>
-                           <span class="text-xs text-[#E8D8B8]/60">${escapeHtml(dateStr)}</span>
+                           <span class="text-xs text-zinc-500">${escapeHtml(dateStr)}</span>
                          </div>
                          <div class="text-sm font-semibold text-white">
                            ${escapeHtml(recipientName)} ·
-                           <span class="text-[#C59A4A]">${Number(row.amount_eur).toFixed(2)} €</span>
+                           <span class="text-[#C59A4A]">Brut ${Number(row.amount_eur).toFixed(2)} €</span>
+                           · <span class="text-zinc-400">Comm. ${Number(row.commission).toFixed(2)} €</span>
                            → <span class="text-emerald-400">${escapeHtml(netDisplay)}</span>
                          </div>
+                         ${
+                           row.duplicate_note
+                             ? `<div class="text-[11px] text-amber-300">⚠️ Motif doublon : ${escapeHtml(row.duplicate_note)}</div>`
+                             : ''
+                         }
                          <div class="flex flex-wrap gap-1.5 pt-0.5">
                            ${renderSentBadge('Email (Brevo)', row.email_sent_at)}
                            ${renderSentBadge('Telegram', row.telegram_sent_at)}
@@ -158,13 +214,13 @@ export function renderHistoryTab(
 
                        <div class="flex flex-wrap items-center gap-2">
                          <button type="button" data-supa-reload="${escapeHtml(row.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold hover:bg-[#d8ad5d] cursor-pointer">
-                           🔄 Recharger / Refaire
+                           🔄 Recharger
                          </button>
                          <button type="button" data-supa-resend-email="${escapeHtml(row.id)}" class="px-2.5 py-1.5 rounded-lg border border-blue-400/40 text-blue-300 text-xs font-bold hover:bg-blue-500/15 cursor-pointer">
-                           📧 Renvoyer email
+                           📧 Email
                          </button>
                          <button type="button" data-supa-resend-tg="${escapeHtml(row.id)}" class="px-2.5 py-1.5 rounded-lg border border-sky-400/40 text-sky-300 text-xs font-bold hover:bg-sky-500/15 cursor-pointer">
-                           ✈️ Renvoyer Telegram
+                           ✈️ Telegram
                          </button>
                          ${
                            row.png_url

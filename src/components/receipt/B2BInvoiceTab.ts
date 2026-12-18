@@ -11,6 +11,10 @@ import { loadDispatchSettings } from '@/services/supabaseClient';
 import { saveReceiptToSupabase } from '@/services/receiptSupabase';
 import { createDefaultFormData, generateLocalControlCode, getDateKey } from '@/services/receiptStorage';
 import { calculateCommission } from '@/services/receiptCommission';
+import {
+  findRecentDuplicate,
+  promptDuplicateJustification,
+} from '@/services/receiptDuplicateCheck';
 
 export interface B2BInvoiceData {
   docTitle: string;
@@ -34,6 +38,9 @@ export interface B2BInvoiceData {
   currency: string;
   customCurrency: string;
   amount: string;
+  collectedFcfa: number;
+  sellRateFcfa: number;
+  commissionEur: number;
   transactionDate: string;
   accountingDate: string;
   transactionId: string;
@@ -87,6 +94,9 @@ export function createDefaultB2BData(): B2BInvoiceData {
     currency: 'EUR',
     customCurrency: '',
     amount: '199.00',
+    collectedFcfa: 140000,
+    sellRateFcfa: 700,
+    commissionEur: 5,
     transactionDate: `${dateStr}, ${timeStr}`,
     accountingDate: `${dateStr}, ${timeStr}`,
     transactionId: generateUuid(),
@@ -388,9 +398,26 @@ export class B2BInvoiceController {
               <input id="b2b-custom-currency" type="text" value="${escapeHtml(this.data.customCurrency)}" placeholder="CAD, CHF..." class="${inputCls}" />
             </div>
             <div class="${this.data.currency === 'AUTRE' ? 'col-span-2 sm:col-span-1' : 'col-span-1 sm:col-span-2'}">
-              <label for="b2b-amount" class="${labelCls}">Montant</label>
+              <label for="b2b-amount" class="${labelCls}">Montant affiché sur la facture</label>
               <input id="b2b-amount" type="text" value="${escapeHtml(this.data.amount)}" placeholder="199.00" class="${inputCls} font-bold" />
             </div>
+          </div>
+
+          <!-- Encaissement CFA & Prix de vente EUR + Commission B2B (pour la gestion) -->
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#120E0C] p-3 rounded-xl border border-[#C59A4A]/25">
+            <div>
+              <label for="b2b-collected-fcfa" class="${labelCls}">Encaissé (FCFA)</label>
+              <input id="b2b-collected-fcfa" type="number" min="0" step="100" value="${this.data.collectedFcfa}" class="${inputCls}" />
+            </div>
+            <div>
+              <label for="b2b-sell-rate" class="${labelCls}">Prix vente 1€ (FCFA)</label>
+              <input id="b2b-sell-rate" type="number" min="1" step="5" value="${this.data.sellRateFcfa}" class="${inputCls}" />
+            </div>
+            <div>
+              <label for="b2b-commission-eur" class="${labelCls}">Commission B2B (€)</label>
+              <input id="b2b-commission-eur" type="number" min="0" step="0.5" value="${this.data.commissionEur}" class="${inputCls}" />
+            </div>
+            <div id="b2b-calc-hint" class="sm:col-span-3 text-[11px] text-[#E8D8B8]/80"></div>
           </div>
 
           <!-- Expéditeur -->
@@ -520,6 +547,9 @@ export class B2BInvoiceController {
     });
     bind('#b2b-custom-currency', (v) => (this.data.customCurrency = v));
     bind('#b2b-amount', (v) => (this.data.amount = v));
+    bind('#b2b-collected-fcfa', (v) => (this.data.collectedFcfa = Number.parseFloat(v) || 0));
+    bind('#b2b-sell-rate', (v) => (this.data.sellRateFcfa = Number.parseFloat(v) || 700));
+    bind('#b2b-commission-eur', (v) => (this.data.commissionEur = Number.parseFloat(v) || 0));
 
     bind('#b2b-sender-name', (v) => (this.data.senderName = v));
     bind('#b2b-sender-iban', (v) => (this.data.senderIban = v));
@@ -596,11 +626,42 @@ export class B2BInvoiceController {
       const node = getNode();
       if (!node) return;
       try {
+        const settings = loadDispatchSettings();
         const now = new Date();
         const b2bNumber = `B2B-${getDateKey(now)}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+
+        let duplicateNote: string | null = null;
+        if (notifyToast) {
+          const dup = await findRecentDuplicate(
+            {
+              currentReceiptNumber: b2bNumber,
+              recipientName: this.data.recipientName.trim(),
+              recipientPhoneOrId: this.data.recipientIban.trim(),
+              senderPhone: '',
+            },
+            settings
+          );
+          if (dup) {
+            const reason = await promptDuplicateJustification(dup);
+            if (!reason) {
+              this.onToast('Sauvegarde B2B annulée (doublon non confirmé).', 'info');
+              return;
+            }
+            duplicateNote = reason;
+          }
+        }
+
         const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
-        const numericAmount =
-          Number.parseFloat(this.data.amount.replace(/\s+/g, '').replace(',', '.')) || 1;
+        const rate = this.data.sellRateFcfa > 0 ? this.data.sellRateFcfa : 700;
+        const parsedAmount =
+          Number.parseFloat(this.data.amount.replace(/\s+/g, '').replace(',', '.')) || 0;
+        const grossEur =
+          this.data.collectedFcfa > 0
+            ? Number((this.data.collectedFcfa / rate).toFixed(2))
+            : Math.max(1, parsedAmount);
+        const commEur = Math.max(0, this.data.commissionEur || 0);
+        const netEur = Math.max(0, Number((grossEur - commEur).toFixed(2)));
+
         const form = {
           ...createDefaultFormData(),
           channel: 'virement' as const,
@@ -609,32 +670,35 @@ export class B2BInvoiceController {
           transactionNumber: this.data.transactionId,
           senderName: this.data.senderName,
           senderPhone: '+237000000000',
-          amountEur: Math.max(1, numericAmount),
+          amountEur: Math.max(0.01, grossEur),
           virRecipientName: this.data.recipientName || 'Client B2B',
           virIban: this.data.recipientIban,
           virBic: this.data.recipientBic,
-          operatorNote: `${this.data.transferTitle} (${this.data.currency === 'AUTRE' ? this.data.customCurrency : this.data.currency} ${this.data.amount})`,
+          operatorNote: `${this.data.transferTitle} (${this.data.currency === 'AUTRE' ? this.data.customCurrency : this.data.currency} ${this.data.amount}) · Encaissé: ${this.data.collectedFcfa.toLocaleString('fr-FR')} FCFA à ${rate} FCFA/€`,
         };
         const breakdown = calculateCommission({
           amountEur: form.amountEur,
           channel: 'virement',
           commissionManual: true,
-          manualCommissionEur: 0,
-          commissionReason: 'Facture B2B',
-          exchangeRate: 650,
+          manualCommissionEur: commEur,
+          commissionReason: `Facture B2B (taux vente ${rate} FCFA/€)`,
+          exchangeRate: rate,
         });
+        breakdown.netAmountEur = netEur;
         await saveReceiptToSupabase(
           {
             receiptNumber: b2bNumber,
             issuedAt: now,
             controlCode: generateLocalControlCode(b2bNumber, form.amountEur, getDateKey(now)),
+            serviceType: 'B2B',
+            duplicateNote,
             form,
             breakdown,
             recipientDisplayName: this.data.recipientName || 'Client B2B',
             pngDataUrl,
             pdfDataUrl,
           },
-          loadDispatchSettings()
+          settings
         );
         if (notifyToast) {
           this.onToast(`Facture B2B ${b2bNumber} sauvegardée dans Supabase !`);
@@ -720,6 +784,14 @@ export class B2BInvoiceController {
   }
 
   private updatePreview(): void {
+    const hint = this.container.querySelector('#b2b-calc-hint');
+    if (hint) {
+      const rate = this.data.sellRateFcfa > 0 ? this.data.sellRateFcfa : 700;
+      const brutEur = this.data.collectedFcfa > 0 ? this.data.collectedFcfa / rate : 0;
+      const netEur = Math.max(0, brutEur - (this.data.commissionEur || 0));
+      hint.innerHTML = `Équivalent encaissé : <strong class="text-white">${brutEur.toFixed(2)} €</strong> · Commission : <strong class="text-[#C59A4A]">${(this.data.commissionEur || 0).toFixed(2)} €</strong> · Net viré : <strong class="text-emerald-400">${netEur.toFixed(2)} €</strong>`;
+    }
+
     const slot = this.container.querySelector('#b2b-preview-slot');
     if (!slot) return;
     slot.innerHTML = renderB2BPreview(this.data, this.assets);

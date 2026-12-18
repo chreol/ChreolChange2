@@ -1,6 +1,13 @@
 export type ReceiptChannel = 'mobile_money' | 'virement' | 'paypal';
 
-export type ReceiptStatus = 'ENCAISSE' | 'EN_COURS' | 'ENVOYE' | 'ANNULE';
+export type ReceiptServiceType =
+  | 'MM_ENVOI'
+  | 'MM_RETRAIT'
+  | 'VIREMENT'
+  | 'PAYPAL'
+  | 'B2B';
+
+export type ReceiptStatus = 'ENCAISSE' | 'EN_COURS' | 'ENVOYE' | 'PAYE' | 'ANNULE';
 
 export type PayPalIdentifierType = 'email' | 'phone' | 'paypal_me' | 'direct_link';
 
@@ -50,8 +57,10 @@ export interface ReceiptFormData {
   ppIdentifierType: PayPalIdentifierType;
   ppIdentifierValue: string;
 
-  // Particularité / Note opérateur (optionnel)
+  // Particularité / Note opérateur & personnalisation texte reçu
   operatorNote?: string;
+  receiptHeaderTitle?: string;
+  customFooterText?: string;
 }
 
 export interface CommissionBreakdown {
@@ -93,6 +102,8 @@ export interface SupabaseReceiptRow {
   receipt_number: string;
   status: ReceiptStatus;
   service_executant: string;
+  service_type?: ReceiptServiceType | null;
+  duplicate_note?: string | null;
   canal: ReceiptChannel;
   amount_eur: number;
   commission: number;

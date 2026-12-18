@@ -161,7 +161,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
           />
           <div>
             <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;color:#92400E;line-height:1.15;">
-              CHREOL EMPIRE TRANSFERT
+              ${escapeHtml((form.receiptHeaderTitle ?? '').trim() || 'CHREOL EMPIRE TRANSFERT')}
             </div>
             <div style="font-size:10.5px;font-style:italic;color:#6B5E4F;margin-top:2px;">
               L'euro part d'ici. Le CFA arrive là-bas.
@@ -299,8 +299,12 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
       </div>
 
       <div style="margin-top:8px;font-size:9.5px;line-height:1.4;color:#6B5E4F;text-align:center;">
-        <strong>CHREOL EMPIRE SARL</strong> — Douala, Cameroun · send.chreolempire.com<br/>
-        Ce document atteste de l'encaissement des fonds et du montant net à envoyer. Il ne constitue pas une facture fiscale.
+        ${
+          (form.customFooterText ?? '').trim()
+            ? escapeHtml((form.customFooterText ?? '').trim()).replace(/\n/g, '<br/>')
+            : `<strong>CHREOL EMPIRE SARL</strong> — Douala, Cameroun · send.chreolempire.com<br/>
+        Ce document atteste de l'encaissement des fonds et du montant net à envoyer. Il ne constitue pas une facture fiscale.`
+        }
       </div>
     </div>
   `;

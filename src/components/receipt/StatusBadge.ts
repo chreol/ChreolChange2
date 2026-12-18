@@ -28,6 +28,15 @@ export const STATUS_META: Record<ReceiptStatus, ReceiptStatusMeta> = {
     textColor: '#065F46',
     borderColor: '#10B981',
   },
+  PAYE: {
+    code: 'PAYE',
+    shortLabel: 'Payé',
+    badgeLabel: 'PAYÉ — DÉCAISSÉ AU CLIENT',
+    footerMessage: 'Fonds décaissés et remis au client avec succès.',
+    bgColor: '#D1FAE5',
+    textColor: '#065F46',
+    borderColor: '#10B981',
+  },
   ANNULE: {
     code: 'ANNULE',
     shortLabel: 'Annulé',
@@ -49,6 +58,7 @@ function getStatusSvgIcon(status: ReceiptStatus): string {
       // Lucide Loader
       return `<svg ${base}><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>`;
     case 'ENVOYE':
+    case 'PAYE':
       // Lucide CheckCircle2
       return `<svg ${base}><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>`;
     case 'ANNULE':

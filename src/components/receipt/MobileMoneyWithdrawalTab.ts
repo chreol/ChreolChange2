@@ -21,6 +21,10 @@ import { getCommission } from '@/services/calculator';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
 import { saveReceiptToSupabase } from '@/services/receiptSupabase';
+import {
+  findRecentDuplicate,
+  promptDuplicateJustification,
+} from '@/services/receiptDuplicateCheck';
 import { STATUS_META, renderReceiptStatusBadge } from '@/components/receipt/StatusBadge';
 
 export type WithdrawalPayoutCurrency = 'FCFA' | 'EUR';
@@ -57,7 +61,7 @@ const MM_OPERATORS: MobileMoneyOperator[] = [
   'Autre',
 ];
 
-const STATUS_LIST: ReceiptStatus[] = ['ENVOYE', 'EN_COURS', 'ENCAISSE', 'ANNULE'];
+const STATUS_LIST: ReceiptStatus[] = ['PAYE', 'EN_COURS', 'ENCAISSE', 'ANNULE'];
 
 function escapeHtml(text: string): string {
   return text
@@ -96,7 +100,7 @@ function advanceWithdrawalCounter(date: Date = new Date()): number {
 
 export function createDefaultWithdrawalData(): WithdrawalFormData {
   return {
-    status: 'ENVOYE',
+    status: 'PAYE',
     executingService: 'Chreol Empire · Retrait Mobile Money',
     operatorName: 'CHREOL-OP1',
     country: 'Cameroun',
@@ -712,6 +716,29 @@ export class MobileMoneyWithdrawalController {
       const node = getNode();
       if (!node) return;
       try {
+        const settings = loadDispatchSettings();
+        let duplicateNote: string | null = null;
+
+        if (notify) {
+          const dup = await findRecentDuplicate(
+            {
+              currentReceiptNumber: this.receiptNumber,
+              recipientName: this.data.clientName.trim(),
+              recipientPhoneOrId: this.data.mmPhone.trim(),
+              senderPhone: (this.data.whatsappPhone || this.data.mmPhone).trim(),
+            },
+            settings
+          );
+          if (dup) {
+            const reason = await promptDuplicateJustification(dup);
+            if (!reason) {
+              this.onToast('Enregistrement annulé (doublon non confirmé).', 'info');
+              return;
+            }
+            duplicateNote = reason;
+          }
+        }
+
         const totals = computeWithdrawalTotals(this.data);
         const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
         const amountEur = Math.max(0.01, Number(totals.grossEur.toFixed(2)));
@@ -755,13 +782,15 @@ export class MobileMoneyWithdrawalController {
             receiptNumber: this.receiptNumber,
             issuedAt: this.issuedAt,
             controlCode: this.getControlCode(),
+            serviceType: 'MM_RETRAIT',
+            duplicateNote,
             form,
             breakdown,
             recipientDisplayName: this.data.clientName.trim() || 'Client Retrait MM',
             pngDataUrl,
             pdfDataUrl,
           },
-          loadDispatchSettings()
+          settings
         );
 
         if (notify) {

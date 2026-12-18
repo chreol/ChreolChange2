@@ -2,6 +2,7 @@ import type {
   CommissionBreakdown,
   DispatchSettings,
   ReceiptFormData,
+  ReceiptServiceType,
   ReceiptStats,
   SupabaseReceiptRow,
 } from '@/types/receipt';
@@ -27,6 +28,8 @@ export interface SaveSupabaseReceiptInput {
   receiptNumber: string;
   issuedAt: Date;
   controlCode: string;
+  serviceType?: ReceiptServiceType;
+  duplicateNote?: string | null;
   form: ReceiptFormData;
   breakdown: CommissionBreakdown;
   recipientDisplayName: string;
@@ -78,10 +81,24 @@ export async function saveReceiptToSupabase(
     );
   }
 
+  const inferredServiceType: ReceiptServiceType =
+    input.serviceType ??
+    (input.receiptNumber.startsWith('RET-')
+      ? 'MM_RETRAIT'
+      : input.receiptNumber.startsWith('B2B-')
+        ? 'B2B'
+        : input.form.channel === 'paypal'
+          ? 'PAYPAL'
+          : input.form.channel === 'virement'
+            ? 'VIREMENT'
+            : 'MM_ENVOI');
+
   const rowPayload = {
     receipt_number: input.receiptNumber,
     status: input.form.status,
     service_executant: input.form.executingService.trim() || 'Chreol Empire Transfert',
+    service_type: inferredServiceType,
+    duplicate_note: input.duplicateNote?.trim() || null,
     canal: input.form.channel,
     amount_eur: input.breakdown.amountEur,
     tranches: input.breakdown.tranches,
@@ -244,7 +261,7 @@ export async function fetchStatsFromSupabase(
 
   const [totalRes, sentRes, emailRes, tgRes, todayRes] = await Promise.all([
     client.from('receipts').select('id', { count: 'exact', head: true }),
-    client.from('receipts').select('id', { count: 'exact', head: true }).eq('status', 'ENVOYE'),
+    client.from('receipts').select('id', { count: 'exact', head: true }).in('status', ['ENVOYE', 'PAYE']),
     client
       .from('receipts')
       .select('id', { count: 'exact', head: true })

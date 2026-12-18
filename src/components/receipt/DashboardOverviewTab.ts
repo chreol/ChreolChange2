@@ -1,9 +1,9 @@
-import type { ReceiptStats, ReceiptStatus, SupabaseReceiptRow } from '@/types/receipt';
+import type { ReceiptStats, SupabaseReceiptRow } from '@/types/receipt';
+import { computeFinancialReport } from '@/services/receiptAnalytics';
 
-interface DonutSegment {
+interface DonutSlice {
   label: string;
-  count: number;
-  amountEur: number;
+  value: number;
   color: string;
 }
 
@@ -11,27 +11,32 @@ function fmtEur(val: number): string {
   return `${val.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`;
 }
 
-function buildDonutSvg(segments: DonutSegment[], total: number): string {
-  const size = 164;
+function buildDonutSvg(
+  slices: DonutSlice[],
+  centerTop: string,
+  centerBottom: string
+): string {
+  const size = 160;
   const strokeWidth = 22;
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
+  const total = slices.reduce((acc, s) => acc + Math.max(0, s.value), 0);
 
-  if (total === 0) {
+  if (total <= 0) {
     return `
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="shrink-0">
         <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="#27272A" stroke-width="${strokeWidth}" />
-        <text x="50%" y="47%" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="800">0</text>
-        <text x="50%" y="62%" text-anchor="middle" fill="#A1A1AA" font-size="11">transactions</text>
+        <text x="50%" y="48%" text-anchor="middle" fill="#FFFFFF" font-size="18" font-weight="800">${centerTop}</text>
+        <text x="50%" y="63%" text-anchor="middle" fill="#A1A1AA" font-size="10">${centerBottom}</text>
       </svg>
     `;
   }
 
   let offset = 0;
-  const arcs = segments
-    .filter((s) => s.count > 0)
-    .map((seg) => {
-      const ratio = seg.count / total;
+  const arcs = slices
+    .filter((s) => s.value > 0)
+    .map((slice) => {
+      const ratio = slice.value / total;
       const dash = ratio * circumference;
       const gap = circumference - dash;
       const arc = `
@@ -40,7 +45,7 @@ function buildDonutSvg(segments: DonutSegment[], total: number): string {
           cy="${size / 2}"
           r="${radius}"
           fill="none"
-          stroke="${seg.color}"
+          stroke="${slice.color}"
           stroke-width="${strokeWidth}"
           stroke-dasharray="${dash.toFixed(2)} ${gap.toFixed(2)}"
           stroke-dashoffset="${(-offset).toFixed(2)}"
@@ -56,8 +61,8 @@ function buildDonutSvg(segments: DonutSegment[], total: number): string {
     <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="shrink-0">
       <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="#27272A" stroke-width="${strokeWidth}" />
       ${arcs}
-      <text x="50%" y="47%" text-anchor="middle" fill="#FFFFFF" font-size="26" font-weight="800">${total}</text>
-      <text x="50%" y="62%" text-anchor="middle" fill="#A1A1AA" font-size="11">factures</text>
+      <text x="50%" y="48%" text-anchor="middle" fill="#FFFFFF" font-size="16" font-weight="800">${centerTop}</text>
+      <text x="50%" y="63%" text-anchor="middle" fill="#A1A1AA" font-size="10">${centerBottom}</text>
     </svg>
   `;
 }
@@ -66,185 +71,163 @@ export function renderDashboardOverviewTab(
   rows: SupabaseReceiptRow[],
   stats: ReceiptStats
 ): string {
-  const statusCounts: Record<ReceiptStatus, { count: number; eur: number }> = {
-    ENVOYE: { count: 0, eur: 0 },
-    EN_COURS: { count: 0, eur: 0 },
-    ENCAISSE: { count: 0, eur: 0 },
-    ANNULE: { count: 0, eur: 0 },
-  };
+  const report = computeFinancialReport(rows);
+  const { byService, totals } = report;
 
-  let totalVolumeEur = 0;
-  let totalCommissionEur = 0;
-  let mmSendCount = 0;
-  let withdrawalCount = 0;
-  let virementCount = 0;
-  let paypalCount = 0;
-  let b2bCount = 0;
+  const volumeSlices: DonutSlice[] = byService.map((s) => ({
+    label: s.shortLabel,
+    value: s.grossEur,
+    color: s.color,
+  }));
 
-  for (const r of rows) {
-    const amt = Number(r.amount_eur) || 0;
-    const comm = Number(r.commission) || 0;
-    if (r.status !== 'ANNULE') {
-      totalVolumeEur += amt;
-      totalCommissionEur += comm;
-    }
-    if (statusCounts[r.status]) {
-      statusCounts[r.status].count += 1;
-      statusCounts[r.status].eur += amt;
-    }
-    if (r.receipt_number.startsWith('RET-')) {
-      withdrawalCount += 1;
-    } else if (r.receipt_number.startsWith('B2B-')) {
-      b2bCount += 1;
-    } else if (r.canal === 'mobile_money') {
-      mmSendCount += 1;
-    } else if (r.canal === 'virement') {
-      virementCount += 1;
-    } else if (r.canal === 'paypal') {
-      paypalCount += 1;
-    }
-  }
-
-  const totalTx = rows.length;
-  const segments: DonutSegment[] = [
-    { label: 'Envoyé / Payé', count: statusCounts.ENVOYE.count, amountEur: statusCounts.ENVOYE.eur, color: '#22C55E' },
-    { label: 'En cours de traitement', count: statusCounts.EN_COURS.count, amountEur: statusCounts.EN_COURS.eur, color: '#3B82F6' },
-    { label: 'Encaissé (attente)', count: statusCounts.ENCAISSE.count, amountEur: statusCounts.ENCAISSE.eur, color: '#F59E0B' },
-    { label: 'Annulé / Remboursé', count: statusCounts.ANNULE.count, amountEur: statusCounts.ANNULE.eur, color: '#EF4444' },
-  ];
-
-  // Barre segmentée par type d'opération
-  const channelBars = [
-    { label: 'Envoi Mobile Money', count: mmSendCount, color: '#F59E0B' },
-    { label: 'Retrait Mobile Money', count: withdrawalCount, color: '#10B981' },
-    { label: 'Virement Bancaire', count: virementCount, color: '#3B82F6' },
-    { label: 'PayPal', count: paypalCount, color: '#A855F7' },
-    { label: 'Factures B2B', count: b2bCount, color: '#E4E4E7' },
-  ];
-  const barDenom = Math.max(1, totalTx);
+  const commissionSlices: DonutSlice[] = byService.map((s) => ({
+    label: s.shortLabel,
+    value: s.commissionEur,
+    color: s.color,
+  }));
 
   // Courbe / Histogramme des 7 derniers jours
-  const days: Array<{ key: string; label: string; count: number; eur: number }> = [];
+  const days: Array<{ key: string; label: string; count: number; eur: number; comm: number }> = [];
   for (let i = 6; i >= 0; i -= 1) {
     const d = new Date();
     d.setDate(d.getDate() - i);
     const key = d.toISOString().slice(0, 10);
     const label = d.toLocaleDateString('fr-FR', { weekday: 'short', day: '2-digit' });
-    days.push({ key, label, count: 0, eur: 0 });
+    days.push({ key, label, count: 0, eur: 0, comm: 0 });
   }
   for (const r of rows) {
+    if (r.status === 'ANNULE') continue;
     const dayKey = r.created_at.slice(0, 10);
     const target = days.find((d) => d.key === dayKey);
     if (target) {
       target.count += 1;
       target.eur += Number(r.amount_eur) || 0;
+      target.comm += Number(r.commission) || 0;
     }
   }
   const maxDayEur = Math.max(1, ...days.map((d) => d.eur));
 
   return `
     <div class="space-y-5">
-      <!-- Carte principale : Donut + Répartition -->
-      <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-6 shadow-xl">
-        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-4 mb-5">
+      <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Donut 1 : Volumes Bruts par service -->
+        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+          <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+            <div>
+              <h2 class="text-sm font-bold text-white">Argent passé entre vos mains (Brut)</h2>
+              <p class="text-xs text-zinc-400">Hors factures annulées</p>
+            </div>
+            <span class="text-sm font-extrabold text-[#C59A4A]">${fmtEur(totals.grossEur)}</span>
+          </div>
+          <div class="flex flex-col sm:flex-row items-center gap-5">
+            ${buildDonutSvg(volumeSlices, `${Math.round(totals.grossEur)} €`, 'brut total')}
+            <div class="flex-1 w-full space-y-2">
+              ${byService
+                .map(
+                  (s) => `
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                    <span class="text-zinc-200 font-medium">${s.label}</span>
+                  </div>
+                  <span class="font-bold text-white tabular-nums">${fmtEur(s.grossEur)}</span>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+
+        <!-- Donut 2 : Commissions dégagées par service -->
+        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+          <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+            <div>
+              <h2 class="text-sm font-bold text-white">Commissions dégagées par service</h2>
+              <p class="text-xs text-zinc-400">Part conservée par CHREOL EMPIRE</p>
+            </div>
+            <span class="text-sm font-extrabold text-emerald-400">${fmtEur(totals.commissionEur)}</span>
+          </div>
+          <div class="flex flex-col sm:flex-row items-center gap-5">
+            ${buildDonutSvg(commissionSlices, `${totals.commissionEur.toFixed(0)} €`, 'commissions')}
+            <div class="flex-1 w-full space-y-2">
+              ${byService
+                .map(
+                  (s) => `
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                    <span class="text-zinc-200 font-medium">${s.label}</span>
+                  </div>
+                  <span class="font-bold text-emerald-400 tabular-nums">${fmtEur(s.commissionEur)}</span>
+                </div>
+              `
+                )
+                .join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tableau récapitulatif détaillé A / B / C / D / E + Total -->
+      <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl overflow-x-auto">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
-            <h2 class="text-base font-bold text-white">Vue d'ensemble des opérations</h2>
-            <p class="text-xs text-zinc-400">Suivi temps réel des factures, retraits et notifications depuis Supabase</p>
+            <h3 class="text-sm font-bold text-white">Bilan financier détaillé par section</h3>
+            <p class="text-xs text-zinc-400">Brut encaissé = Commissions gardées + Net reversé / payé aux bénéficiaires</p>
           </div>
           <span class="px-3 py-1 rounded-full border border-[#C59A4A]/40 bg-[#C59A4A]/10 text-xs font-semibold text-[#C59A4A]">
             ${stats.todayCount} opération(s) aujourd'hui
           </span>
         </div>
 
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          <!-- Donut -->
-          <div class="lg:col-span-4 flex justify-center">
-            ${buildDonutSvg(segments, totalTx)}
-          </div>
-
-          <!-- Légende + Barre horizontale -->
-          <div class="lg:col-span-8 space-y-5">
-            <div class="space-y-2.5">
-              ${segments
-                .map(
-                  (seg) => `
-                <div class="flex items-center justify-between text-sm">
-                  <div class="flex items-center gap-2.5">
-                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${seg.color};"></span>
-                    <span class="text-zinc-200 font-medium">${seg.label}</span>
-                    <span class="text-xs text-zinc-500">(${fmtEur(seg.amountEur)})</span>
-                  </div>
-                  <span class="font-bold text-white tabular-nums">${seg.count}</span>
-                </div>
-              `
-                )
-                .join('')}
-            </div>
-
-            <div class="pt-3 border-t border-[#27272A]">
-              <div class="text-xs font-semibold text-zinc-400 mb-2">
-                Répartition des ${totalTx} opération(s) par canal
-              </div>
-              <div class="h-3 w-full rounded-full overflow-hidden bg-[#27272A] flex gap-0.5">
-                ${
-                  totalTx === 0
-                    ? '<div class="h-full w-full bg-[#27272A]"></div>'
-                    : channelBars
-                        .filter((b) => b.count > 0)
-                        .map(
-                          (b) =>
-                            `<div style="width:${((b.count / barDenom) * 100).toFixed(2)}%;background-color:${b.color};" title="${b.label}: ${b.count}"></div>`
-                        )
-                        .join('')
-                }
-              </div>
-              <div class="flex flex-wrap gap-x-4 gap-y-1.5 mt-2.5 text-xs text-zinc-400">
-                ${channelBars
-                  .map(
-                    (b) => `
-                  <span class="inline-flex items-center gap-1.5">
-                    <span class="w-2 h-2 rounded-sm" style="background-color:${b.color};"></span>
-                    ${b.label} <strong class="text-zinc-200">${b.count}</strong>
-                  </span>
-                `
-                  )
-                  .join('')}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 3 Cartes KPI en bas (comme le modèle) -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-5 border-t border-[#27272A]">
-          <div class="rounded-xl border border-[#27272A] bg-[#18181D] p-4">
-            <div class="text-2xl font-extrabold text-white tabular-nums">${fmtEur(totalVolumeEur)}</div>
-            <div class="text-xs text-zinc-400 mt-1">
-              Volume total traité (hors annulés) · Commissions : <span class="text-[#C59A4A] font-semibold">${fmtEur(totalCommissionEur)}</span>
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-[#27272A] bg-[#18181D] p-4">
-            <div class="text-2xl font-extrabold text-white tabular-nums">${stats.totalEnvoyees} sur ${stats.totalFactures}</div>
-            <div class="text-xs text-zinc-400 mt-1">
-              Factures finalisées / envoyées au bénéficiaire (${stats.todayCount} aujourd'hui)
-            </div>
-          </div>
-
-          <div class="rounded-xl border border-[#27272A] bg-[#18181D] p-4">
-            <div class="text-2xl font-extrabold text-white tabular-nums">${stats.totalEmailEnvoyes} / ${stats.totalTelegramEnvoyes}</div>
-            <div class="text-xs text-zinc-400 mt-1">
-              Notifications envoyées : Emails Brevo · Messages Telegram
-            </div>
-          </div>
-        </div>
+        <table class="w-full text-left border-collapse min-w-[600px]">
+          <thead>
+            <tr class="border-b border-[#27272A] text-[11px] uppercase tracking-wider text-zinc-400">
+              <th class="py-2.5 pr-4">Service / Section</th>
+              <th class="py-2.5 px-3 text-right">Opérations</th>
+              <th class="py-2.5 px-3 text-right">Brut encaissé (€)</th>
+              <th class="py-2.5 px-3 text-right">Commissions dégagées (€)</th>
+              <th class="py-2.5 pl-3 text-right">Net reversé / payé (€)</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-[#27272A] text-sm">
+            ${byService
+              .map(
+                (s) => `
+              <tr class="hover:bg-white/[0.02]">
+                <td class="py-2.5 pr-4 font-semibold text-zinc-200 flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                  ${s.label}
+                </td>
+                <td class="py-2.5 px-3 text-right tabular-nums text-zinc-300">${s.count}</td>
+                <td class="py-2.5 px-3 text-right tabular-nums font-semibold text-white">${fmtEur(s.grossEur)}</td>
+                <td class="py-2.5 px-3 text-right tabular-nums font-bold text-emerald-400">${fmtEur(s.commissionEur)}</td>
+                <td class="py-2.5 pl-3 text-right tabular-nums font-semibold text-[#C59A4A]">${fmtEur(s.netEur)}</td>
+              </tr>
+            `
+              )
+              .join('')}
+          </tbody>
+          <tfoot>
+            <tr class="border-t-2 border-[#C59A4A]/60 bg-[#18181D] text-sm font-extrabold">
+              <td class="py-3 pr-4 text-white">TOTAL GÉNÉRAL</td>
+              <td class="py-3 px-3 text-right tabular-nums text-white">${totals.count}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-white">${fmtEur(totals.grossEur)}</td>
+              <td class="py-3 px-3 text-right tabular-nums text-emerald-400">${fmtEur(totals.commissionEur)}</td>
+              <td class="py-3 pl-3 text-right tabular-nums text-[#C59A4A]">${fmtEur(totals.netEur)}</td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
 
       <!-- Graphe d'activité sur 7 jours -->
-      <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-6 shadow-xl">
+      <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
         <div class="flex items-center justify-between mb-4">
           <div>
             <h3 class="text-sm font-bold text-white">Activité des 7 derniers jours</h3>
-            <p class="text-xs text-zinc-400">Volume journalier en € et nombre de reçus générés</p>
+            <p class="text-xs text-zinc-400">Volume brut encaissé (€) et commissions par jour</p>
           </div>
         </div>
         <div class="grid grid-cols-7 gap-2.5 items-end h-40 pt-4">
@@ -254,7 +237,7 @@ export function renderDashboardOverviewTab(
               return `
                 <div class="flex flex-col items-center h-full justify-end gap-1.5">
                   <div class="text-[10px] font-semibold text-zinc-300 tabular-nums">${d.count > 0 ? `${Math.round(d.eur)}€` : '—'}</div>
-                  <div class="w-full max-w-[38px] rounded-t-md transition-all" style="height:${pct}%;background-color:${d.count > 0 ? '#C59A4A' : '#27272A'};" title="${d.label}: ${d.count} facture(s) · ${fmtEur(d.eur)}"></div>
+                  <div class="w-full max-w-[38px] rounded-t-md transition-all" style="height:${pct}%;background-color:${d.count > 0 ? '#C59A4A' : '#27272A'};" title="${d.label}: ${d.count} facture(s) · Brut ${fmtEur(d.eur)} · Comm ${fmtEur(d.comm)}"></div>
                   <div class="text-[10px] text-zinc-400 text-center leading-tight">${d.label}</div>
                 </div>
               `;

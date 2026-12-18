@@ -4,6 +4,7 @@ import type {
   PayPalIdentifierType,
   ReceiptChannel,
   ReceiptFormData,
+  ReceiptServiceType,
   ReceiptStats,
   ReceiptStatus,
   SavedReceiptRecord,
@@ -66,6 +67,10 @@ import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
 import { MobileMoneyWithdrawalController } from '@/components/receipt/MobileMoneyWithdrawalTab';
 import { renderDashboardOverviewTab } from '@/components/receipt/DashboardOverviewTab';
+import {
+  findRecentDuplicate,
+  promptDuplicateJustification,
+} from '@/services/receiptDuplicateCheck';
 
 type AdminTab = 'overview' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'settings';
 
@@ -91,7 +96,7 @@ const MM_OPERATORS: MobileMoneyOperator[] = [
   'Autre',
 ];
 
-const STATUS_LIST: ReceiptStatus[] = ['ENCAISSE', 'EN_COURS', 'ENVOYE', 'ANNULE'];
+const STATUS_LIST: ReceiptStatus[] = ['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
 
 function escapeAttr(val: string): string {
   return val
@@ -111,7 +116,12 @@ export class ReceiptAdminPage {
   private settings: DispatchSettings;
   private stats: ReceiptStats = createEmptyStats();
   private history: SupabaseReceiptRow[] = [];
-  private historyFilters: HistoryFilters = { query: '', date: '', status: 'ALL' };
+  private historyFilters: HistoryFilters = {
+    query: '',
+    date: '',
+    status: 'ALL',
+    serviceType: 'ALL',
+  };
   private showErrors = false;
   private isSaving = false;
   private toastTimer: number | null = null;
@@ -622,10 +632,22 @@ export class ReceiptAdminPage {
               </div>
             </div>
 
-            <!-- Particularité / Note opérateur -->
-            <div class="border-t border-[#C59A4A]/20 pt-4">
-              <label for="field-operator-note" class="${labelCls}">Particularité / Note sur la facture (optionnel)</label>
-              <input id="field-operator-note" type="text" value="${escapeAttr(this.form.operatorNote ?? '')}" placeholder="Ex: Remise confirmée sur WhatsApp · Prioritaire" class="${inputCls}" />
+            <!-- Particularité / Note opérateur & Personnalisation texte reçu -->
+            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3">
+              <div>
+                <label for="field-operator-note" class="${labelCls}">Particularité / Note sur la facture (optionnel)</label>
+                <input id="field-operator-note" type="text" value="${escapeAttr(this.form.operatorNote ?? '')}" placeholder="Ex: Remise confirmée sur WhatsApp · Prioritaire" class="${inputCls}" />
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-receipt-header-title" class="${labelCls}">Titre en-tête du reçu</label>
+                  <input id="field-receipt-header-title" type="text" value="${escapeAttr(this.form.receiptHeaderTitle ?? 'CHREOL EMPIRE TRANSFERT')}" placeholder="CHREOL EMPIRE TRANSFERT" class="${inputCls}" />
+                </div>
+                <div>
+                  <label for="field-custom-footer" class="${labelCls}">Texte bas de page (optionnel)</label>
+                  <input id="field-custom-footer" type="text" value="${escapeAttr(this.form.customFooterText ?? '')}" placeholder="Mentions légales personnalisées..." class="${inputCls}" />
+                </div>
+              </div>
             </div>
           </section>
 
@@ -842,6 +864,12 @@ export class ReceiptAdminPage {
     bindInput('#field-operator-note', (el) => {
       this.form.operatorNote = el.value;
     });
+    bindInput('#field-receipt-header-title', (el) => {
+      this.form.receiptHeaderTitle = el.value;
+    });
+    bindInput('#field-custom-footer', (el) => {
+      this.form.customFooterText = el.value;
+    });
 
     this.root.querySelector('#btn-new-receipt')?.addEventListener('click', () => {
       const currentOp = this.form.operatorName;
@@ -980,6 +1008,15 @@ export class ReceiptAdminPage {
     this.root.querySelector<HTMLSelectElement>('#history-filter-status')?.addEventListener('change', (e) => {
       this.historyFilters.status = (e.target as HTMLSelectElement).value as ReceiptStatus | 'ALL';
       refreshHistoryView();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-history-service]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const svc = btn.dataset.historyService as ReceiptServiceType | 'ALL' | undefined;
+        if (!svc) return;
+        this.historyFilters.serviceType = svc;
+        refreshHistoryView();
+      });
     });
 
     this.root.querySelector('#btn-refresh-supabase')?.addEventListener('click', async () => {
@@ -1259,10 +1296,38 @@ export class ReceiptAdminPage {
 
     this.isSaving = true;
     try {
-      const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
       const breakdown = this.getBreakdown();
       const recipientDisplayName = getRecipientDisplayName(this.form);
       const controlCode = this.getControlCode();
+
+      let duplicateNote: string | null = null;
+      const recipientPhoneOrId =
+        this.form.channel === 'mobile_money'
+          ? this.form.mmRecipientPhone
+          : this.form.channel === 'paypal'
+            ? this.form.ppIdentifierValue
+            : this.form.virIban;
+
+      const dup = await findRecentDuplicate(
+        {
+          currentReceiptNumber: this.receiptNumber,
+          recipientName: recipientDisplayName,
+          recipientPhoneOrId,
+          senderPhone: this.form.senderPhone,
+        },
+        this.settings
+      );
+      if (dup) {
+        const reason = await promptDuplicateJustification(dup);
+        if (!reason) {
+          this.showToast('Enregistrement annulé (doublon non confirmé).', 'info');
+          this.isSaving = false;
+          return;
+        }
+        duplicateNote = reason;
+      }
+
+      const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
 
       // Cache local de secours (IndexedDB)
       const backupRecord: SavedReceiptRecord = {
@@ -1286,6 +1351,7 @@ export class ReceiptAdminPage {
           receiptNumber: this.receiptNumber,
           issuedAt: this.issuedAt,
           controlCode,
+          duplicateNote,
           form: this.form,
           breakdown,
           recipientDisplayName,
