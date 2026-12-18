@@ -68,6 +68,16 @@ import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
 import { MobileMoneyWithdrawalController } from '@/components/receipt/MobileMoneyWithdrawalTab';
 import { renderDashboardOverviewTab } from '@/components/receipt/DashboardOverviewTab';
 import {
+  exportDashboardAsImage,
+  exportReportCsv,
+  exportReportJson,
+  exportReportPdf,
+  exportReportXml,
+  filterRowsByPeriod,
+  type PeriodFilter,
+  type PeriodPreset,
+} from '@/services/receiptReportExport';
+import {
   findRecentDuplicate,
   promptDuplicateJustification,
 } from '@/services/receiptDuplicateCheck';
@@ -121,6 +131,11 @@ export class ReceiptAdminPage {
     date: '',
     status: 'ALL',
     serviceType: 'ALL',
+  };
+  private periodFilter: PeriodFilter = {
+    preset: 'month',
+    startDate: '',
+    endDate: '',
   };
   private showErrors = false;
   private isSaving = false;
@@ -415,8 +430,8 @@ export class ReceiptAdminPage {
           <div id="stats-bar-slot">${this.renderStatsBar()}</div>
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
-          <section class="${this.activeTab === 'overview' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats)}
+          <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter)}
           </section>
 
         <!-- Onglet 1 : Facturier -->
@@ -727,7 +742,7 @@ export class ReceiptAdminPage {
         <!-- Onglet 3 : Historique Supabase -->
         <section class="${this.activeTab === 'history' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
-            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady)}
+            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter)}
           </div>
         </section>
 
@@ -961,6 +976,7 @@ export class ReceiptAdminPage {
     this.root.querySelector('#btn-export-wa')?.addEventListener('click', () => void this.handleExport('whatsapp'));
 
     this.bindHistoryEvents();
+    this.bindPeriodAndReportEvents();
     this.bindSettingsEvents();
 
     const b2bSlot = this.root.querySelector<HTMLElement>('#b2b-tab-slot');
@@ -984,6 +1000,80 @@ export class ReceiptAdminPage {
     }
   }
 
+  private bindPeriodAndReportEvents(): void {
+    const rerenderPeriodViews = () => {
+      const ovSlot = this.root.querySelector('#overview-tab-slot');
+      if (ovSlot) {
+        ovSlot.innerHTML = renderDashboardOverviewTab(this.history, this.stats, this.periodFilter);
+      }
+      const histSlot = this.root.querySelector('#history-tab-slot');
+      if (histSlot) {
+        histSlot.innerHTML = renderHistoryTab(
+          this.history,
+          this.historyFilters,
+          Boolean(getSupabaseClient(this.settings)),
+          this.periodFilter
+        );
+        this.bindHistoryEvents();
+      }
+      this.bindPeriodAndReportEvents();
+    };
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-period-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.periodPreset as PeriodPreset | undefined;
+        if (!preset) return;
+        this.periodFilter.preset = preset;
+        rerenderPeriodViews();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLInputElement>('[data-period-start]').forEach((input) => {
+      input.addEventListener('change', () => {
+        this.periodFilter.startDate = input.value;
+        rerenderPeriodViews();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLInputElement>('[data-period-end]').forEach((input) => {
+      input.addEventListener('change', () => {
+        this.periodFilter.endDate = input.value;
+        rerenderPeriodViews();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-report-export]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const fmt = btn.dataset.reportExport;
+        const rows = filterRowsByPeriod(this.history, this.periodFilter);
+
+        try {
+          if (fmt === 'csv') {
+            exportReportCsv(rows, this.periodFilter);
+            this.showToast(`Rapport CSV exporté (${rows.length} transaction(s)).`);
+          } else if (fmt === 'xml') {
+            exportReportXml(rows, this.periodFilter);
+            this.showToast(`Rapport XML exporté (${rows.length} transaction(s)).`);
+          } else if (fmt === 'json') {
+            exportReportJson(rows, this.periodFilter);
+            this.showToast(`Rapport JSON exporté (${rows.length} transaction(s)).`);
+          } else if (fmt === 'pdf') {
+            exportReportPdf(rows, this.periodFilter);
+            this.showToast(`Rapport PDF exporté (${rows.length} transaction(s)).`);
+          } else if (fmt === 'png' || fmt === 'jpg' || fmt === 'webp') {
+            const node = this.root.querySelector<HTMLElement>('#dashboard-export-node');
+            if (!node) return;
+            const imgFmt = fmt === 'jpg' ? 'jpeg' : fmt;
+            await exportDashboardAsImage(node, this.periodFilter, imgFmt);
+            this.showToast(`Tableau de bord exporté en ${fmt.toUpperCase()} !`);
+          }
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur export rapport', 'error');
+        }
+      });
+    });
+  }
+
   private bindHistoryEvents(): void {
     const refreshHistoryView = () => {
       const slot = this.root.querySelector('#history-tab-slot');
@@ -991,9 +1081,11 @@ export class ReceiptAdminPage {
         slot.innerHTML = renderHistoryTab(
           this.history,
           this.historyFilters,
-          Boolean(getSupabaseClient(this.settings))
+          Boolean(getSupabaseClient(this.settings)),
+          this.periodFilter
         );
         this.bindHistoryEvents();
+        this.bindPeriodAndReportEvents();
       }
     };
 

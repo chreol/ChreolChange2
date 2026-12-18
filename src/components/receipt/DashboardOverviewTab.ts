@@ -1,5 +1,12 @@
 import type { ReceiptStats, SupabaseReceiptRow } from '@/types/receipt';
 import { computeFinancialReport } from '@/services/receiptAnalytics';
+import {
+  PERIOD_LABELS,
+  describePeriod,
+  filterRowsByPeriod,
+  type PeriodFilter,
+  type PeriodPreset,
+} from '@/services/receiptReportExport';
 
 interface DonutSlice {
   label: string;
@@ -67,10 +74,117 @@ function buildDonutSvg(
   `;
 }
 
+export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' | 'hist'): string {
+  const presets: PeriodPreset[] = [
+    'day',
+    'week',
+    'month',
+    'quarter',
+    'semester',
+    'year',
+    'all',
+    'custom',
+  ];
+
+  return `
+    <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap gap-1.5">
+          ${presets
+            .map(
+              (p) => `
+            <button
+              type="button"
+              data-period-preset="${p}"
+              data-period-scope="${scopePrefix}"
+              class="px-3 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                filter.preset === p
+                  ? 'bg-white text-[#0B0B0D] border-white'
+                  : 'bg-[#0B0B0D] text-zinc-300 border-[#27272A] hover:border-zinc-500'
+              }"
+            >
+              ${PERIOD_LABELS[p]}
+            </button>
+          `
+            )
+            .join('')}
+        </div>
+
+        <span class="text-xs font-semibold text-[#C59A4A]">
+          ${describePeriod(filter)}
+        </span>
+      </div>
+
+      ${
+        filter.preset === 'custom'
+          ? `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-[#27272A]">
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Du</label>
+            <input
+              type="date"
+              data-period-start="${scopePrefix}"
+              value="${filter.startDate}"
+              class="w-full rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
+            />
+          </div>
+          <div>
+            <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Au</label>
+            <input
+              type="date"
+              data-period-end="${scopePrefix}"
+              value="${filter.endDate}"
+              class="w-full rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
+            />
+          </div>
+        </div>
+      `
+          : ''
+      }
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#27272A]">
+        <span class="text-xs text-zinc-400">Exporter le rapport &amp; la liste sur la période :</span>
+        <div class="flex flex-wrap gap-1.5">
+          <button type="button" data-report-export="pdf" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
+            📄 PDF
+          </button>
+          <button type="button" data-report-export="csv" class="px-3 py-1.5 rounded-lg border border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/15 text-xs font-bold cursor-pointer">
+            📊 CSV (Excel)
+          </button>
+          <button type="button" data-report-export="xml" class="px-3 py-1.5 rounded-lg border border-blue-500/50 text-blue-300 hover:bg-blue-500/15 text-xs font-bold cursor-pointer">
+            🧾 XML
+          </button>
+          <button type="button" data-report-export="json" class="px-3 py-1.5 rounded-lg border border-white/20 text-zinc-200 hover:bg-white/10 text-xs font-bold cursor-pointer">
+            📦 JSON
+          </button>
+          ${
+            scopePrefix === 'ov'
+              ? `
+            <button type="button" data-report-export="png" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 text-[#E8D8B8] hover:bg-[#C59A4A]/15 text-xs font-bold cursor-pointer">
+              🖼️ PNG
+            </button>
+            <button type="button" data-report-export="jpg" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 text-[#E8D8B8] hover:bg-[#C59A4A]/15 text-xs font-bold cursor-pointer">
+              🖼️ JPG
+            </button>
+            <button type="button" data-report-export="webp" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 text-[#E8D8B8] hover:bg-[#C59A4A]/15 text-xs font-bold cursor-pointer">
+              🖼️ WebP
+            </button>
+          `
+              : ''
+          }
+        </div>
+      </div>
+      </div>
+    </div>
+  `;
+}
+
 export function renderDashboardOverviewTab(
-  rows: SupabaseReceiptRow[],
-  stats: ReceiptStats
+  allRows: SupabaseReceiptRow[],
+  stats: ReceiptStats,
+  periodFilter: PeriodFilter
 ): string {
+  const rows = filterRowsByPeriod(allRows, periodFilter);
   const report = computeFinancialReport(rows);
   const { byService, totals } = report;
 
@@ -109,6 +223,9 @@ export function renderDashboardOverviewTab(
 
   return `
     <div class="space-y-5">
+      ${renderPeriodSelectorBar(periodFilter, 'ov')}
+
+      <div id="dashboard-export-node" class="space-y-5 bg-[#0F0F12] p-1 rounded-2xl">
       <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <!-- Donut 1 : Volumes Bruts par service -->
@@ -244,6 +361,7 @@ export function renderDashboardOverviewTab(
             })
             .join('')}
         </div>
+      </div>
       </div>
     </div>
   `;

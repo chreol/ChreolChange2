@@ -1,6 +1,8 @@
 import type { ReceiptServiceType, ReceiptStatus, SupabaseReceiptRow } from '@/types/receipt';
 import { STATUS_META } from '@/components/receipt/StatusBadge';
 import { resolveReceiptServiceType } from '@/services/receiptAnalytics';
+import { filterRowsByPeriod, type PeriodFilter } from '@/services/receiptReportExport';
+import { renderPeriodSelectorBar } from '@/components/receipt/DashboardOverviewTab';
 
 export interface HistoryFilters {
   query: string;
@@ -51,10 +53,12 @@ function renderSentBadge(label: string, sentAt: string | null): string {
 
 export function filterSupabaseReceipts(
   rows: SupabaseReceiptRow[],
-  filters: HistoryFilters
+  filters: HistoryFilters,
+  periodFilter?: PeriodFilter
 ): SupabaseReceiptRow[] {
+  const periodRows = periodFilter ? filterRowsByPeriod(rows, periodFilter) : rows;
   const q = filters.query.trim().toLowerCase();
-  return rows.filter((row) => {
+  return periodRows.filter((row) => {
     if (filters.status !== 'ALL' && row.status !== filters.status) return false;
     if (filters.serviceType !== 'ALL' && resolveReceiptServiceType(row) !== filters.serviceType) {
       return false;
@@ -87,9 +91,10 @@ export function filterSupabaseReceipts(
 export function renderHistoryTab(
   rows: SupabaseReceiptRow[],
   filters: HistoryFilters,
-  supabaseConfigured: boolean
+  supabaseConfigured: boolean,
+  periodFilter: PeriodFilter
 ): string {
-  const filtered = filterSupabaseReceipts(rows, filters);
+  const filtered = filterSupabaseReceipts(rows, filters, periodFilter);
 
   const servicePill = (val: ReceiptServiceType | 'ALL', label: string) =>
     `<button type="button" data-history-service="${val}" class="px-3 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer ${
@@ -120,6 +125,9 @@ export function renderHistoryTab(
           </button>
         </div>
       </div>
+
+      <!-- Filtre de période + Exports multi-format -->
+      ${renderPeriodSelectorBar(periodFilter, 'hist')}
 
       <!-- Filtres rapides par service -->
       <div class="flex flex-wrap gap-2">
