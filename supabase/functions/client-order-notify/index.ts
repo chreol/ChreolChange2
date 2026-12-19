@@ -213,9 +213,18 @@ function buildOrderEmailHtml(order: OrderRow): string {
       <td align="center">
         <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#FAF6EE;border:2px solid #C59A4A;border-radius:12px;overflow:hidden;">
           <tr>
-            <td style="padding:20px 24px;border-bottom:1px dashed #C59A4A;">
-              <div style="font-size:16px;font-weight:900;letter-spacing:0.06em;color:#92400E;">CHREOL EMPIRE TRANSFERT</div>
-              <div style="font-size:12px;font-style:italic;color:#6B5E4F;margin-top:2px;">Suivi de votre commande en temps réel</div>
+            <td style="background-color:#111827;padding:18px 24px;border-bottom:3px solid #C59A4A;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td align="left" style="vertical-align:middle;">
+                    <img src="https://send.chreolempire.com/assets/logo-chreol.png" alt="CHREOL EMPIRE" height="42" style="display:block;border:0;height:42px;width:auto;" />
+                  </td>
+                  <td align="right" style="vertical-align:middle;">
+                    <div style="font-size:14px;font-weight:900;letter-spacing:0.06em;color:#F59E0B;">CHREOL EMPIRE TRANSFERT</div>
+                    <div style="font-size:11px;font-style:italic;color:#D1D5DB;margin-top:2px;">Suivi de votre commande en temps réel</div>
+                  </td>
+                </tr>
+              </table>
             </td>
           </tr>
           <tr>

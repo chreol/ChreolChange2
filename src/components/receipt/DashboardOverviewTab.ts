@@ -1,5 +1,10 @@
 import type { ReceiptStats, SupabaseReceiptRow } from '@/types/receipt';
-import { computeFinancialReport } from '@/services/receiptAnalytics';
+import {
+  computeAccountingSummary,
+  computeFinancialReport,
+  filterRowsByAccountingKey,
+  type AccountingFilterKey,
+} from '@/services/receiptAnalytics';
 import {
   PERIOD_LABELS,
   describePeriod,
@@ -178,13 +183,17 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
   `;
 }
 
+export type OverviewAcctFilter = 'ALL' | AccountingFilterKey;
+
 export function renderDashboardOverviewTab(
   allRows: SupabaseReceiptRow[],
   stats: ReceiptStats,
-  periodFilter: PeriodFilter
+  periodFilter: PeriodFilter,
+  acctFilter: OverviewAcctFilter = 'ALL'
 ): string {
   const rows = filterRowsByPeriod(allRows, periodFilter);
   const report = computeFinancialReport(rows);
+  const acct = computeAccountingSummary(rows);
   const { byService, totals } = report;
 
   const volumeSlices: DonutSlice[] = byService.map((s) => ({
@@ -308,6 +317,130 @@ export function renderDashboardOverviewTab(
             <div class="text-[11px] text-zinc-400">Total commissions</div>
             <div class="text-lg font-extrabold text-emerald-400 tabular-nums">${fmtEur(totals.commissionEur)}</div>
           </div>
+        </div>
+
+        <!-- Comptabilité complète : Transactions, Marges, Bonus, Pertes & Erreurs, Bénéfice Net Réel (cliquable) -->
+        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-4 space-y-3 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-sm font-bold text-white">Comptabilité réelle &amp; Ajustements (${describePeriod(periodFilter)})</h3>
+              <p class="text-[11px] text-zinc-400">Cliquez sur une case pour afficher le détail des opérations correspondantes</p>
+            </div>
+            ${
+              acctFilter !== 'ALL'
+                ? `<button type="button" data-acct-filter="ALL" class="px-2.5 py-1 rounded-lg border border-zinc-600 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer">✕ Fermer le détail</button>`
+                : ''
+            }
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <button type="button" data-acct-filter="${acctFilter === 'TRANSACTIONS' ? 'ALL' : 'TRANSACTIONS'}" class="text-left rounded-xl border p-3 transition-all cursor-pointer ${
+              acctFilter === 'TRANSACTIONS' ? 'border-[#C59A4A] bg-[#C59A4A]/15' : 'border-[#27272A] bg-[#0B0B0D] hover:border-zinc-500'
+            }">
+              <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-bold">Transactions</div>
+              <div class="text-lg font-extrabold text-white mt-0.5 tabular-nums">${acct.transactionsCount} <span class="text-xs font-normal text-zinc-400">op.</span></div>
+              <div class="text-xs font-bold text-emerald-400 tabular-nums">Comm. +${fmtEur(acct.commissionsTotalEur)}</div>
+            </button>
+
+            <button type="button" data-acct-filter="${acctFilter === 'MARGINS' ? 'ALL' : 'MARGINS'}" class="text-left rounded-xl border p-3 transition-all cursor-pointer ${
+              acctFilter === 'MARGINS' ? 'border-amber-400 bg-amber-500/15' : 'border-[#27272A] bg-[#0B0B0D] hover:border-zinc-500'
+            }">
+              <div class="text-[11px] uppercase tracking-wider text-amber-300 font-bold">Marges (+)</div>
+              <div class="text-lg font-extrabold text-white mt-0.5 tabular-nums">${acct.marginsCount} <span class="text-xs font-normal text-zinc-400">op.</span></div>
+              <div class="text-xs font-bold text-amber-400 tabular-nums">+${fmtEur(acct.marginsTotalEur)}</div>
+            </button>
+
+            <button type="button" data-acct-filter="${acctFilter === 'BONUSES' ? 'ALL' : 'BONUSES'}" class="text-left rounded-xl border p-3 transition-all cursor-pointer ${
+              acctFilter === 'BONUSES' ? 'border-emerald-400 bg-emerald-500/15' : 'border-[#27272A] bg-[#0B0B0D] hover:border-zinc-500'
+            }">
+              <div class="text-[11px] uppercase tracking-wider text-emerald-300 font-bold">Bonus (+)</div>
+              <div class="text-lg font-extrabold text-white mt-0.5 tabular-nums">${acct.bonusesCount} <span class="text-xs font-normal text-zinc-400">op.</span></div>
+              <div class="text-xs font-bold text-emerald-400 tabular-nums">+${fmtEur(acct.bonusesTotalEur)}</div>
+            </button>
+
+            <button type="button" data-acct-filter="${acctFilter === 'LOSSES_ERRORS' ? 'ALL' : 'LOSSES_ERRORS'}" class="text-left rounded-xl border p-3 transition-all cursor-pointer ${
+              acctFilter === 'LOSSES_ERRORS' ? 'border-red-400 bg-red-500/15' : 'border-[#27272A] bg-[#0B0B0D] hover:border-zinc-500'
+            }">
+              <div class="text-[11px] uppercase tracking-wider text-red-300 font-bold">Pertes &amp; Erreurs (-)</div>
+              <div class="text-lg font-extrabold text-white mt-0.5 tabular-nums">${acct.lossesAndErrorsCount} <span class="text-xs font-normal text-zinc-400">(${acct.errorsCount} err. / ${acct.lossesCount} pert.)</span></div>
+              <div class="text-xs font-bold text-red-400 tabular-nums">-${fmtEur(acct.lossesAndErrorsTotalEur)}</div>
+            </button>
+
+            <div class="rounded-xl border border-[#C59A4A]/50 bg-[#1F1A16] p-3">
+              <div class="text-[11px] uppercase tracking-wider text-[#C59A4A] font-bold">Bénéfice Net Réel</div>
+              <div class="text-xl font-extrabold ${acct.netProfitEur >= 0 ? 'text-emerald-400' : 'text-red-400'} mt-0.5 tabular-nums">${fmtEur(acct.netProfitEur)}</div>
+              <div class="text-[10px] text-zinc-400">Comm. + Marges + Bonus - Pertes</div>
+            </div>
+          </div>
+
+          ${
+            acctFilter !== 'ALL'
+              ? (() => {
+                  const drillRows = filterRowsByAccountingKey(rows, acctFilter);
+                  const filterTitle =
+                    acctFilter === 'TRANSACTIONS'
+                      ? 'Transactions enregistrées'
+                      : acctFilter === 'MARGINS'
+                        ? 'Opérations avec marge'
+                        : acctFilter === 'BONUSES'
+                          ? 'Bonus enregistrés'
+                          : 'Pertes & Erreurs de transaction';
+                  return `
+                    <div class="mt-3 rounded-xl border border-[#27272A] bg-[#0B0B0D] p-3 overflow-x-auto">
+                      <div class="text-xs font-bold text-[#E8D8B8] mb-2">${filterTitle} (${drillRows.length})</div>
+                      ${
+                        drillRows.length === 0
+                          ? `<div class="text-xs text-zinc-500 py-3">Aucune opération dans cette catégorie sur la période.</div>`
+                          : `<table class="w-full text-left border-collapse min-w-[560px] text-xs">
+                               <thead>
+                                 <tr class="border-b border-[#27272A] text-[10px] uppercase text-zinc-400">
+                                   <th class="py-2 pr-3">Date</th>
+                                   <th class="py-2 px-2">N° / Lien</th>
+                                   <th class="py-2 px-2">Bénéficiaire / Motif</th>
+                                   <th class="py-2 px-2 text-right">Brut / Coût</th>
+                                   <th class="py-2 pl-2 text-right">Impact Net</th>
+                                 </tr>
+                               </thead>
+                               <tbody class="divide-y divide-[#27272A]">
+                                 ${drillRows
+                                   .map((r) => {
+                                     const dt = new Date(r.created_at).toLocaleString('fr-FR');
+                                     const ben = r.recipient_data?.recipientDisplayName ?? '—';
+                                     const impact =
+                                       acctFilter === 'TRANSACTIONS'
+                                         ? `+${fmtEur(Number(r.commission) || 0)}`
+                                         : acctFilter === 'MARGINS'
+                                           ? `+${fmtEur(r.is_accounting_only ? Number(r.adjustment_amount_eur) || 0 : Number(r.margin_eur) || 0)}`
+                                           : acctFilter === 'BONUSES'
+                                             ? `+${fmtEur(Math.abs(Number(r.adjustment_amount_eur) || 0))}`
+                                             : `-${fmtEur(Math.abs(Number(r.adjustment_amount_eur) || 0))}`;
+                                     return `
+                                       <tr>
+                                         <td class="py-2 pr-3 text-zinc-400 whitespace-nowrap">${dt}</td>
+                                         <td class="py-2 px-2 font-mono text-[#C59A4A] whitespace-nowrap">
+                                           ${r.receipt_number}${r.linked_receipt_number ? ` <span class="text-zinc-500">(${r.linked_receipt_number})</span>` : ''}
+                                         </td>
+                                         <td class="py-2 px-2 text-zinc-200">
+                                           ${ben}${r.adjustment_reason ? ` · <span class="text-zinc-400">${r.adjustment_reason}</span>` : ''}
+                                         </td>
+                                         <td class="py-2 px-2 text-right tabular-nums text-zinc-300">
+                                           ${Number(r.amount_eur).toFixed(2)} €${r.actual_cost_eur != null ? ` (Coût ${Number(r.actual_cost_eur).toFixed(2)} €)` : ''}
+                                         </td>
+                                         <td class="py-2 pl-2 text-right tabular-nums font-bold ${acctFilter === 'LOSSES_ERRORS' ? 'text-red-400' : 'text-emerald-400'}">
+                                           ${impact}
+                                         </td>
+                                       </tr>
+                                     `;
+                                   })
+                                   .join('')}
+                               </tbody>
+                             </table>`
+                      }
+                    </div>
+                  `;
+                })()
+              : ''
+          }
         </div>
 
         <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->

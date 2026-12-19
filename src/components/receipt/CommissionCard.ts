@@ -25,7 +25,8 @@ function escapeHtml(text: string): string {
 
 export function renderCommissionCard(
   breakdown: CommissionBreakdown,
-  channel: ReceiptChannel
+  channel: ReceiptChannel,
+  actualCostEur?: number | null
 ): string {
   const diff = breakdown.appliedCommission - breakdown.calculatedCommission;
   const diffSign = diff >= 0 ? '+' : '';
@@ -97,6 +98,33 @@ export function renderCommissionCard(
             <dt class="font-semibold text-emerald-300">Montant en FCFA</dt>
             <dd class="text-lg font-extrabold text-emerald-400 tabular-nums">${fmtFcfa(breakdown.netAmountFcfa)}</dd>
           </div>
+          ${
+            channel === 'mobile_money' &&
+            typeof actualCostEur === 'number' &&
+            Number.isFinite(actualCostEur) &&
+            actualCostEur >= 0
+              ? (() => {
+                  const margin = Number((breakdown.netAmountEur - actualCostEur).toFixed(2));
+                  const totalGain = Number((breakdown.appliedCommission + margin).toFixed(2));
+                  return `
+                    <div class="mt-2 rounded-lg border border-amber-400/35 bg-[#120E0C] p-2.5 text-xs space-y-1">
+                      <div class="flex justify-between text-[#E8D8B8]/80">
+                        <span>Coût réel déboursé (interne)</span>
+                        <strong class="text-white tabular-nums">${fmtEur(actualCostEur)}</strong>
+                      </div>
+                      <div class="flex justify-between">
+                        <span class="text-[#E8D8B8]/80">Marge de change</span>
+                        <strong class="${margin >= 0 ? 'text-emerald-400' : 'text-red-400'} tabular-nums">${margin >= 0 ? '+' : ''}${fmtEur(margin)}</strong>
+                      </div>
+                      <div class="flex justify-between border-t border-white/10 pt-1">
+                        <span class="font-bold text-amber-300">Gain total réel</span>
+                        <strong class="text-amber-300 tabular-nums">${fmtEur(totalGain)}</strong>
+                      </div>
+                    </div>
+                  `;
+                })()
+              : ''
+          }
         `
             : ''
         }

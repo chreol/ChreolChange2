@@ -68,6 +68,109 @@ const SERVICE_META: Array<{
   },
 ];
 
+export type AccountingFilterKey = 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS';
+
+export interface AccountingSummary {
+  transactionsCount: number;
+  commissionsTotalEur: number;
+  marginsCount: number;
+  marginsTotalEur: number;
+  bonusesCount: number;
+  bonusesTotalEur: number;
+  lossesCount: number;
+  lossesTotalEur: number;
+  errorsCount: number;
+  errorsTotalEur: number;
+  lossesAndErrorsCount: number;
+  lossesAndErrorsTotalEur: number;
+  netProfitEur: number;
+}
+
+export function computeAccountingSummary(rows: SupabaseReceiptRow[]): AccountingSummary {
+  let transactionsCount = 0;
+  let commissionsTotalEur = 0;
+  let marginsCount = 0;
+  let marginsTotalEur = 0;
+  let bonusesCount = 0;
+  let bonusesTotalEur = 0;
+  let lossesCount = 0;
+  let lossesTotalEur = 0;
+  let errorsCount = 0;
+  let errorsTotalEur = 0;
+
+  for (const row of rows) {
+    if (row.status === 'ANNULE') continue;
+
+    if (!row.is_accounting_only) {
+      transactionsCount += 1;
+      commissionsTotalEur += Number(row.commission) || 0;
+      const m = Number(row.margin_eur) || 0;
+      if (m !== 0) {
+        marginsCount += 1;
+        marginsTotalEur += m;
+      }
+    }
+
+    const adjType = row.adjustment_type ?? 'NONE';
+    const adjAmt = Math.abs(Number(row.adjustment_amount_eur) || 0);
+    if (adjType === 'MARGIN' && row.is_accounting_only) {
+      marginsCount += 1;
+      marginsTotalEur += adjAmt;
+    } else if (adjType === 'BONUS') {
+      bonusesCount += 1;
+      bonusesTotalEur += adjAmt;
+    } else if (adjType === 'LOSS') {
+      lossesCount += 1;
+      lossesTotalEur += adjAmt;
+    } else if (adjType === 'ERROR') {
+      errorsCount += 1;
+      errorsTotalEur += adjAmt;
+    }
+  }
+
+  const lossesAndErrorsCount = lossesCount + errorsCount;
+  const lossesAndErrorsTotalEur = lossesTotalEur + errorsTotalEur;
+  const netProfitEur =
+    commissionsTotalEur + marginsTotalEur + bonusesTotalEur - lossesAndErrorsTotalEur;
+
+  return {
+    transactionsCount,
+    commissionsTotalEur: Number(commissionsTotalEur.toFixed(2)),
+    marginsCount,
+    marginsTotalEur: Number(marginsTotalEur.toFixed(2)),
+    bonusesCount,
+    bonusesTotalEur: Number(bonusesTotalEur.toFixed(2)),
+    lossesCount,
+    lossesTotalEur: Number(lossesTotalEur.toFixed(2)),
+    errorsCount,
+    errorsTotalEur: Number(errorsTotalEur.toFixed(2)),
+    lossesAndErrorsCount,
+    lossesAndErrorsTotalEur: Number(lossesAndErrorsTotalEur.toFixed(2)),
+    netProfitEur: Number(netProfitEur.toFixed(2)),
+  };
+}
+
+export function filterRowsByAccountingKey(
+  rows: SupabaseReceiptRow[],
+  key: AccountingFilterKey
+): SupabaseReceiptRow[] {
+  return rows.filter((row) => {
+    if (row.status === 'ANNULE') return false;
+    if (key === 'TRANSACTIONS') return !row.is_accounting_only;
+    if (key === 'MARGINS') {
+      return (
+        (!row.is_accounting_only && (Number(row.margin_eur) || 0) !== 0) ||
+        (Boolean(row.is_accounting_only) && row.adjustment_type === 'MARGIN')
+      );
+    }
+    if (key === 'BONUSES') return row.adjustment_type === 'BONUS';
+    if (key === 'LOSSES_ERRORS') {
+      return row.adjustment_type === 'LOSS' || row.adjustment_type === 'ERROR';
+    }
+    return false;
+  });
+}
+
 export function computeFinancialReport(rows: SupabaseReceiptRow[]): FinancialReport {
   const map = new Map<ReceiptServiceType, ServiceFinancialSummary>();
 
@@ -90,7 +193,7 @@ export function computeFinancialReport(rows: SupabaseReceiptRow[]): FinancialRep
   let totalNet = 0;
 
   for (const row of rows) {
-    if (row.status === 'ANNULE') continue;
+    if (row.status === 'ANNULE' || row.is_accounting_only) continue;
     const st = resolveReceiptServiceType(row);
     const bucket = map.get(st);
     if (!bucket) continue;

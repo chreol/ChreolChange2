@@ -1,8 +1,30 @@
-import type { ReceiptFormData } from '@/types/receipt';
+import type { ReceiptChannel, ReceiptFormData } from '@/types/receipt';
 import { DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
 
 const COUNTER_PREFIX = 'chreol_receipt_counter_';
 const DRAFT_KEY = 'chreol_receipt_draft_v1';
+const CHANNEL_DRAFT_PREFIX = 'chreol_receipt_draft_channel_v1_';
+const FOOTER_TEXT_PREFIX = 'chreol_footer_text_action_v1_';
+
+export const DEFAULT_RECEIPT_FOOTER_TEXT =
+  "Ce document atteste de l'encaissement des fonds et du montant net à envoyer. Il ne constitue pas une facture fiscale.";
+
+export function loadActionFooterText(actionKey: string): string {
+  try {
+    const val = localStorage.getItem(`${FOOTER_TEXT_PREFIX}${actionKey}`);
+    return val !== null && val.trim().length > 0 ? val : DEFAULT_RECEIPT_FOOTER_TEXT;
+  } catch {
+    return DEFAULT_RECEIPT_FOOTER_TEXT;
+  }
+}
+
+export function saveActionFooterText(actionKey: string, text: string): void {
+  try {
+    localStorage.setItem(`${FOOTER_TEXT_PREFIX}${actionKey}`, text);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 /**
  * Retourne la clé YYYYMMDD locale du jour.
@@ -84,7 +106,7 @@ export function generateLocalControlCode(
   return `${combined.slice(0, 4)}-${combined.slice(4, 8)}-${combined.slice(8, 12)}`;
 }
 
-export function createDefaultFormData(): ReceiptFormData {
+export function createDefaultFormData(channel: ReceiptChannel = 'mobile_money'): ReceiptFormData {
   return {
     senderName: '',
     senderPhone: '',
@@ -94,10 +116,10 @@ export function createDefaultFormData(): ReceiptFormData {
     amountEur: 100,
     status: 'ENCAISSE',
     operatorName: 'CHREOL-OP1',
-    channel: 'mobile_money',
+    channel,
 
     commissionManual: false,
-    manualCommissionEur: 3,
+    manualCommissionEur: channel === 'virement' ? 5 : channel === 'paypal' ? 6 : 3,
     commissionReason: '',
 
     mmCountry: 'Cameroun',
@@ -117,7 +139,51 @@ export function createDefaultFormData(): ReceiptFormData {
     ppIdentifierValue: '',
 
     operatorNote: '',
+    customFooterText: loadActionFooterText(channel),
+    actualCostEur: null,
+    adjustmentType: 'NONE',
+    adjustmentAmountEur: 0,
+    adjustmentReason: '',
   };
+}
+
+export function saveChannelDraft(channel: ReceiptChannel, data: ReceiptFormData): void {
+  try {
+    localStorage.setItem(`${CHANNEL_DRAFT_PREFIX}${channel}`, JSON.stringify(data));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadChannelDraft(channel: ReceiptChannel): ReceiptFormData {
+  const defaults = createDefaultFormData(channel);
+  try {
+    const raw = localStorage.getItem(`${CHANNEL_DRAFT_PREFIX}${channel}`);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<ReceiptFormData>;
+    return {
+      ...defaults,
+      ...parsed,
+      channel,
+      customFooterText:
+        parsed.customFooterText !== undefined
+          ? parsed.customFooterText
+          : loadActionFooterText(channel),
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export function clearChannelDraft(channel: ReceiptChannel): ReceiptFormData {
+  const defaults = createDefaultFormData(channel);
+  try {
+    localStorage.removeItem(`${CHANNEL_DRAFT_PREFIX}${channel}`);
+  } catch {
+    // Ignore
+  }
+  return defaults;
 }
 
 export function saveDraft(data: ReceiptFormData): void {

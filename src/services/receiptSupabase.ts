@@ -1,4 +1,5 @@
 import type {
+  AccountingAdjustmentType,
   CommissionBreakdown,
   DispatchSettings,
   ReceiptFormData,
@@ -93,6 +94,27 @@ export async function saveReceiptToSupabase(
             ? 'VIREMENT'
             : 'MM_ENVOI');
 
+  const actualCostEur =
+    input.form.channel === 'mobile_money' &&
+    inferredServiceType === 'MM_ENVOI' &&
+    typeof input.form.actualCostEur === 'number' &&
+    Number.isFinite(input.form.actualCostEur) &&
+    input.form.actualCostEur >= 0
+      ? Number(input.form.actualCostEur.toFixed(2))
+      : null;
+
+  const computedMarginEur =
+    actualCostEur !== null
+      ? Number((input.breakdown.netAmountEur - actualCostEur).toFixed(2))
+      : 0;
+
+  const adjustmentType: AccountingAdjustmentType =
+    input.form.adjustmentType && input.form.adjustmentType !== 'NONE'
+      ? input.form.adjustmentType
+      : computedMarginEur !== 0
+        ? 'MARGIN'
+        : 'NONE';
+
   const rowPayload = {
     receipt_number: input.receiptNumber,
     status: input.form.status,
@@ -105,6 +127,13 @@ export async function saveReceiptToSupabase(
     commission: input.breakdown.appliedCommission,
     net_amount: input.breakdown.netAmountEur,
     net_amount_fcfa: input.breakdown.netAmountFcfa,
+    actual_cost_eur: actualCostEur,
+    margin_eur: computedMarginEur,
+    adjustment_type: adjustmentType,
+    adjustment_amount_eur: Number((input.form.adjustmentAmountEur ?? 0).toFixed(2)),
+    adjustment_reason: input.form.adjustmentReason?.trim() || null,
+    linked_receipt_number: input.form.linkedReceiptNumber?.trim() || null,
+    is_accounting_only: false,
     recipient_data: {
       form: input.form,
       breakdown: input.breakdown,
@@ -224,6 +253,69 @@ export async function deleteReceiptFromSupabase(
   if (error) {
     throw new Error(`Suppression Supabase : ${error.message}`);
   }
+}
+
+export async function createAccountingEntryInSupabase(
+  input: {
+    linkedRow: SupabaseReceiptRow;
+    adjustmentType: 'BONUS' | 'MARGIN' | 'LOSS' | 'ERROR';
+    adjustmentAmountEur: number;
+    adjustmentReason: string;
+    operatorName: string;
+  },
+  settings: DispatchSettings
+): Promise<SupabaseReceiptRow> {
+  const client = getSupabaseClient(settings);
+  if (!client) {
+    throw new Error('Supabase non configuré.');
+  }
+  const now = new Date();
+  const dateKey = getDateKey(now);
+  const prefix =
+    input.adjustmentType === 'ERROR'
+      ? 'ERR'
+      : input.adjustmentType === 'LOSS'
+        ? 'PER'
+        : input.adjustmentType === 'BONUS'
+          ? 'BON'
+          : 'MRG';
+  const rand = String(Math.floor(1000 + Math.random() * 9000));
+  const receiptNumber = `${prefix}-${dateKey}-${rand}`;
+  const amt = Math.max(0, Number(input.adjustmentAmountEur.toFixed(2)));
+
+  const { data, error } = await client
+    .from('receipts')
+    .insert({
+      receipt_number: receiptNumber,
+      status: input.linkedRow.status,
+      service_executant: input.linkedRow.service_executant,
+      service_type: input.linkedRow.service_type ?? 'MM_ENVOI',
+      canal: input.linkedRow.canal,
+      amount_eur: 0,
+      tranches: 0,
+      commission: 0,
+      net_amount: 0,
+      net_amount_fcfa: null,
+      actual_cost_eur: null,
+      margin_eur: 0,
+      adjustment_type: input.adjustmentType,
+      adjustment_amount_eur: amt,
+      adjustment_reason: input.adjustmentReason.trim(),
+      linked_receipt_number: input.linkedRow.receipt_number,
+      is_accounting_only: true,
+      recipient_data: input.linkedRow.recipient_data,
+      sender_name: input.linkedRow.sender_name,
+      sender_phone: input.linkedRow.sender_phone,
+      operator_name: input.operatorName.trim() || input.linkedRow.operator_name,
+      control_code: `ADJ-${rand}`,
+    })
+    .select('*')
+    .single<SupabaseReceiptRow>();
+
+  if (error || !data) {
+    throw new Error(`Enregistrement écriture comptable échoué : ${error?.message ?? 'Erreur'}`);
+  }
+  return data;
 }
 
 export async function createSignedStorageUrl(

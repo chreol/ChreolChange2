@@ -1,5 +1,5 @@
 // Supabase Edge Function: admin-otp
-// Authentification Admin par code OTP à 6 chiffres envoyé par Email (Brevo) + Telegram.
+// Authentification Admin par code OTP à 10 caractères (chiffres + lettres) envoyé par Email (Brevo) + Telegram.
 // Secrets lus depuis Deno.env :
 //   BREVO_API_KEY, BREVO_SENDER (ou BREVO_SENDER_EMAIL + BREVO_SENDER_NAME)
 //   ADMIN_OTP_EMAIL (optionnel, sinon utilise BREVO_SENDER_EMAIL ou email fourni)
@@ -34,10 +34,48 @@ async function sha256Hex(value: string): Promise<string> {
     .join('');
 }
 
-function generateSixDigitCode(): string {
-  const buf = new Uint32Array(1);
-  crypto.getRandomValues(buf);
-  return String(100000 + (buf[0] % 900000));
+function generateAlphanumericOtp(length = 10): string {
+  const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const digits = '23456789';
+  const all = letters + digits;
+  const chars: string[] = [];
+  const rand = new Uint32Array(length * 2);
+  crypto.getRandomValues(rand);
+
+  // Garantir au moins 4 lettres et 4 chiffres pour un vrai mélange
+  for (let i = 0; i < 4; i++) chars.push(letters[rand[i] % letters.length]);
+  for (let i = 4; i < 8; i++) chars.push(digits[rand[i] % digits.length]);
+  for (let i = 8; i < length; i++) chars.push(all[rand[i] % all.length]);
+
+  // Mélange de Fisher-Yates
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = rand[length + i] % (i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+  return chars.join('');
+}
+
+async function resolveAdminLogoUrl(
+  supabase: ReturnType<typeof createClient>,
+  supabaseUrl: string,
+  siteUrl: string
+): Promise<string> {
+  const envUrl = Deno.env.get('ADMIN_LOGO_URL')?.trim();
+  if (envUrl) return envUrl;
+  try {
+    const { data: files } = await supabase.storage.from('receipts-assets').list('', { limit: 50 });
+    const names = new Set((files ?? []).map((f: { name: string }) => f.name));
+    for (const candidate of ['logo.png', 'logo.jpg', 'logo.jpeg', 'logo.webp']) {
+      if (names.has(candidate)) {
+        return `${supabaseUrl}/storage/v1/object/public/receipts-assets/${encodeURIComponent(candidate)}`;
+      }
+    }
+  } catch {
+    // Fallback vers l'asset du site
+  }
+  return `${siteUrl}/assets/logo-chreol.png`;
 }
 
 function generateSessionToken(): string {
@@ -98,7 +136,7 @@ Deno.serve(async (req: Request) => {
     }
 
     if (body.action === 'request') {
-      const code = generateSixDigitCode();
+      const code = generateAlphanumericOtp(10);
       const codeHash = await sha256Hex(code);
       const expiresAt = new Date(Date.now() + 10 * 60 * 1000).toISOString();
 
@@ -125,15 +163,7 @@ Deno.serve(async (req: Request) => {
       if (brevoKey && targetEmail) {
         const siteUrl = 'https://send.chreolempire.com';
         const supportEmail = Deno.env.get('SUPPORT_EMAIL')?.trim() || sender.email;
-        let logoUrl = Deno.env.get('ADMIN_LOGO_URL')?.trim() || '';
-        if (!logoUrl) {
-          const { data: signedLogo } = await supabase.storage
-            .from('receipts-files')
-            .createSignedUrl('assets/logo-chreol.png', 86400);
-          logoUrl =
-            signedLogo?.signedUrl ||
-            `${supabaseUrl}/storage/v1/object/public/receipts-files/assets/logo-chreol.png`;
-        }
+        const logoUrl = await resolveAdminLogoUrl(supabase, supabaseUrl, siteUrl);
 
         const textContent = `CHREOL EMPIRE TRANSFERT · Accès Admin
 
@@ -221,7 +251,7 @@ Support : ${supportEmail}`;
 
               <!-- Code -->
               <div style="text-align:center; margin:24px 0;">
-                <div style="display:inline-block; background-color:#f9fafb; border:1px dashed #d1d5db; border-radius:10px; padding:18px 28px; font-size:32px; font-weight:bold; letter-spacing:8px; color:#111827;">
+                <div style="display:inline-block; background-color:#f9fafb; border:1px dashed #d1d5db; border-radius:10px; padding:16px 24px; font-size:24px; font-family:monospace; font-weight:bold; letter-spacing:4px; color:#111827;">
                   ${code}
                 </div>
               </div>
@@ -340,9 +370,9 @@ Support : ${supportEmail}`;
     }
 
     if (body.action === 'verify') {
-      const code = body.code?.trim();
-      if (!code || !/^\d{6}$/.test(code)) {
-        return jsonResponse({ valid: false, error: 'Code à 6 chiffres invalide.' }, 400);
+      const code = body.code?.trim().toUpperCase();
+      if (!code || !/^[A-Z0-9]{10}$/.test(code)) {
+        return jsonResponse({ valid: false, error: 'Code à 10 caractères (chiffres et lettres) invalide.' }, 400);
       }
 
       const codeHash = await sha256Hex(code);

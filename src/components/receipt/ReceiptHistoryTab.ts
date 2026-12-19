@@ -200,6 +200,36 @@ export function renderHistoryTab(
                            <span class="px-2 py-0.5 rounded text-[11px] font-bold" style="background:${st.bgColor};color:${st.textColor};border:1px solid ${st.borderColor};">
                              ${escapeHtml(st.shortLabel)}
                            </span>
+                           ${
+                             row.margin_eur !== null && row.margin_eur !== undefined && Number(row.margin_eur) !== 0
+                               ? `<span class="px-2 py-0.5 rounded border text-[11px] font-bold ${
+                                   Number(row.margin_eur) >= 0
+                                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                                     : 'bg-red-500/15 text-red-300 border-red-500/40'
+                                 }">Marge : ${Number(row.margin_eur) >= 0 ? '+' : ''}${Number(row.margin_eur).toFixed(2)} €</span>`
+                               : ''
+                           }
+                           ${
+                             row.adjustment_type && row.adjustment_type !== 'NONE'
+                               ? (() => {
+                                   const adjAmt = Number(row.adjustment_amount_eur ?? 0);
+                                   const adjMeta =
+                                     row.adjustment_type === 'ERROR'
+                                       ? { label: '🚨 Erreur', cls: 'bg-red-500/20 text-red-300 border-red-500/50', sign: '-' }
+                                       : row.adjustment_type === 'LOSS'
+                                         ? { label: '📉 Perte', cls: 'bg-rose-500/20 text-rose-300 border-rose-500/50', sign: '-' }
+                                         : row.adjustment_type === 'BONUS'
+                                           ? { label: '🎁 Bonus', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50', sign: '+' }
+                                           : { label: '💹 Marge', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/50', sign: '+' };
+                                   return `<span class="px-2 py-0.5 rounded border text-[11px] font-bold ${adjMeta.cls}">${adjMeta.label} (${adjMeta.sign}${Math.abs(adjAmt).toFixed(2)} €)</span>`;
+                                 })()
+                               : ''
+                           }
+                           ${
+                             row.linked_receipt_number
+                               ? `<span class="px-2 py-0.5 rounded border border-zinc-600 bg-zinc-800/70 text-[11px] text-zinc-300">Liée à ${escapeHtml(row.linked_receipt_number)}</span>`
+                               : ''
+                           }
                            <span class="text-xs text-zinc-500">${escapeHtml(dateStr)}</span>
                          </div>
                          <div class="text-sm font-semibold text-white">
@@ -211,6 +241,11 @@ export function renderHistoryTab(
                          ${
                            row.duplicate_note
                              ? `<div class="text-[11px] text-amber-300">⚠️ Motif doublon : ${escapeHtml(row.duplicate_note)}</div>`
+                             : ''
+                         }
+                         ${
+                           row.adjustment_reason
+                             ? `<div class="text-[11px] text-zinc-300">📝 Motif comptable : ${escapeHtml(row.adjustment_reason)}</div>`
                              : ''
                          }
                          <div class="flex flex-wrap gap-1.5 pt-0.5">
@@ -241,6 +276,13 @@ export function renderHistoryTab(
                            row.pdf_url
                              ? `<button type="button" data-supa-open-pdf="${escapeHtml(row.pdf_url)}" class="px-2.5 py-1.5 rounded-lg border border-white/20 text-[#E8D8B8] text-xs font-semibold hover:bg-white/10 cursor-pointer">
                                   📄 PDF
+                                </button>`
+                             : ''
+                         }
+                         ${
+                           !row.is_accounting_only
+                             ? `<button type="button" data-receipt-adjust="${escapeHtml(row.id)}" class="px-2.5 py-1.5 rounded-lg border border-amber-400/40 text-amber-300 text-xs font-bold hover:bg-amber-500/15 cursor-pointer" title="Déclarer une erreur, perte, bonus ou marge liée à cette facture">
+                                  ⚠️ Erreur / Perte / Bonus
                                 </button>`
                              : ''
                          }

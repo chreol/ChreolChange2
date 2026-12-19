@@ -7,6 +7,8 @@ export type ReceiptServiceType =
   | 'PAYPAL'
   | 'B2B';
 
+export type AccountingAdjustmentType = 'NONE' | 'MARGIN' | 'BONUS' | 'LOSS' | 'ERROR';
+
 export type ReceiptStatus = 'ENCAISSE' | 'EN_COURS' | 'ENVOYE' | 'PAYE' | 'ANNULE';
 
 export type PayPalIdentifierType = 'email' | 'phone' | 'paypal_me' | 'direct_link';
@@ -61,6 +63,13 @@ export interface ReceiptFormData {
   operatorNote?: string;
   receiptHeaderTitle?: string;
   customFooterText?: string;
+
+  // Comptabilité interne (jamais affiché sur le reçu client)
+  actualCostEur?: number | null;
+  adjustmentType?: AccountingAdjustmentType;
+  adjustmentAmountEur?: number;
+  adjustmentReason?: string;
+  linkedReceiptNumber?: string;
 }
 
 export interface CommissionBreakdown {
@@ -109,6 +118,13 @@ export interface SupabaseReceiptRow {
   commission: number;
   net_amount: number;
   net_amount_fcfa: number | null;
+  actual_cost_eur?: number | null;
+  margin_eur?: number | null;
+  adjustment_type?: AccountingAdjustmentType | null;
+  adjustment_amount_eur?: number | null;
+  adjustment_reason?: string | null;
+  linked_receipt_number?: string | null;
+  is_accounting_only?: boolean | null;
   recipient_data: ReceiptRecipientPayload;
   sender_name: string | null;
   sender_phone: string;

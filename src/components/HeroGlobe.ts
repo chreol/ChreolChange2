@@ -14,35 +14,46 @@ export interface GlobePlace {
   lat: number;
   lon: number;
   hub?: boolean;
+  color: number;
+  hex: string;
 }
 
-const ATHENS: GlobePlace = { code: 'GR', name: 'Grèce', city: 'Athènes', lat: 37.98, lon: 23.73, hub: true };
+const ATHENS: GlobePlace = {
+  code: 'GR',
+  name: 'Grèce',
+  city: 'Athènes',
+  lat: 37.98,
+  lon: 23.73,
+  hub: true,
+  color: 0xfbbf24,
+  hex: '#fbbf24',
+};
 
 const EUROPE: GlobePlace[] = [
   ATHENS,
-  { code: 'FR', name: 'France', city: 'Paris', lat: 48.86, lon: 2.35, hub: true },
-  { code: 'BE', name: 'Belgique', city: 'Bruxelles', lat: 50.85, lon: 4.35, hub: true },
-  { code: 'CH', name: 'Suisse', city: 'Berne', lat: 46.95, lon: 7.45, hub: true },
-  { code: 'FI', name: 'Finlande', city: 'Helsinki', lat: 60.17, lon: 24.94, hub: true },
-  { code: 'LT', name: 'Lituanie', city: 'Vilnius', lat: 54.69, lon: 25.28, hub: true },
+  { code: 'FR', name: 'France', city: 'Paris', lat: 48.86, lon: 2.35, hub: true, color: 0x38bdf8, hex: '#38bdf8' },
+  { code: 'BE', name: 'Belgique', city: 'Bruxelles', lat: 50.85, lon: 4.35, hub: true, color: 0xf472b6, hex: '#f472b6' },
+  { code: 'CH', name: 'Suisse', city: 'Berne', lat: 46.95, lon: 7.45, hub: true, color: 0xf87171, hex: '#f87171' },
+  { code: 'FI', name: 'Finlande', city: 'Helsinki', lat: 60.17, lon: 24.94, hub: true, color: 0x34d399, hex: '#34d399' },
+  { code: 'LT', name: 'Lituanie', city: 'Vilnius', lat: 54.69, lon: 25.28, hub: true, color: 0xa78bfa, hex: '#a78bfa' },
 ];
 
 const AFRICA: GlobePlace[] = [
-  { code: 'CM', name: 'Cameroun', city: 'Douala', lat: 4.05, lon: 9.77 },
-  { code: 'CI', name: "Côte d'Ivoire", city: 'Abidjan', lat: 5.36, lon: -4.01 },
-  { code: 'SN', name: 'Sénégal', city: 'Dakar', lat: 14.72, lon: -17.47 },
-  { code: 'ML', name: 'Mali', city: 'Bamako', lat: 12.64, lon: -8.0 },
-  { code: 'BF', name: 'Burkina Faso', city: 'Ouagadougou', lat: 12.37, lon: -1.52 },
-  { code: 'BJ', name: 'Bénin', city: 'Cotonou', lat: 6.37, lon: 2.43 },
-  { code: 'TG', name: 'Togo', city: 'Lomé', lat: 6.17, lon: 1.23 },
-  { code: 'NE', name: 'Niger', city: 'Niamey', lat: 13.51, lon: 2.11 },
-  { code: 'GQ', name: 'Guinée Équatoriale', city: 'Malabo', lat: 3.75, lon: 8.78 },
-  { code: 'GW', name: 'Guinée-Bissau', city: 'Bissau', lat: 11.86, lon: -15.6 },
-  { code: 'GA', name: 'Gabon', city: 'Libreville', lat: 0.39, lon: 9.45 },
-  { code: 'CG', name: 'Congo-Brazzaville', city: 'Brazzaville', lat: -4.27, lon: 15.28 },
-  { code: 'CD', name: 'RD Congo', city: 'Kinshasa', lat: -4.44, lon: 15.27 },
-  { code: 'NG', name: 'Nigeria', city: 'Lagos', lat: 6.52, lon: 3.38 },
-  { code: 'GH', name: 'Ghana', city: 'Accra', lat: 5.6, lon: -0.19 },
+  { code: 'CM', name: 'Cameroun', city: 'Douala', lat: 4.05, lon: 9.77, color: 0x22d3ee, hex: '#22d3ee' },
+  { code: 'CI', name: "Côte d'Ivoire", city: 'Abidjan', lat: 5.36, lon: -4.01, color: 0x2dd4bf, hex: '#2dd4bf' },
+  { code: 'SN', name: 'Sénégal', city: 'Dakar', lat: 14.72, lon: -17.47, color: 0x4ade80, hex: '#4ade80' },
+  { code: 'ML', name: 'Mali', city: 'Bamako', lat: 12.64, lon: -8.0, color: 0xfacc15, hex: '#facc15' },
+  { code: 'BF', name: 'Burkina Faso', city: 'Ouagadougou', lat: 12.37, lon: -1.52, color: 0xfb923c, hex: '#fb923c' },
+  { code: 'BJ', name: 'Bénin', city: 'Cotonou', lat: 6.37, lon: 2.43, color: 0xa3e635, hex: '#a3e635' },
+  { code: 'TG', name: 'Togo', city: 'Lomé', lat: 6.17, lon: 1.23, color: 0x60a5fa, hex: '#60a5fa' },
+  { code: 'NE', name: 'Niger', city: 'Niamey', lat: 13.51, lon: 2.11, color: 0xf59e0b, hex: '#f59e0b' },
+  { code: 'GQ', name: 'Guinée Équatoriale', city: 'Malabo', lat: 3.75, lon: 8.78, color: 0x38bdf8, hex: '#38bdf8' },
+  { code: 'GW', name: 'Guinée-Bissau', city: 'Bissau', lat: 11.86, lon: -15.6, color: 0x34d399, hex: '#34d399' },
+  { code: 'GA', name: 'Gabon', city: 'Libreville', lat: 0.39, lon: 9.45, color: 0x22d3ee, hex: '#22d3ee' },
+  { code: 'CG', name: 'Congo-Brazzaville', city: 'Brazzaville', lat: -4.27, lon: 15.28, color: 0x818cf8, hex: '#818cf8' },
+  { code: 'CD', name: 'RD Congo', city: 'Kinshasa', lat: -4.44, lon: 15.27, color: 0xc084fc, hex: '#c084fc' },
+  { code: 'NG', name: 'Nigeria', city: 'Lagos', lat: 6.52, lon: 3.38, color: 0x4ade80, hex: '#4ade80' },
+  { code: 'GH', name: 'Ghana', city: 'Accra', lat: 5.6, lon: -0.19, color: 0xfbbf24, hex: '#fbbf24' },
 ];
 
 const PLACES: GlobePlace[] = [...EUROPE, ...AFRICA];
@@ -82,15 +93,30 @@ function makeLabel(text: string, color: string): THREE.Sprite {
   canvas.width = 512;
   canvas.height = 96;
   const g = canvas.getContext('2d')!;
-  g.font = '700 36px system-ui, sans-serif';
-  g.fillStyle = color;
+  g.font = '800 32px system-ui, sans-serif';
+  const metrics = g.measureText(text);
+  const pillW = Math.min(480, Math.max(170, metrics.width + 44));
+  const pillH = 56;
+  const px = (512 - pillW) / 2;
+  const py = (96 - pillH) / 2;
+
+  g.fillStyle = 'rgba(4, 11, 30, 0.82)';
+  g.beginPath();
+  g.roundRect(px, py, pillW, pillH, 28);
+  g.fill();
+
+  g.lineWidth = 3;
+  g.strokeStyle = color;
+  g.stroke();
+
+  g.fillStyle = '#f8fafc';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(text, 256, 48);
+  g.fillText(text, 256, 49);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
-  sprite.scale.set(0.48, 0.09, 1);
+  sprite.scale.set(0.52, 0.098, 1);
   return sprite;
 }
 
@@ -140,18 +166,18 @@ export class HeroGlobe {
     canvas.setAttribute('aria-label', 'Globe nocturne. Glissez pour tourner, zoomez, survolez un pays puis choisissez envoi ou retrait.');
     host.appendChild(canvas);
 
-    this.homePos.copy(latLon(14, 10, 2.65));
+    this.homePos.copy(latLon(22, 6, 3.85));
     this.camera.position.copy(this.homePos);
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 1.45;
-    this.controls.maxDistance = 4.4;
+    this.controls.minDistance = 2.1;
+    this.controls.maxDistance = 5.5;
     this.controls.rotateSpeed = 0.55;
     this.controls.zoomSpeed = 0.7;
     this.controls.autoRotate = !this.reduced;
-    this.controls.autoRotateSpeed = 0.65;
+    this.controls.autoRotateSpeed = 0.25;
     this.controls.target.set(0, 0, 0);
 
     this.bindPointer(canvas);
@@ -219,26 +245,33 @@ export class HeroGlobe {
         const dest = latLon(place.lat, place.lon, 1);
         const phase = (hubIndex * 0.13 + i * 0.05) % 1;
         if (hub.code === 'GR') {
-          this.addBeam(arcPoints(from, dest, 0.2, 1), GOLD, phase);
-          this.addBeam(arcPoints(dest, from, 0.26, -1), CYAN, (phase + 0.45) % 1);
+          this.addBeam(arcPoints(from, dest, 0.2, 1), hub.color, phase);
+          this.addBeam(arcPoints(dest, from, 0.26, -1), place.color, (phase + 0.45) % 1);
           return;
         }
         const side = 0.35 + hubIndex * 0.16;
-        light.push({ pts: arcPoints(from, dest, 0.15, side), color: GOLD, phase });
-        light.push({ pts: arcPoints(dest, from, 0.2, -side), color: CYAN, phase: (phase + 0.5) % 1 });
+        light.push({ pts: arcPoints(from, dest, 0.15, side), color: hub.color, phase });
+        light.push({ pts: arcPoints(dest, from, 0.2, -side), color: place.color, phase: (phase + 0.5) % 1 });
       });
     });
     this.addLightFlows(light);
   }
 
-  /** Arcs fins Europe → Afrique, points lumineux partagés pour rester fluide. */
+  /** Arcs fins Europe → Afrique avec couleur distincte par pays. */
   private addLightFlows(items: { pts: THREE.Vector3[]; color: number; phase: number }[]): void {
     if (!items.length) return;
-    const goldMat = new THREE.LineBasicMaterial({ color: GOLD, transparent: true, opacity: 0.72 });
-    const cyanMat = new THREE.LineBasicMaterial({ color: CYAN, transparent: true, opacity: 0.72 });
+    const mats = new Map<number, THREE.LineBasicMaterial>();
+    const getMat = (color: number) => {
+      let mat = mats.get(color);
+      if (!mat) {
+        mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.78 });
+        mats.set(color, mat);
+      }
+      return mat;
+    };
     items.forEach((item, index) => {
       const geo = new THREE.BufferGeometry().setFromPoints(item.pts);
-      this.scene.add(new THREE.Line(geo, item.color === GOLD ? goldMat : cyanMat));
+      this.scene.add(new THREE.Line(geo, getMat(item.color)));
       this.flows.push({
         curve: new THREE.CatmullRomCurve3(item.pts),
         dot: null,
@@ -256,7 +289,7 @@ export class HeroGlobe {
 
   private addMarker(place: GlobePlace): void {
     const normal = latLon(place.lat, place.lon, 1);
-    const color = place.hub ? GOLD : CYAN;
+    const color = place.color;
     const group = new THREE.Group();
     group.position.copy(normal.clone().multiplyScalar(1.012));
     const core = new THREE.Mesh(
@@ -280,7 +313,7 @@ export class HeroGlobe {
     this.scene.add(hit);
     this.hits.push(hit);
 
-    const label = makeLabel(place.name.toUpperCase(), place.hub ? '#fde68a' : '#e0f2fe');
+    const label = makeLabel(place.name.toUpperCase(), place.hex);
     label.position.copy(normal.clone().multiplyScalar(1.14));
     this.scene.add(label);
     this.labels.push({ sprite: label, normal });
@@ -415,7 +448,7 @@ export class HeroGlobe {
     this.ring.position.copy(n);
     this.ring.lookAt(n.clone().multiplyScalar(2));
     const mat = this.ring.material as THREE.MeshBasicMaterial;
-    mat.color.set(place.hub ? GOLD : CYAN);
+    mat.color.set(place.color ?? (place.hub ? GOLD : CYAN));
     this.hits.forEach(h => {
       const g = h.userData.group as THREE.Group;
       const on = (h.userData.place as GlobePlace).code === place.code;
@@ -479,7 +512,7 @@ export class HeroGlobe {
     }
     const camN = this.camera.position.clone().normalize();
     for (const label of this.labels) {
-      label.sprite.visible = label.normal.dot(camN) > 0.42;
+      label.sprite.visible = label.normal.dot(camN) > 0.25;
     }
     this.controls.update();
     this.renderer.render(this.scene, this.camera);

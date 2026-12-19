@@ -118,15 +118,15 @@ export class AdminAuthGate {
           <div class="${this.codeSent ? '' : 'opacity-60'} border-t border-[#C59A4A]/20 pt-4 space-y-3">
             <div>
               <label for="otp-code" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">
-                Code de vérification à 6 chiffres
+                Code de vérification à 10 caractères (chiffres &amp; lettres)
               </label>
               <input
                 id="otp-code"
                 type="text"
-                inputmode="numeric"
-                maxlength="6"
-                placeholder="123456"
-                class="w-full rounded-lg border border-[#C59A4A]/45 bg-[#120E0C] px-3 py-2.5 text-center text-xl font-mono font-extrabold tracking-[0.35em] text-white placeholder-[#E8D8B8]/25 focus:border-[#C59A4A] focus:outline-none"
+                maxlength="10"
+                autocomplete="one-time-code"
+                placeholder="A7K9M2P4X8"
+                class="w-full rounded-lg border border-[#C59A4A]/45 bg-[#120E0C] px-3 py-2.5 text-center text-lg sm:text-xl font-mono font-extrabold uppercase tracking-[0.2em] text-white placeholder-[#E8D8B8]/25 focus:border-[#C59A4A] focus:outline-none"
               />
             </div>
 
@@ -193,10 +193,10 @@ export class AdminAuthGate {
     const verifyCode = async () => {
       const client = getSupabaseClient();
       const codeEl = this.root.querySelector<HTMLInputElement>('#otp-code');
-      const code = codeEl?.value.trim() ?? '';
+      const code = (codeEl?.value.trim() ?? '').toUpperCase();
       if (!client) return;
-      if (!/^\d{6}$/.test(code)) {
-        this.statusMessage = 'Entrez un code à 6 chiffres.';
+      if (!/^[A-Z0-9]{10}$/.test(code)) {
+        this.statusMessage = 'Entrez un code à 10 caractères (chiffres et lettres).';
         this.statusError = true;
         this.renderLoginScreen();
         return;

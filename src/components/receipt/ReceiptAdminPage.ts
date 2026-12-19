@@ -13,12 +13,17 @@ import type {
 import { calculateCommission, DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
 import {
   advanceReceiptCounter,
+  clearChannelDraft,
   clearDraft,
   generateLocalControlCode,
   getDateKey,
+  loadActionFooterText,
+  loadChannelDraft,
   loadDraft,
   peekNextReceiptNumber,
   resetDailyCounter,
+  saveActionFooterText,
+  saveChannelDraft,
   saveDraft,
 } from '@/services/receiptStorage';
 import {
@@ -49,6 +54,7 @@ import {
   saveDispatchSettings,
 } from '@/services/supabaseClient';
 import {
+  createAccountingEntryInSupabase,
   createSignedStorageUrl,
   deleteReceiptFromSupabase,
   fetchReceiptsFromSupabase,
@@ -153,6 +159,9 @@ export class ReceiptAdminPage {
   private clientMessages: ClientMessage[] = [];
   private selectedThreadKey: string | null = null;
   private messageSearch = '';
+  private isCurrentReceiptSaved = false;
+  private hasUnsavedEdits = false;
+  private overviewAcctFilter: 'ALL' | 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS' = 'ALL';
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
   private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
   private editingClientId: string | null = null;
@@ -509,7 +518,7 @@ export class ReceiptAdminPage {
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter)}
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter)}
           </section>
 
           <!-- Onglet Commandes Clients -->
@@ -539,7 +548,12 @@ export class ReceiptAdminPage {
           <section class="lg:col-span-6 space-y-5 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
             <!-- Sélecteur Canal -->
             <div>
-              <span class="${labelCls}">1. Mode de paiement / Type d'opération</span>
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="${labelCls} mb-0">1. Mode de paiement / Type d'opération</span>
+                <button type="button" id="btn-reset-channel" class="px-2.5 py-1 rounded-lg border border-red-400/35 text-[11px] font-bold text-red-300 hover:bg-red-500/15 cursor-pointer" title="Vider uniquement les champs de ce canal">
+                  🧹 Réinitialiser ce canal
+                </button>
+              </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" id="channel-tabs">
                 <button type="button" data-channel="mobile_money" class="channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer">
                   <img src="${this.assets?.channelLogos.mobile_money ?? ''}" alt="Mobile Money" class="w-5 h-5 rounded object-contain bg-white p-0.5 shrink-0" />
@@ -679,10 +693,16 @@ export class ReceiptAdminPage {
                 </div>
               </div>
 
-              <div>
-                <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
-                <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
-                <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
+                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
+                  <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-actual-cost" class="${labelCls}">Coût réel déboursé (€) — marge interne</label>
+                  <input id="field-actual-cost" type="number" min="0" step="0.01" value="${this.form.actualCostEur !== null && this.form.actualCostEur !== undefined ? this.form.actualCostEur : ''}" placeholder="Ex: 92 (jamais sur le reçu)" class="${inputCls}" />
+                </div>
               </div>
             </div>
 
@@ -758,8 +778,8 @@ export class ReceiptAdminPage {
                   <input id="field-receipt-header-title" type="text" value="${escapeAttr(this.form.receiptHeaderTitle ?? 'CHREOL EMPIRE TRANSFERT')}" placeholder="CHREOL EMPIRE TRANSFERT" class="${inputCls}" />
                 </div>
                 <div>
-                  <label for="field-custom-footer" class="${labelCls}">Texte bas de page (optionnel)</label>
-                  <input id="field-custom-footer" type="text" value="${escapeAttr(this.form.customFooterText ?? '')}" placeholder="Mentions légales personnalisées..." class="${inputCls}" />
+                  <label for="field-custom-footer" class="${labelCls}">Texte bas de page (mémorisé par action)</label>
+                  <input id="field-custom-footer" type="text" value="${escapeAttr(this.form.customFooterText ?? loadActionFooterText(this.form.channel))}" placeholder="Mentions légales personnalisées..." class="${inputCls}" />
                 </div>
               </div>
             </div>
@@ -873,11 +893,33 @@ export class ReceiptAdminPage {
     this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         const ch = btn.dataset.channel as ReceiptChannel | undefined;
-        if (!ch) return;
+        if (!ch || ch === this.form.channel) return;
+        saveChannelDraft(this.form.channel, this.form);
+        this.form = loadChannelDraft(ch);
         this.form.channel = ch;
+        this.showErrors = false;
         saveDraft(this.form);
+        this.renderShell();
+        this.bindEvents();
         this.updateLiveRegions();
       });
+    });
+
+    this.root.querySelector('#btn-reset-channel')?.addEventListener('click', () => {
+      if (!window.confirm('Réinitialiser les champs de ce canal uniquement ?')) return;
+      const currentOp = this.form.operatorName;
+      const currentService = this.form.executingService;
+      this.form = clearChannelDraft(this.form.channel);
+      this.form.operatorName = currentOp;
+      this.form.executingService = currentService;
+      this.showErrors = false;
+      this.hasUnsavedEdits = false;
+      this.isCurrentReceiptSaved = false;
+      saveDraft(this.form);
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast('Canal réinitialisé', 'info');
     });
 
     const bindInput = (
@@ -892,6 +934,9 @@ export class ReceiptAdminPage {
           : 'input';
       el.addEventListener(evt, () => {
         handler(el);
+        this.hasUnsavedEdits = true;
+        this.isCurrentReceiptSaved = false;
+        saveChannelDraft(this.form.channel, this.form);
         saveDraft(this.form);
         this.updateLiveRegions();
       });
@@ -981,11 +1026,23 @@ export class ReceiptAdminPage {
     bindInput('#field-receipt-header-title', (el) => {
       this.form.receiptHeaderTitle = el.value;
     });
+    bindInput('#field-actual-cost', (el) => {
+      const v = parseFloat(el.value);
+      this.form.actualCostEur = Number.isFinite(v) && v >= 0 ? v : undefined;
+    });
+
     bindInput('#field-custom-footer', (el) => {
       this.form.customFooterText = el.value;
+      saveActionFooterText(`envoi_${this.form.channel}`, el.value);
     });
 
     this.root.querySelector('#btn-new-receipt')?.addEventListener('click', () => {
+      if (this.hasUnsavedEdits && !this.isCurrentReceiptSaved) {
+        const ok = window.confirm(
+          `⚠️ Attention : la facture ${this.receiptNumber} n'a pas encore été sauvegardée en base de données !\n\nVoulez-vous vraiment passer à un nouveau reçu sans sauvegarder celui-ci ?`
+        );
+        if (!ok) return;
+      }
       const currentOp = this.form.operatorName;
       const currentService = this.form.executingService;
       this.issuedAt = new Date();
@@ -994,7 +1051,10 @@ export class ReceiptAdminPage {
       this.form.operatorName = currentOp;
       this.form.executingService = currentService;
       this.showErrors = false;
+      this.hasUnsavedEdits = false;
+      this.isCurrentReceiptSaved = false;
       this.activeTab = 'facturier';
+      saveChannelDraft(this.form.channel, this.form);
       saveDraft(this.form);
       this.renderShell();
       this.bindEvents();
@@ -1452,7 +1512,12 @@ export class ReceiptAdminPage {
     const rerenderPeriodViews = () => {
       const ovSlot = this.root.querySelector('#overview-tab-slot');
       if (ovSlot) {
-        ovSlot.innerHTML = renderDashboardOverviewTab(this.history, this.stats, this.periodFilter);
+        ovSlot.innerHTML = renderDashboardOverviewTab(
+          this.history,
+          this.stats,
+          this.periodFilter,
+          this.overviewAcctFilter
+        );
       }
       const histSlot = this.root.querySelector('#history-tab-slot');
       if (histSlot) {
@@ -1466,6 +1531,21 @@ export class ReceiptAdminPage {
       }
       this.bindPeriodAndReportEvents();
     };
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-acct-filter]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.acctFilter as
+          | 'ALL'
+          | 'TRANSACTIONS'
+          | 'MARGINS'
+          | 'BONUSES'
+          | 'LOSSES_ERRORS'
+          | undefined;
+        if (!key) return;
+        this.overviewAcctFilter = key;
+        rerenderPeriodViews();
+      });
+    });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-period-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1663,6 +1743,87 @@ export class ReceiptAdminPage {
           return;
         }
         window.open(url, '_blank', 'noopener,noreferrer');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-receipt-adjust]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.dataset.receiptAdjust;
+        const row = this.history.find((r) => r.id === id);
+        if (!row) return;
+
+        const choice = window.prompt(
+          `Écriture comptable liée à ${row.receipt_number} :\n` +
+            `1 = 🚨 Erreur de transaction (perte à renvoyer)\n` +
+            `2 = 📉 Perte\n` +
+            `3 = 🎁 Bonus (+)\n` +
+            `4 = 💹 Marge supplémentaire (+)\n\n` +
+            `Entrez 1, 2, 3 ou 4 :`,
+          '1'
+        );
+        if (!choice) return;
+        const mapType: Record<string, 'ERROR' | 'LOSS' | 'BONUS' | 'MARGIN'> = {
+          '1': 'ERROR',
+          '2': 'LOSS',
+          '3': 'BONUS',
+          '4': 'MARGIN',
+        };
+        const adjustmentType = mapType[choice.trim()];
+        if (!adjustmentType) {
+          this.showToast('Choix invalide (entrez 1, 2, 3 ou 4).', 'error');
+          return;
+        }
+
+        const defaultAmt =
+          adjustmentType === 'ERROR' || adjustmentType === 'LOSS'
+            ? String(row.actual_cost_eur ?? row.net_amount)
+            : '0';
+        const amtRaw = window.prompt(
+          `Montant en EUR (€) pour cette écriture (${adjustmentType}) :`,
+          defaultAmt
+        );
+        if (amtRaw === null) return;
+        const adjustmentAmountEur = parseFloat(amtRaw.replace(',', '.'));
+        if (!Number.isFinite(adjustmentAmountEur) || adjustmentAmountEur <= 0) {
+          this.showToast('Montant invalide (doit être > 0).', 'error');
+          return;
+        }
+
+        const defaultReason =
+          adjustmentType === 'ERROR' ? `Erreur sur ${row.receipt_number} — renvoi effectué` : '';
+        const adjustmentReason = window.prompt(
+          'Motif obligatoire (min. 3 caractères) :',
+          defaultReason
+        );
+        if (!adjustmentReason || adjustmentReason.trim().length < 3) {
+          this.showToast('Motif obligatoire (minimum 3 caractères).', 'error');
+          return;
+        }
+
+        try {
+          const created = await createAccountingEntryInSupabase(
+            {
+              linkedRow: row,
+              adjustmentType,
+              adjustmentAmountEur,
+              adjustmentReason: adjustmentReason.trim(),
+              operatorName: this.form.operatorName || row.operator_name,
+            },
+            this.settings
+          );
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(
+            `Écriture comptable ${created.receipt_number} enregistrée (${adjustmentType} : ${adjustmentAmountEur.toFixed(2)} €).`
+          );
+        } catch (err) {
+          this.showToast(
+            err instanceof Error ? err.message : 'Erreur création écriture comptable',
+            'error'
+          );
+        }
       });
     });
 
@@ -1915,6 +2076,8 @@ export class ReceiptAdminPage {
 
       // 3. Incrémentation automatique du compteur pour la prochaine facture
       const generatedNumber = this.receiptNumber;
+      this.isCurrentReceiptSaved = true;
+      this.hasUnsavedEdits = false;
       this.issuedAt = new Date();
       this.receiptNumber = advanceReceiptCounter(this.issuedAt);
 
@@ -2047,7 +2210,7 @@ export class ReceiptAdminPage {
     const breakdown = this.getBreakdown();
     const cardSlot = this.root.querySelector('#commission-card-slot');
     if (cardSlot) {
-      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel);
+      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel, this.form.actualCostEur);
     }
 
     const previewSlot = this.root.querySelector('#receipt-preview-slot');
