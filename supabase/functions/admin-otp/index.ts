@@ -123,6 +123,164 @@ Deno.serve(async (req: Request) => {
         Deno.env.get('BREVO_SENDER_EMAIL')?.trim();
 
       if (brevoKey && targetEmail) {
+        const siteUrl = 'https://send.chreolempire.com';
+        const supportEmail = Deno.env.get('SUPPORT_EMAIL')?.trim() || sender.email;
+        let logoUrl = Deno.env.get('ADMIN_LOGO_URL')?.trim() || '';
+        if (!logoUrl) {
+          const { data: signedLogo } = await supabase.storage
+            .from('receipts-files')
+            .createSignedUrl('assets/logo-chreol.png', 86400);
+          logoUrl =
+            signedLogo?.signedUrl ||
+            `${supabaseUrl}/storage/v1/object/public/receipts-files/assets/logo-chreol.png`;
+        }
+
+        const textContent = `CHREOL EMPIRE TRANSFERT · Accès Admin
+
+Bonjour,
+
+Vous avez demandé l'accès à l'espace administrateur de CHREOL EMPIRE TRANSFERT.
+
+Voici votre code de connexion à usage unique :
+
+${code}
+
+Ce code est valable 10 minutes et ne peut être utilisé qu'une seule fois.
+
+Pour votre sécurité, ne partagez jamais ce code avec une autre personne. Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message : aucune action n'est requise.
+
+Cordialement,
+L'équipe CHREOL EMPIRE TRANSFERT
+
+---
+Cet email est envoyé automatiquement. Merci de ne pas y répondre.
+Support : ${supportEmail}`;
+
+        const htmlContent = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CHREOL EMPIRE TRANSFERT – Code de connexion</title>
+</head>
+<body style="margin:0; padding:0; background-color:#f4f6f8; font-family:Arial, Helvetica, sans-serif; color:#1f2937;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f6f8; padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px; background-color:#ffffff; border-radius:12px; overflow:hidden; border:1px solid #e5e7eb;">
+
+          <!-- Header avec logo -->
+          <tr>
+            <td style="background-color:#111827; padding:22px 28px;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <!-- Logo -->
+                  <td align="left" style="vertical-align:middle;">
+                    <a href="${siteUrl}" style="text-decoration:none; display:inline-block;">
+                      <img
+                        src="${logoUrl}"
+                        alt="CHREOL EMPIRE"
+                        width="180"
+                        height="48"
+                        style="display:block; border:0; outline:none; text-decoration:none; height:48px; width:auto; max-width:180px;"
+                      >
+                    </a>
+                  </td>
+                  <!-- Libellé à droite -->
+                  <td align="right" style="vertical-align:middle;">
+                    <div style="font-size:12px; font-weight:bold; color:#f9fafb; letter-spacing:1px; text-transform:uppercase;">
+                      CHREOL EMPIRE
+                    </div>
+                    <div style="font-size:11px; color:#9ca3af; margin-top:3px;">
+                      TRANSFERT · Accès Admin
+                    </div>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Filet de marque -->
+          <tr>
+            <td style="height:4px; background-color:#f59e0b; font-size:0; line-height:0;">&nbsp;</td>
+          </tr>
+
+          <!-- Body -->
+          <tr>
+            <td style="padding:32px 28px 8px 28px;">
+              <p style="margin:0 0 16px 0; font-size:15px; line-height:1.6;">
+                Bonjour,
+              </p>
+              <p style="margin:0 0 24px 0; font-size:15px; line-height:1.6;">
+                Vous avez demandé l'accès à l'espace administrateur de <strong>CHREOL EMPIRE TRANSFERT</strong>.
+              </p>
+
+              <p style="margin:0 0 12px 0; font-size:14px; color:#4b5563;">
+                Voici votre code de connexion à usage unique :
+              </p>
+
+              <!-- Code -->
+              <div style="text-align:center; margin:24px 0;">
+                <div style="display:inline-block; background-color:#f9fafb; border:1px dashed #d1d5db; border-radius:10px; padding:18px 28px; font-size:32px; font-weight:bold; letter-spacing:8px; color:#111827;">
+                  ${code}
+                </div>
+              </div>
+
+              <p style="margin:0 0 16px 0; font-size:14px; line-height:1.6; color:#374151;">
+                Ce code est valable <strong>10 minutes</strong> et ne peut être utilisé qu'une seule fois.
+              </p>
+              <p style="margin:0 0 24px 0; font-size:14px; line-height:1.6; color:#374151;">
+                Pour votre sécurité, ne partagez jamais ce code avec une autre personne.
+              </p>
+
+              <!-- Notice -->
+              <div style="background-color:#fef3c7; border-left:4px solid #f59e0b; padding:12px 16px; border-radius:6px; margin:24px 0;">
+                <p style="margin:0; font-size:13px; line-height:1.5; color:#92400e;">
+                  Si vous n'êtes pas à l'origine de cette demande, ignorez simplement ce message. Aucune action n'est requise.
+                </p>
+              </div>
+
+              <p style="margin:24px 0 0 0; font-size:14px; line-height:1.6;">
+                Cordialement,<br>
+                <strong>L'équipe CHREOL EMPIRE TRANSFERT</strong>
+              </p>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:24px 28px; border-top:1px solid #e5e7eb; background-color:#f9fafb;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0">
+                <tr>
+                  <td align="left" style="vertical-align:middle;">
+                    <img
+                      src="${logoUrl}"
+                      alt="CHREOL EMPIRE"
+                      width="90"
+                      style="display:block; border:0; outline:none; height:24px; width:auto; max-width:90px; opacity:0.85;"
+                    >
+                  </td>
+                  <td align="right" style="vertical-align:middle;">
+                    <p style="margin:0; font-size:11px; line-height:1.5; color:#6b7280; text-align:right;">
+                      © CHREOL EMPIRE TRANSFERT
+                    </p>
+                  </td>
+                </tr>
+              </table>
+              <p style="margin:10px 0 0 0; font-size:11px; line-height:1.5; color:#6b7280;">
+                Cet email est envoyé automatiquement. Merci de ne pas y répondre.<br>
+                Support : ${supportEmail}
+              </p>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
         const brevoRes = await fetch('https://api.brevo.com/v3/smtp/email', {
           method: 'POST',
           headers: {
@@ -134,14 +292,8 @@ Deno.serve(async (req: Request) => {
             sender,
             to: [{ email: targetEmail }],
             subject: `Code de connexion Admin CHREOL EMPIRE : ${code}`,
-            htmlContent: `
-              <div style="font-family:sans-serif;padding:20px;background:#FAF6EE;color:#171310;border:2px solid #C59A4A;border-radius:10px;">
-                <h2 style="color:#92400E;margin-top:0;">CHREOL EMPIRE · Accès Admin</h2>
-                <p>Voici votre code de connexion à usage unique (valable 10 minutes) :</p>
-                <div style="font-size:32px;font-weight:900;letter-spacing:6px;color:#171310;margin:16px 0;">${code}</div>
-                <p style="font-size:12px;color:#6B5E4F;">Si vous n'êtes pas à l'origine de cette demande, ignorez ce message.</p>
-              </div>
-            `,
+            textContent,
+            htmlContent,
           }),
         });
         if (brevoRes.ok) {
