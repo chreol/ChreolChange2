@@ -2,6 +2,11 @@
 import { Calculator, getCommission } from '@/services/calculator';
 import { WhatsAppService } from '@/services/whatsapp';
 import { generateUSSDCodes, copyUSSD } from '@/services/ussd';
+import {
+  formatOrderCreatedBannerHtml,
+  mapPaymentToServiceType,
+  submitOrderWithNumber,
+} from '@/services/orderSubmission';
 import type { Direction } from '@/types';
 import paypalImg   from '@/../assets/paypal.webp';
 import mtnLogo     from '@/../assets/Mtn_Money.webp';
@@ -351,6 +356,7 @@ export class Converter {
         ${WA_ICON.replace('w-5 h-5', 'w-7 h-7')}
         <span>${isEURToCFA ? 'Soumettre ma demande via WhatsApp' : 'Valider mon retrait sur WhatsApp'}</span>
       </button>
+      <div id="converter-order-banner"></div>
     `;
 
     // Réaffiche le récapitulatif si un calcul existait avant re-render
@@ -979,7 +985,7 @@ export class Converter {
     return `${head}\n💵 Réception: espèces — je me rends au restaurant\n📍 ${RESTAURANT.title}\n${RESTAURANT.line}\n🗺 ${RESTAURANT.maps}`;
   }
 
-  private sendToWhatsApp(): void {
+  private async sendToWhatsApp(): Promise<void> {
     if (!this.result) return;
     const isEURToCFA = this.direction === 'EUR_TO_CFA';
     const commLabel = Calculator.getCommissionLabel(this.result.amountSent, this.direction);
@@ -1018,7 +1024,53 @@ export class Converter {
     const receiveLine = !isEURToCFA ? (this.collectPayout() || '') : '';
     const benefLine = isEURToCFA && name ? `\n👤 Bénéficiaire: ${name}\n📱 Téléphone: ${phone}\n📶 Réseau: ${network || 'non précisé'}` : '';
 
+    const waBtn = this.container.querySelector('#whatsapp-btn') as HTMLButtonElement | null;
+    const waLabel = waBtn?.querySelector('span');
+    const prevLabel = waLabel?.textContent ?? '';
+    if (waBtn) waBtn.disabled = true;
+    if (waLabel) waLabel.textContent = 'Enregistrement de la commande…';
+
+    const payoutName =
+      (this.container.querySelector('#payout-bank-name') as HTMLInputElement)?.value?.trim() ||
+      (this.container.querySelector('#payout-iris-name') as HTMLInputElement)?.value?.trim() ||
+      'Client Retrait';
+    const payoutContact =
+      (this.container.querySelector('#payout-bank-iban') as HTMLInputElement)?.value?.trim() ||
+      (this.container.querySelector('#payout-iris-phone') as HTMLInputElement)?.value?.trim() ||
+      'Espèces Athènes';
+
+    const orderResult = await submitOrderWithNumber({
+      direction: this.direction,
+      serviceType: mapPaymentToServiceType(isEURToCFA ? this.selectedPayment : this.payout, this.direction),
+      clientName: isEURToCFA ? name : payoutName,
+      clientPhone: isEURToCFA ? phone : payoutContact,
+      country: this.opts.countryName || 'Zone CFA',
+      operatorName: isEURToCFA ? (network || this.selectedPayment || undefined) : (this.payout || undefined),
+      beneficiaryName: isEURToCFA ? name : payoutName,
+      beneficiaryContact: isEURToCFA ? phone : payoutContact,
+      amountSent: this.result.amountSent,
+      currencySent: isEURToCFA ? 'EUR' : 'FCFA',
+      commissionEur: isEURToCFA
+        ? getCommission(this.result.amountSent)
+        : getCommission(this.result.amountReceived),
+      netReceive: this.result.amountReceived,
+      currencyReceive: isEURToCFA ? 'FCFA' : 'EUR',
+      notes: isEURToCFA ? `Paiement: ${this.selectedPayment ?? 'non précisé'}` : receiveLine,
+    });
+
+    if (waBtn) waBtn.disabled = false;
+    if (waLabel) waLabel.textContent = prevLabel;
+
+    let orderLine = '';
+    const bannerEl = this.container.querySelector('#converter-order-banner');
+    if (orderResult.isOk()) {
+      const order = orderResult.unwrap();
+      orderLine = `🧾 *N° Commande : ${order.order_number}*\n🔍 Suivi : client.html?order=${encodeURIComponent(order.order_number)}\n\n`;
+      if (bannerEl) bannerEl.innerHTML = formatOrderCreatedBannerHtml(order);
+    }
+
     const message = `🔄 *DEMANDE DE CHANGE CHREOL EMPIRE*\n\n` +
+      orderLine +
       `📊 Type: ${isEURToCFA ? 'EUR → CFA' : 'CFA → EUR'}\n` +
       country +
       `${isEURToCFA ? '💰 J\'envoie' : '📥 Je dépose'}: ${this.fmt(this.result.amountSent, isEURToCFA ? 'EUR' : 'CFA')}\n` +

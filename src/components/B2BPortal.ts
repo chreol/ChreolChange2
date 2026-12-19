@@ -309,17 +309,56 @@ export class B2BPortal {
       }
     });
 
-    this.root.querySelector('#b2b-wa-btn')?.addEventListener('click', () => {
+    this.root.querySelector('#b2b-wa-btn')?.addEventListener('click', async () => {
       const p = this.computeB2BPreview();
+      const senderName = this.root.querySelector<HTMLInputElement>('#b2b-sender-name')?.value.trim() ?? '';
+      const senderPhone = this.root.querySelector<HTMLInputElement>('#b2b-sender-phone')?.value.trim() ?? '';
+      const senderEmail = this.root.querySelector<HTMLInputElement>('#b2b-sender-email')?.value.trim() ?? '';
       const ben = this.root.querySelector<HTMLInputElement>('#b2b-ben-name')?.value.trim() || 'Fournisseur';
       const iban = this.root.querySelector<HTMLInputElement>('#b2b-iban')?.value.trim() || '—';
+      const bic = this.root.querySelector<HTMLInputElement>('#b2b-bic')?.value.trim() ?? '';
+      const motif = this.root.querySelector<HTMLInputElement>('#b2b-motif')?.value.trim() ?? '';
+
+      let orderNumber = this.lastOrder?.order_number ?? '';
+      if (!orderNumber && senderName && senderPhone && p.netWireEur > 0) {
+        try {
+          const profile = getStoredClientProfile();
+          const order = await createClientOrder({
+            clientId: profile?.id ?? null,
+            clientName: senderName,
+            clientPhone: senderPhone,
+            clientEmail: senderEmail || undefined,
+            direction: 'CFA_TO_EUR',
+            serviceType: 'VIREMENT',
+            country: 'International B2B',
+            operatorName: `B2B CORPORATE (BIC: ${bic})`,
+            beneficiaryName: ben,
+            beneficiaryContact: iban,
+            amountSent: this.collectAmount,
+            currencySent: this.collectCurrency,
+            commissionEur: p.commissionEur,
+            netReceive: p.netWireEur,
+            currencyReceive: 'EUR',
+            notes: `[B2B] Taux=${this.sellRateFcfa} | Motif: ${motif}`,
+          });
+          this.lastOrder = order;
+          orderNumber = order.order_number;
+          this.showToast(`Commande B2B ${order.order_number} enregistrée !`);
+        } catch {
+          // Ne bloque pas l'ouverture WhatsApp si la base est indisponible
+        }
+      }
+
       const msg = [
         `Bonjour Desk B2B CHREOL EMPIRE,`,
+        orderNumber ? `N° Commande : ${orderNumber}` : '',
         `Montant encaissé : ${this.collectAmount.toLocaleString('fr-FR')} ${this.collectCurrency}`,
         `Taux appliqué : ${this.sellRateFcfa} FCFA/€`,
         `Net à virer : ${p.netWireEur} EUR`,
         `Bénéficiaire : ${ben} (IBAN: ${iban})`,
-      ].join('\n');
+      ]
+        .filter(Boolean)
+        .join('\n');
       window.open(`https://wa.me/306973598677?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
     });
   }

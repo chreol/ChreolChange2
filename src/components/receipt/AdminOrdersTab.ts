@@ -1,4 +1,8 @@
-import type { ClientOrder, ClientOrderStatus } from '@/services/clientOrders';
+import {
+  computeOrderMarginAndGain,
+  type ClientOrder,
+  type ClientOrderStatus,
+} from '@/services/clientOrders';
 
 export interface OrdersFilter {
   query: string;
@@ -91,6 +95,13 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                ${filtered
                  .map((o) => {
                    const st = ORDER_STATUS_META[o.status];
+                   const hasDisbursed =
+                     typeof o.actual_cost_eur === 'number' &&
+                     Number.isFinite(o.actual_cost_eur) &&
+                     o.actual_cost_eur >= 0;
+                   const marginInfo = hasDisbursed
+                     ? computeOrderMarginAndGain(o, Number(o.actual_cost_eur))
+                     : null;
                    return `
                      <div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                        <div class="space-y-1">
@@ -107,12 +118,45 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                          <div class="text-xs text-zinc-300">
                            Bénéficiaire : <strong>${esc(o.beneficiary_name || '—')}</strong> (${esc(o.beneficiary_contact || '—')})
                            · <span class="text-[#C59A4A] font-bold">${Number(o.amount_sent).toLocaleString('fr-FR')} ${esc(o.currency_sent)}</span>
+                           · Comm. <span class="text-zinc-200 font-semibold">${Number(o.commission_eur).toFixed(2)} €</span>
                            → <span class="text-emerald-400 font-bold">${Number(o.net_receive).toLocaleString('fr-FR')} ${esc(o.currency_receive)}</span>
                          </div>
+                         ${
+                           marginInfo
+                             ? `<div class="inline-flex flex-wrap items-center gap-2 mt-1 px-2.5 py-1 rounded-lg border border-amber-400/35 bg-[#120E0C] text-[11px] tabular-nums">
+                                  <span class="text-zinc-300">Déboursé : <strong class="text-white">${Number(o.actual_cost_eur).toFixed(2)} €</strong></span>
+                                  <span class="text-zinc-500">·</span>
+                                  <span class="text-zinc-300">Marge : <strong class="${marginInfo.marginEur >= 0 ? 'text-emerald-400' : 'text-red-400'}">${marginInfo.marginEur >= 0 ? '+' : ''}${marginInfo.marginEur.toFixed(2)} €</strong></span>
+                                  <span class="text-zinc-500">·</span>
+                                  <span class="text-amber-300 font-bold">Gain total (comm. + marge) : ${marginInfo.totalGainEur.toFixed(2)} €</span>
+                                </div>`
+                             : ''
+                         }
                          ${o.notes ? `<div class="text-[11px] text-amber-300">Note : ${esc(o.notes)}</div>` : ''}
                        </div>
 
                        <div class="flex flex-wrap items-center gap-2">
+                         <div class="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#141418] px-2 py-1">
+                           <label class="text-[10px] font-bold text-zinc-400 whitespace-nowrap" for="cost-${esc(o.id)}">Déboursé (€)</label>
+                           <input
+                             id="cost-${esc(o.id)}"
+                             type="number"
+                             min="0"
+                             step="0.01"
+                             data-order-cost-input="${esc(o.id)}"
+                             value="${hasDisbursed ? esc(o.actual_cost_eur) : ''}"
+                             placeholder="Ex: 975"
+                             class="w-20 bg-transparent text-xs font-bold text-white tabular-nums focus:outline-none placeholder-zinc-600"
+                           />
+                           <button
+                             type="button"
+                             data-order-save-cost="${esc(o.id)}"
+                             title="Enregistrer le montant déboursé et additionner la marge à la commission"
+                             class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold cursor-pointer"
+                           >
+                             💾
+                           </button>
+                         </div>
                          ${
                            o.payment_proof_path
                              ? `<button type="button" data-order-open-proof="${esc(o.payment_proof_path)}" class="px-2.5 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 text-amber-300 text-xs font-bold hover:bg-amber-500/20 cursor-pointer">

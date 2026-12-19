@@ -48,6 +48,8 @@ export interface ClientOrder {
   payment_proof_path: string | null;
   proof_expires_at?: string | null;
   linked_receipt_number: string | null;
+  actual_cost_eur?: number | null;
+  margin_eur?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -547,6 +549,62 @@ export async function updateClientOrderStatus(
       body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated' },
     })
     .catch(() => undefined);
+
+  return data;
+}
+
+/**
+ * Calcule le net théorique EUR, la marge (net théorique - montant déboursé)
+ * et le gain total (commission + marge) pour une commande client.
+ */
+export function computeOrderMarginAndGain(
+  order: Pick<ClientOrder, 'amount_sent' | 'currency_sent' | 'commission_eur' | 'net_receive' | 'currency_receive'>,
+  actualCostEur: number
+): { netTheoreticalEur: number; marginEur: number; totalGainEur: number } {
+  const commission = Number(order.commission_eur) || 0;
+  const curRecv = (order.currency_receive ?? '').toUpperCase();
+  const netTheoreticalEur =
+    (curRecv === 'FCFA' || curRecv === 'XAF' || curRecv === 'XOF') && Number(order.net_receive) > 0
+      ? Number((Number(order.net_receive) / 650).toFixed(2))
+      : Number(order.amount_sent) || 0;
+
+  const marginEur = Number((netTheoreticalEur - actualCostEur).toFixed(2));
+  const totalGainEur = Number((commission + marginEur).toFixed(2));
+  return { netTheoreticalEur, marginEur, totalGainEur };
+}
+
+/**
+ * Enregistre le montant déboursé réel (€) et la marge dégagée sur une commande client.
+ */
+export async function updateClientOrderDisbursed(
+  order: ClientOrder,
+  actualCostEur: number | null
+): Promise<ClientOrder> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const cleanCost =
+    typeof actualCostEur === 'number' && Number.isFinite(actualCostEur) && actualCostEur >= 0
+      ? Number(actualCostEur.toFixed(2))
+      : null;
+
+  const marginEur =
+    cleanCost !== null ? computeOrderMarginAndGain(order, cleanCost).marginEur : 0;
+
+  const { data, error } = await client
+    .from('client_orders')
+    .update({
+      actual_cost_eur: cleanCost,
+      margin_eur: marginEur,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', order.id)
+    .select('*')
+    .single<ClientOrder>();
+
+  if (error || !data) {
+    throw new Error(`Enregistrement montant déboursé : ${error?.message ?? 'Erreur'}`);
+  }
 
   return data;
 }

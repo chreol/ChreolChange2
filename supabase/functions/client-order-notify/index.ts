@@ -7,6 +7,14 @@
 //  5) send_summary : envoie le récapitulatif des commandes du client par email
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import {
+  buildOrderContext,
+  escapeHtml as esc,
+  formatAmountByCurrency,
+  formatService,
+  formatStatus,
+} from './taxonomy.ts';
+import { buildOrderEmailHtml, buildOrderTelegramPayload } from './templates.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -76,15 +84,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function esc(val: unknown): string {
-  return String(val ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
 function resolveBrevoSender(): { name: string; email: string } {
   const rawSender = Deno.env.get('BREVO_SENDER');
   if (rawSender) {
@@ -126,14 +125,23 @@ async function sendBrevoEmail(
   return res.ok;
 }
 
-async function sendTelegramMessage(text: string): Promise<boolean> {
+async function sendTelegramMessage(
+  text: string,
+  options?: {
+    parse_mode?: 'HTML';
+    reply_markup?: { inline_keyboard: Array<Array<{ text: string; url: string }>> };
+  }
+): Promise<boolean> {
   const tgToken = Deno.env.get('TELEGRAM_BOT_TOKEN');
   const tgChatId = Deno.env.get('TELEGRAM_CHAT_ID');
   if (!tgToken || !tgChatId) return false;
+  const payload: Record<string, unknown> = { chat_id: tgChatId, text };
+  if (options?.parse_mode) payload.parse_mode = options.parse_mode;
+  if (options?.reply_markup) payload.reply_markup = options.reply_markup;
   const res = await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ chat_id: tgChatId, text }),
+    body: JSON.stringify(payload),
   });
   return res.ok;
 }
@@ -189,89 +197,6 @@ async function dispatchSignupNotifications(profile: ProfileRow): Promise<{
   }
 
   return { emailSent: adminSent || clientSent, telegramSent };
-}
-
-const ORDER_STATUS_META: Record<string, { label: string; bg: string; text: string; border: string }> = {
-  EN_ATTENTE: { label: 'EN ATTENTE DE VALIDATION', bg: '#F3F4F6', text: '#374151', border: '#9CA3AF' },
-  ENCAISSE: { label: 'ENCAISSÉ — EN ATTENTE D’ENVOI', bg: '#FEF3C7', text: '#92400E', border: '#C59A4A' },
-  EN_COURS: { label: 'EN COURS DE TRAITEMENT', bg: '#DBEAFE', text: '#1E40AF', border: '#3B82F6' },
-  ENVOYE: { label: 'ENVOYÉ AU BÉNÉFICIAIRE', bg: '#D1FAE5', text: '#065F46', border: '#10B981' },
-  PAYE: { label: 'PAYÉ — DÉCAISSÉ AU CLIENT', bg: '#D1FAE5', text: '#065F46', border: '#10B981' },
-  ANNULE: { label: 'ANNULÉ', bg: '#FEE2E2', text: '#991B1B', border: '#EF4444' },
-};
-
-function buildOrderEmailHtml(order: OrderRow): string {
-  const st = ORDER_STATUS_META[order.status] ?? ORDER_STATUS_META.EN_ATTENTE;
-  const trackUrl = `https://send.chreolempire.com/client?order=${encodeURIComponent(order.order_number)}`;
-
-  return `<!DOCTYPE html>
-<html lang="fr">
-<head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width,initial-scale=1.0" /></head>
-<body style="margin:0;padding:0;background-color:#171310;font-family:Arial,Helvetica,sans-serif;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#171310;padding:24px 12px;">
-    <tr>
-      <td align="center">
-        <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background-color:#FAF6EE;border:2px solid #C59A4A;border-radius:12px;overflow:hidden;">
-          <tr>
-            <td style="background-color:#111827;padding:18px 24px;border-bottom:3px solid #C59A4A;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-                <tr>
-                  <td align="left" style="vertical-align:middle;">
-                    <img src="https://send.chreolempire.com/assets/logo-chreol.png" alt="CHREOL EMPIRE" height="42" style="display:block;border:0;height:42px;width:auto;" />
-                  </td>
-                  <td align="right" style="vertical-align:middle;">
-                    <div style="font-size:14px;font-weight:900;letter-spacing:0.06em;color:#F59E0B;">CHREOL EMPIRE TRANSFERT</div>
-                    <div style="font-size:11px;font-style:italic;color:#D1D5DB;margin-top:2px;">Suivi de votre commande en temps réel</div>
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:16px 24px 0 24px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:${st.bg};border:1.5px solid ${st.border};border-radius:8px;">
-                <tr>
-                  <td align="center" style="padding:10px 12px;font-size:12px;font-weight:800;letter-spacing:0.05em;color:${st.text};text-transform:uppercase;">
-                    ${esc(st.label)}
-                  </td>
-                </tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td style="padding:16px 24px;">
-              <div style="font-size:11px;color:#6B5E4F;text-transform:uppercase;font-weight:700;">Commande N°</div>
-              <div style="font-size:18px;font-weight:900;color:#171310;margin:2px 0 12px 0;">${esc(order.order_number)}</div>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#FFFFFF;border:1px solid #D9C398;border-radius:8px;">
-                <tr><td style="padding:12px 14px;font-size:13px;color:#171310;">
-                  <p style="margin:0 0 6px 0;"><strong>Client :</strong> ${esc(order.client_name)} (${esc(order.client_phone)})</p>
-                  <p style="margin:0 0 6px 0;"><strong>Service :</strong> ${esc(order.service_type)} ${order.operator_name ? `(${esc(order.operator_name)})` : ''}</p>
-                  <p style="margin:0 0 6px 0;"><strong>Bénéficiaire :</strong> ${esc(order.beneficiary_name || '—')} ${order.beneficiary_contact ? `· ${esc(order.beneficiary_contact)}` : ''}</p>
-                  <p style="margin:0 0 6px 0;"><strong>Montant envoyé / déposé :</strong> ${Number(order.amount_sent).toLocaleString('fr-FR')} ${esc(order.currency_sent)}</p>
-                  <p style="margin:0 0 6px 0;"><strong>Commission :</strong> ${Number(order.commission_eur).toFixed(2)} €</p>
-                  <p style="margin:0;"><strong>Net à recevoir :</strong> <strong style="color:#065F46;">${Number(order.net_receive).toLocaleString('fr-FR')} ${esc(order.currency_receive)}</strong></p>
-                </td></tr>
-              </table>
-            </td>
-          </tr>
-          <tr>
-            <td align="center" style="padding:6px 24px 22px 24px;">
-              <a href="${esc(trackUrl)}" target="_blank" style="display:inline-block;padding:12px 24px;background-color:#C59A4A;color:#171310;text-decoration:none;font-size:14px;font-weight:800;border-radius:8px;">
-                Suivre ma commande en direct
-              </a>
-            </td>
-          </tr>
-          <tr>
-            <td align="center" style="padding:12px 24px;background-color:#E8D8B8;font-size:11px;color:#6B5E4F;">
-              <strong>CHREOL EMPIRE SARL</strong> — send.chreolempire.com · Douala / Yaoundé / Athènes
-            </td>
-          </tr>
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
 }
 
 Deno.serve(async (req: Request) => {
@@ -414,8 +339,9 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: 'Commande introuvable.' }, 404);
       }
 
-      const html = buildOrderEmailHtml(order);
-      const subject = `Commande ${order.order_number} — ${ORDER_STATUS_META[order.status]?.label ?? order.status}`;
+      const ctx = buildOrderContext(order);
+      const html = buildOrderEmailHtml(ctx);
+      const subject = `Commande ${ctx.numero} — ${ctx.statut_lib}`;
       const isStatusUpdate = body.eventType === 'status_updated';
 
       const emailTasks: Promise<boolean>[] = [];
@@ -430,36 +356,21 @@ Deno.serve(async (req: Request) => {
           emailTasks.push(
             sendBrevoEmail(
               [{ email: adminEmail, name: 'Admin CHREOL EMPIRE' }],
-              `Nouvelle commande ${order.order_number} — ${order.client_name}`,
+              `Nouvelle commande ${ctx.numero} — ${order.client_name}`,
               html
             )
           );
         }
       }
 
-      const tgText = isStatusUpdate
-        ? [
-            `🔄 STATUT COMMANDE MIS À JOUR`,
-            `N° : ${order.order_number}`,
-            `Client : ${order.client_name} (${order.client_phone})`,
-            `Nouveau statut : ${ORDER_STATUS_META[order.status]?.label ?? order.status}`,
-          ].join('\n')
-        : [
-            `🛒 NOUVELLE COMMANDE CLIENT`,
-            `N° : ${order.order_number}`,
-            `Client : ${order.client_name} (${order.client_phone})`,
-            order.client_email ? `Email : ${order.client_email}` : '',
-            `Service : ${order.service_type} ${order.operator_name ? `(${order.operator_name})` : ''}`,
-            `Montant : ${order.amount_sent} ${order.currency_sent} → ${order.net_receive} ${order.currency_receive}`,
-            `Bénéficiaire : ${order.beneficiary_name || '—'} (${order.beneficiary_contact || '—'})`,
-            `Statut : ${order.status}`,
-          ]
-            .filter(Boolean)
-            .join('\n');
+      const tgPayload = buildOrderTelegramPayload(ctx, isStatusUpdate);
 
       const [emailResults, telegramSent] = await Promise.all([
         Promise.all(emailTasks),
-        sendTelegramMessage(tgText),
+        sendTelegramMessage(tgPayload.text, {
+          parse_mode: tgPayload.parse_mode,
+          reply_markup: tgPayload.reply_markup,
+        }),
       ]);
 
       return jsonResponse({
@@ -593,16 +504,20 @@ Deno.serve(async (req: Request) => {
 
       const rows = (orders as OrderRow[]) ?? [];
       const rowsHtml = rows
-        .map(
-          (o) => `
+        .map((o) => {
+          const svc = formatService(o.service_type, o.operator_name);
+          const st = formatStatus(o.status);
+          const sentFmt = formatAmountByCurrency(Number(o.amount_sent), o.currency_sent);
+          const netFmt = formatAmountByCurrency(Number(o.net_receive), o.currency_receive);
+          return `
           <tr>
             <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;font-weight:700;">${esc(o.order_number)}</td>
             <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;">${esc(new Date(o.created_at).toLocaleDateString('fr-FR'))}</td>
-            <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;">${esc(o.service_type)}</td>
-            <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;">${Number(o.amount_sent)} ${esc(o.currency_sent)} → ${Number(o.net_receive)} ${esc(o.currency_receive)}</td>
-            <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;font-weight:700;">${esc(o.status)}</td>
-          </tr>`
-        )
+            <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;">${esc(svc.label)}</td>
+            <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;">${esc(sentFmt)} → ${esc(netFmt)}</td>
+            <td style="padding:6px 8px;border-bottom:1px solid #E5E7EB;font-weight:700;">${esc(st.label)}</td>
+          </tr>`;
+        })
         .join('');
 
       const sent = await sendBrevoEmail(

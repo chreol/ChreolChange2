@@ -88,6 +88,7 @@ import {
   promptDuplicateJustification,
 } from '@/services/receiptDuplicateCheck';
 import {
+  computeOrderMarginAndGain,
   deleteClientProfile,
   fetchAllClientMessages,
   fetchAllClientOrders,
@@ -96,6 +97,7 @@ import {
   markThreadReadByAdmin,
   sendAdminChatReply,
   updateClientAccountDetails,
+  updateClientOrderDisbursed,
   updateClientOrderStatus,
   type ClientMessage,
   type ClientOrder,
@@ -1344,6 +1346,10 @@ export class ReceiptAdminPage {
         this.form.amountEur = Number(order.amount_sent) || 100;
         this.form.transactionNumber = order.order_number;
         this.form.operatorNote = order.notes ?? '';
+        this.form.actualCostEur =
+          typeof order.actual_cost_eur === 'number' && Number.isFinite(order.actual_cost_eur)
+            ? order.actual_cost_eur
+            : null;
 
         if (order.service_type === 'PAYPAL') {
           this.form.channel = 'paypal';
@@ -1382,6 +1388,52 @@ export class ReceiptAdminPage {
           window.open(url, '_blank', 'noopener,noreferrer');
         } catch (err) {
           this.showToast(err instanceof Error ? err.message : 'Erreur ouverture preuve', 'error');
+        }
+      });
+    });
+
+    const saveDisbursedForOrder = async (orderId: string) => {
+      const order = this.clientOrders.find((o) => o.id === orderId);
+      const input = this.root.querySelector<HTMLInputElement>(`[data-order-cost-input="${orderId}"]`);
+      if (!order || !input) return;
+      const rawVal = input.value.trim();
+      const parsed = rawVal === '' ? null : Number(rawVal.replace(',', '.'));
+      if (parsed !== null && (!Number.isFinite(parsed) || parsed < 0)) {
+        this.showToast('Montant déboursé invalide.', 'error');
+        return;
+      }
+      try {
+        const updated = await updateClientOrderDisbursed(order, parsed);
+        this.clientOrders = this.clientOrders.map((o) => (o.id === updated.id ? updated : o));
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+        if (parsed !== null) {
+          const { marginEur, totalGainEur } = computeOrderMarginAndGain(updated, parsed);
+          this.showToast(
+            `Déboursé enregistré : marge ${marginEur >= 0 ? '+' : ''}${marginEur.toFixed(2)} € → Gain total ${totalGainEur.toFixed(2)} € !`
+          );
+        } else {
+          this.showToast('Montant déboursé effacé.');
+        }
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Erreur enregistrement déboursé', 'error');
+      }
+    };
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-save-cost]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const orderId = btn.dataset.orderSaveCost;
+        if (orderId) void saveDisbursedForOrder(orderId);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLInputElement>('[data-order-cost-input]').forEach((input) => {
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const orderId = input.dataset.orderCostInput;
+          if (orderId) void saveDisbursedForOrder(orderId);
         }
       });
     });
