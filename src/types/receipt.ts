@@ -31,6 +31,9 @@ export interface ReceiptFormData {
   transactionNumber?: string; // Numéro de transaction / référence externe
   issuingBank?: string; // Banque ou établissement émetteur
   amountEur: number;
+  feesIncludedMode?: boolean; // Si true: tranches calculées par pas de (100 + frais), ex: 103€, 515€, 1030€
+  inputCurrency?: 'EUR' | 'FCFA';
+  amountInputValue?: number;
   status: ReceiptStatus;
   operatorName: string;
   channel: ReceiptChannel;

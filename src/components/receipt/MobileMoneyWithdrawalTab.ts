@@ -1,4 +1,5 @@
 import type {
+  AccountingAdjustmentType,
   MobileMoneyOperator,
   ReceiptStatus,
 } from '@/types/receipt';
@@ -28,8 +29,11 @@ import {
 import { STATUS_META, renderReceiptStatusBadge } from '@/components/receipt/StatusBadge';
 
 export type WithdrawalPayoutCurrency = 'FCFA' | 'EUR';
+export type WithdrawalSource = 'mobile_money' | 'paypal';
+export type PaypalPayoutMethod = 'ESPECE' | 'IRIS' | 'VIREMENT' | 'MOBILE_MONEY';
 
 export interface WithdrawalFormData {
+  withdrawalSource: WithdrawalSource;
   status: ReceiptStatus;
   executingService: string;
   operatorName: string;
@@ -41,12 +45,25 @@ export interface WithdrawalFormData {
   whatsappPhone: string;
   transactionRef: string;
   amountWithdrawnFcfa: number;
+  mmInputCurrency?: 'FCFA' | 'EUR';
+  amountInputEur?: number;
+  feesIncludedMode?: boolean;
+  amountPaypalEur: number;
+  paypalSenderId: string;
+  paypalPayoutMethod: PaypalPayoutMethod;
+  paypalPayoutTarget: string;
+  paypalPayoutBank: string;
+  paypalSendRate: number;
   commissionManual: boolean;
   manualCommissionEur: number;
   commissionReason: string;
   payoutCurrency: WithdrawalPayoutCurrency;
   exchangeRate: number;
   note: string;
+  actualCostEur?: number;
+  adjustmentType?: AccountingAdjustmentType;
+  adjustmentAmountEur?: number;
+  adjustmentReason?: string;
 }
 
 const WITHDRAWAL_DRAFT_KEY = 'chreol_mm_withdrawal_draft_v1';
@@ -100,6 +117,7 @@ function advanceWithdrawalCounter(date: Date = new Date()): number {
 
 export function createDefaultWithdrawalData(): WithdrawalFormData {
   return {
+    withdrawalSource: 'mobile_money',
     status: 'PAYE',
     executingService: 'Chreol Empire · Retrait Mobile Money',
     operatorName: 'CHREOL-OP1',
@@ -111,12 +129,22 @@ export function createDefaultWithdrawalData(): WithdrawalFormData {
     whatsappPhone: '',
     transactionRef: '',
     amountWithdrawnFcfa: 66000,
+    mmInputCurrency: 'FCFA',
+    amountInputEur: 100,
+    feesIncludedMode: false,
+    amountPaypalEur: 100,
+    paypalSenderId: '',
+    paypalPayoutMethod: 'ESPECE',
+    paypalPayoutTarget: '',
+    paypalPayoutBank: '',
+    paypalSendRate: 650,
     commissionManual: false,
     manualCommissionEur: 3,
     commissionReason: '',
     payoutCurrency: 'EUR',
     exchangeRate: 660,
     note: '',
+    adjustmentType: 'NONE',
   };
 }
 
@@ -146,25 +174,110 @@ function saveWithdrawalDraft(data: WithdrawalFormData): void {
  * - Commission = 3 EUR par tranche de 100 EUR entamée (getCommission)
  * - Net EUR = Math.max(0, Math.floor(brutEUR - commissionEUR))
  */
-function computeWithdrawalTotals(data: WithdrawalFormData): {
+interface ComputedWithdrawalTotals {
+  source: WithdrawalSource;
   grossFcfa: number;
   grossEur: number;
   tranches: number;
   commissionEur: number;
   commissionFcfa: number;
+  basePayableEur: number;
+  payoutSendTranches: number;
+  payoutSendCommEur: number;
+  totalCommissionEur: number;
   netEur: number;
   netFcfa: number;
   rate: number;
-} {
-  const grossFcfa =
-    Number.isFinite(data.amountWithdrawnFcfa) && data.amountWithdrawnFcfa > 0
-      ? Math.round(data.amountWithdrawnFcfa)
-      : 0;
+}
+
+const PAYPAL_PAYOUT_LABELS: Record<PaypalPayoutMethod, string> = {
+  ESPECE: 'Espèces (Cash)',
+  IRIS: 'Iris (Paiement instantané)',
+  VIREMENT: 'Virement Bancaire',
+  MOBILE_MONEY: 'Mobile Money (CFA)',
+};
+
+function computeWithdrawalTotals(data: WithdrawalFormData): ComputedWithdrawalTotals {
+  if (data.withdrawalSource === 'paypal') {
+    const grossEur =
+      Number.isFinite(data.amountPaypalEur) && data.amountPaypalEur > 0 ? data.amountPaypalEur : 0;
+    const step = data.feesIncludedMode ? 106 : 100;
+    const tranches = grossEur > 0 ? Math.ceil(grossEur / step) : 0;
+    const standardPaypalComm = tranches * 6;
+    const commissionEur = data.commissionManual
+      ? Math.max(0, Number.isFinite(data.manualCommissionEur) ? data.manualCommissionEur : 0)
+      : standardPaypalComm;
+
+    // Montant à payer après commission retrait PayPal (6 €/100 €)
+    const basePayableEur = Math.max(0, Number((grossEur - commissionEur).toFixed(2)));
+    const sendRate =
+      Number.isFinite(data.paypalSendRate) && data.paypalSendRate > 0 ? data.paypalSendRate : 650;
+
+    let payoutSendTranches = 0;
+    let payoutSendCommEur = 0;
+    let netEur = basePayableEur;
+    let netFcfa = Math.round(basePayableEur * sendRate);
+
+    if (data.paypalPayoutMethod === 'VIREMENT') {
+      const sendCalc = calculateCommission({
+        amountEur: basePayableEur,
+        channel: 'virement',
+        commissionManual: false,
+        manualCommissionEur: 0,
+        commissionReason: '',
+        exchangeRate: sendRate,
+      });
+      payoutSendTranches = sendCalc.tranches;
+      payoutSendCommEur = sendCalc.appliedCommission;
+      netEur = sendCalc.netAmountEur;
+      netFcfa = Math.round(netEur * sendRate);
+    } else if (data.paypalPayoutMethod === 'MOBILE_MONEY') {
+      const sendCalc = calculateCommission({
+        amountEur: basePayableEur,
+        channel: 'mobile_money',
+        commissionManual: false,
+        manualCommissionEur: 0,
+        commissionReason: '',
+        exchangeRate: sendRate,
+      });
+      payoutSendTranches = sendCalc.tranches;
+      payoutSendCommEur = sendCalc.appliedCommission;
+      netEur = sendCalc.netAmountEur;
+      netFcfa = sendCalc.netAmountFcfa ?? Math.round(netEur * sendRate);
+    }
+
+    const totalCommissionEur = Number((commissionEur + payoutSendCommEur).toFixed(2));
+    return {
+      source: 'paypal',
+      grossFcfa: Math.round(grossEur * sendRate),
+      grossEur,
+      tranches,
+      commissionEur,
+      commissionFcfa: Math.round(totalCommissionEur * sendRate),
+      basePayableEur,
+      payoutSendTranches,
+      payoutSendCommEur,
+      totalCommissionEur,
+      netEur,
+      netFcfa,
+      rate: sendRate,
+    };
+  }
+
   const rate =
     Number.isFinite(data.exchangeRate) && data.exchangeRate > 0 ? data.exchangeRate : 660;
-  const grossEur = grossFcfa / rate;
-  const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
-  const standardCommissionEur = getCommission(grossEur);
+  const grossFcfa =
+    data.mmInputCurrency === 'EUR'
+      ? Math.round((Number.isFinite(data.amountInputEur) && (data.amountInputEur ?? 0) > 0 ? data.amountInputEur! : 0) * rate)
+      : Number.isFinite(data.amountWithdrawnFcfa) && data.amountWithdrawnFcfa > 0
+        ? Math.round(data.amountWithdrawnFcfa)
+        : 0;
+  const grossEur = data.mmInputCurrency === 'EUR'
+    ? (Number.isFinite(data.amountInputEur) && (data.amountInputEur ?? 0) > 0 ? data.amountInputEur! : 0)
+    : grossFcfa / rate;
+  const step = data.feesIncludedMode ? 103 : 100;
+  const tranches = grossEur > 0 ? Math.ceil(grossEur / step) : 0;
+  const standardCommissionEur = data.feesIncludedMode ? tranches * 3 : getCommission(grossEur);
   const commissionEur = data.commissionManual
     ? Math.max(0, Number.isFinite(data.manualCommissionEur) ? data.manualCommissionEur : 0)
     : standardCommissionEur;
@@ -173,11 +286,16 @@ function computeWithdrawalTotals(data: WithdrawalFormData): {
   const netFcfa = Math.max(0, grossFcfa - commissionFcfa);
 
   return {
+    source: 'mobile_money',
     grossFcfa,
     grossEur,
     tranches,
     commissionEur,
     commissionFcfa,
+    basePayableEur: netEur,
+    payoutSendTranches: 0,
+    payoutSendCommEur: 0,
+    totalCommissionEur: commissionEur,
     netEur,
     netFcfa,
     rate,
@@ -229,8 +347,12 @@ export function renderWithdrawalPreview(
     minute: '2-digit',
   });
 
-  const netPrimary =
-    data.payoutCurrency === 'EUR'
+  const isPaypal = data.withdrawalSource === 'paypal';
+  const netPrimary = isPaypal
+    ? data.paypalPayoutMethod === 'MOBILE_MONEY'
+      ? `${totals.netFcfa.toLocaleString('fr-FR')} FCFA`
+      : `${totals.netEur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
+    : data.payoutCurrency === 'EUR'
       ? `${totals.netEur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`
       : `${totals.netFcfa.toLocaleString('fr-FR')} FCFA`;
 
@@ -252,7 +374,7 @@ export function renderWithdrawalPreview(
     >
       <!-- Bandeau supérieur -->
       <div style="margin-bottom:10px;padding:4px 8px;background-color:#171310;color:#E8D8B8;border-radius:6px;display:flex;justify-content:space-between;align-items:center;font-size:9px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">
-        <span>CHREOL EMPIRE · RETRAIT MOBILE MONEY</span>
+        <span>${isPaypal ? 'CHREOL EMPIRE · RETRAIT PAYPAL' : 'CHREOL EMPIRE · RETRAIT MOBILE MONEY'}</span>
         <span style="color:#C59A4A;">REÇU DE CAISSE</span>
       </div>
 
@@ -269,7 +391,7 @@ export function renderWithdrawalPreview(
               CHREOL EMPIRE TRANSFERT
             </div>
             <div style="font-size:10.5px;font-style:italic;color:#6B5E4F;margin-top:2px;">
-              Justificatif de retrait Mobile Money
+              ${isPaypal ? 'Justificatif de retrait PayPal' : 'Justificatif de retrait Mobile Money'}
             </div>
           </div>
         </div>
@@ -299,20 +421,43 @@ export function renderWithdrawalPreview(
         </div>
       </div>
 
-      <!-- Bloc Opération Mobile Money -->
+      <!-- Bloc Opération Retrait -->
       <div style="margin-top:12px;padding:10px 12px;background-color:#F3EBDC;border:1px solid #D9C398;border-radius:8px;">
         <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:7px;">
           Détails du retrait
         </div>
-        ${renderRow('Service exécutant', escapeHtml(data.executingService.trim() || 'Chreol Empire · Retrait Mobile Money'), true)}
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;font-size:12px;line-height:1.35;">
-          <span style="color:#6B5E4F;flex-shrink:0;">Opérateur Mobile</span>
-          <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
-            <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:18px;height:18px;object-fit:contain;border-radius:4px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
-            <span>${escapeHtml(data.mmOperator)}</span>
-          </span>
-        </div>
-        ${renderRow('Pays', escapeHtml(countryLabel))}
+        ${renderRow('Service exécutant', escapeHtml(data.executingService.trim() || (isPaypal ? 'Chreol Empire · Retrait PayPal' : 'Chreol Empire · Retrait Mobile Money')), true)}
+        ${
+          isPaypal
+            ? `
+          ${renderRow('Source', 'PayPal (reçu)', true)}
+          ${renderRow('Mode de remise', escapeHtml(PAYPAL_PAYOUT_LABELS[data.paypalPayoutMethod]), true)}
+          ${
+            data.paypalPayoutMethod === 'MOBILE_MONEY'
+              ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;font-size:12px;line-height:1.35;">
+              <span style="color:#6B5E4F;flex-shrink:0;">Opérateur Mobile</span>
+              <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
+                <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:18px;height:18px;object-fit:contain;border-radius:4px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
+                <span>${escapeHtml(data.mmOperator)}</span>
+              </span>
+            </div>
+            ${renderRow('Pays', escapeHtml(countryLabel))}
+          `
+              : ''
+          }
+        `
+            : `
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;font-size:12px;line-height:1.35;">
+            <span style="color:#6B5E4F;flex-shrink:0;">Opérateur Mobile</span>
+            <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
+              <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:18px;height:18px;object-fit:contain;border-radius:4px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
+              <span>${escapeHtml(data.mmOperator)}</span>
+            </span>
+          </div>
+          ${renderRow('Pays', escapeHtml(countryLabel))}
+        `
+        }
         ${data.transactionRef.trim() ? renderRow('Réf. Transaction', escapeHtml(data.transactionRef.trim()), true) : ''}
         ${renderRow('Agent / Opérateur', escapeHtml(data.operatorName.trim() || '—'))}
       </div>
@@ -323,19 +468,64 @@ export function renderWithdrawalPreview(
           Titulaire &amp; Montant du retrait
         </div>
         ${renderRow('Client / Titulaire', escapeHtml(data.clientName.trim() || '—'), true)}
-        ${renderRow('N° Mobile Money', escapeHtml(data.mmPhone.trim() || '—'), true)}
+        ${
+          isPaypal
+            ? `
+          ${renderRow('Compte PayPal client', escapeHtml(data.paypalSenderId.trim() || '—'), true)}
+          ${
+            data.paypalPayoutMethod === 'MOBILE_MONEY'
+              ? renderRow('N° Mobile Money', escapeHtml(data.mmPhone.trim() || '—'), true)
+              : data.paypalPayoutTarget.trim()
+                ? renderRow(
+                    data.paypalPayoutMethod === 'VIREMENT' ? 'IBAN / BIC' : 'Compte Iris',
+                    escapeHtml(data.paypalPayoutTarget.trim()),
+                    true
+                  )
+                : ''
+          }
+          ${data.paypalPayoutMethod === 'VIREMENT' && data.paypalPayoutBank.trim() ? renderRow('Banque', escapeHtml(data.paypalPayoutBank.trim())) : ''}
+        `
+            : renderRow('N° Mobile Money', escapeHtml(data.mmPhone.trim() || '—'), true)
+        }
         ${data.whatsappPhone.trim() ? renderRow('WhatsApp client', escapeHtml(data.whatsappPhone.trim())) : ''}
 
         <div style="margin:8px 0;border-top:1px dashed #C59A4A;"></div>
 
-        ${renderRow('Montant déposé / retiré', `${totals.grossFcfa.toLocaleString('fr-FR')} FCFA`, true)}
-        ${renderRow('Équivalent brut', `${totals.grossEur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`)}
-        ${renderRow(
-          'Commission (3 € / 100 €)',
-          data.commissionManual
-            ? `${totals.commissionEur.toFixed(2).replace('.', ',')} € (personnalisée)`
-            : `${totals.tranches} × 3 € = ${totals.commissionEur.toFixed(2).replace('.', ',')} €`
-        )}
+        ${
+          isPaypal
+            ? `
+          ${renderRow('Montant PayPal reçu', `${totals.grossEur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`, true)}
+          ${renderRow(
+            'Commission Retrait PayPal (6 € / 100 €)',
+            data.commissionManual
+              ? `${totals.commissionEur.toFixed(2).replace('.', ',')} € (personnalisée)`
+              : `${totals.tranches} × 6 € = ${totals.commissionEur.toFixed(2).replace('.', ',')} €`
+          )}
+          ${
+            totals.payoutSendCommEur > 0
+              ? `
+            ${renderRow('Montant à payer (base)', `${totals.basePayableEur.toFixed(2).replace('.', ',')} €`)}
+            ${renderRow(
+              data.paypalPayoutMethod === 'VIREMENT'
+                ? 'Frais envoi Virement (5 € / 100 €)'
+                : 'Frais envoi Mobile Money (3 € / 100 €)',
+              `${totals.payoutSendTranches} tr. = ${totals.payoutSendCommEur.toFixed(2).replace('.', ',')} €`
+            )}
+          `
+              : ''
+          }
+        `
+            : `
+          ${renderRow('Montant déposé / retiré', `${totals.grossFcfa.toLocaleString('fr-FR')} FCFA`, true)}
+          ${renderRow('Équivalent brut', `${totals.grossEur.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`)}
+          ${renderRow(
+            'Commission (3 € / 100 €)',
+            data.commissionManual
+              ? `${totals.commissionEur.toFixed(2).replace('.', ',')} € (personnalisée)`
+              : `${totals.tranches} × 3 € = ${totals.commissionEur.toFixed(2).replace('.', ',')} €`
+          )}
+        `
+        }
         ${
           data.commissionManual && data.commissionReason.trim()
             ? `<div style="font-size:10.5px;color:#92400E;background-color:#FEF3C7;padding:4px 7px;border-radius:5px;margin-bottom:6px;">
@@ -422,15 +612,18 @@ export class MobileMoneyWithdrawalController {
   private issuedAt: Date;
   private receiptNumber: string;
   private onToast: (msg: string, variant?: 'success' | 'error' | 'info') => void;
+  private onRefresh?: () => Promise<void>;
 
   constructor(
     container: HTMLElement,
     assets: ReceiptInlineAssets,
-    onToast: (msg: string, variant?: 'success' | 'error' | 'info') => void
+    onToast: (msg: string, variant?: 'success' | 'error' | 'info') => void,
+    onRefresh?: () => Promise<void>
   ) {
     this.container = container;
     this.assets = assets;
     this.onToast = onToast;
+    this.onRefresh = onRefresh;
     this.data = loadWithdrawalDraft();
     this.issuedAt = new Date();
     this.receiptNumber = getWithdrawalNumber(this.issuedAt, peekWithdrawalCounter(this.issuedAt));
@@ -446,21 +639,54 @@ export class MobileMoneyWithdrawalController {
       'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none';
     const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
 
+    const isPaypal = this.data.withdrawalSource === 'paypal';
+    const isPaypalMm = isPaypal && this.data.paypalPayoutMethod === 'MOBILE_MONEY';
+    const isPaypalBank = isPaypal && this.data.paypalPayoutMethod === 'VIREMENT';
+    const isPaypalIris = isPaypal && this.data.paypalPayoutMethod === 'IRIS';
+
     this.container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <!-- Formulaire Retrait Mobile Money -->
+        <!-- Formulaire Retrait Mobile Money & PayPal -->
         <section class="lg:col-span-6 space-y-4 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#C59A4A]/20 pb-3">
             <div>
-              <h2 class="text-base font-extrabold text-[#C59A4A]">📲 Facturier · Retrait Mobile Money</h2>
-              <p class="text-xs text-[#E8D8B8]/70">Reçu de caisse pour retrait MTN, Orange, Wave, Moov, Airtel</p>
+              <h2 class="text-base font-extrabold text-[#C59A4A]">
+                ${isPaypal ? '💳 Facturier · Retrait PayPal' : '📲 Facturier · Retrait Mobile Money'}
+              </h2>
+              <p class="text-xs text-[#E8D8B8]/70">
+                ${isPaypal ? 'Réception PayPal & remise en Espèces, Iris, Virement ou Mobile Money' : 'Reçu de caisse pour retrait MTN, Orange, Wave, Moov, Airtel'}
+              </p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <span id="wd-header-num" class="px-2.5 py-1 rounded bg-[#120E0C] border border-[#C59A4A]/40 text-xs font-mono font-bold text-[#C59A4A]">
                 ${escapeHtml(this.receiptNumber)}
               </span>
+              <button type="button" id="wd-btn-refresh" class="px-2.5 py-1 rounded-lg border border-[#C59A4A]/50 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer" title="Actualiser les données et compteurs">
+                ↻ Actualiser
+              </button>
               <button type="button" id="wd-btn-new" class="px-3 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold hover:bg-[#d8ad5d] cursor-pointer">
                 + Nouveau
+              </button>
+            </div>
+          </div>
+
+          <!-- Sélecteur Source du Retrait -->
+          <div>
+            <span class="${labelCls}">1. Type de retrait</span>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-wd-source="mobile_money" class="py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
+                !isPaypal
+                  ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A]'
+                  : 'bg-[#120E0C] text-[#E8D8B8] border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+              }">
+                📲 Retrait Mobile Money
+              </button>
+              <button type="button" data-wd-source="paypal" class="py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
+                isPaypal
+                  ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A]'
+                  : 'bg-[#120E0C] text-[#E8D8B8] border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+              }">
+                💳 Retrait PayPal
               </button>
             </div>
           </div>
@@ -486,7 +712,7 @@ export class MobileMoneyWithdrawalController {
             <input id="wd-service" type="text" value="${escapeHtml(this.data.executingService)}" class="${inputCls}" />
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
+          <div class="${!isPaypal || isPaypalMm ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
             <div>
               <label for="wd-mm-operator" class="${labelCls}">Opérateur Mobile Money *</label>
               <div class="flex items-center gap-2">
@@ -512,11 +738,74 @@ export class MobileMoneyWithdrawalController {
               <label for="wd-client-name" class="${labelCls}">Nom complet du client *</label>
               <input id="wd-client-name" type="text" value="${escapeHtml(this.data.clientName)}" placeholder="Ex: Jean Mballa" class="${inputCls}" />
             </div>
-            <div>
-              <label for="wd-mm-phone" class="${labelCls}">N° Mobile Money débité *</label>
+            <div class="${!isPaypal || isPaypalMm ? '' : 'hidden'}">
+              <label for="wd-mm-phone" class="${labelCls}">${isPaypal ? 'N° Mobile Money bénéficiaire *' : 'N° Mobile Money débité *'}</label>
               <input id="wd-mm-phone" type="tel" value="${escapeHtml(this.data.mmPhone)}" placeholder="+237690000000" class="${inputCls}" />
             </div>
+            ${
+              isPaypal
+                ? `
+              <div>
+                <label for="wd-pp-sender" class="${labelCls}">Compte PayPal du client *</label>
+                <input id="wd-pp-sender" type="text" value="${escapeHtml(this.data.paypalSenderId)}" placeholder="Ex: client@gmail.com / @pseudo" class="${inputCls}" />
+              </div>
+            `
+                : ''
+            }
           </div>
+
+          ${
+            isPaypal
+              ? `
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
+              <div>
+                <label for="wd-pp-amount-eur" class="${labelCls}">Montant PayPal reçu (€) *</label>
+                <input id="wd-pp-amount-eur" type="number" min="1" step="0.5" value="${this.data.amountPaypalEur}" class="${inputCls} font-bold text-base" />
+              </div>
+              <div>
+                <label for="wd-pp-payout-method" class="${labelCls}">Mode de paiement remis *</label>
+                <select id="wd-pp-payout-method" class="${inputCls}">
+                  <option value="ESPECE" ${this.data.paypalPayoutMethod === 'ESPECE' ? 'selected' : ''}>💵 Espèces (Cash)</option>
+                  <option value="IRIS" ${this.data.paypalPayoutMethod === 'IRIS' ? 'selected' : ''}>⚡ Iris</option>
+                  <option value="VIREMENT" ${this.data.paypalPayoutMethod === 'VIREMENT' ? 'selected' : ''}>🏦 Virement Bancaire (frais envoi 5 €/100 €)</option>
+                  <option value="MOBILE_MONEY" ${this.data.paypalPayoutMethod === 'MOBILE_MONEY' ? 'selected' : ''}>📱 Mobile Money (frais envoi 3 €/100 €)</option>
+                </select>
+              </div>
+            </div>
+
+            ${
+              isPaypalBank
+                ? `
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="wd-pp-target" class="${labelCls}">IBAN / BIC du bénéficiaire</label>
+                  <input id="wd-pp-target" type="text" value="${escapeHtml(this.data.paypalPayoutTarget)}" placeholder="Ex: FR76... / BZENLT22" class="${inputCls} font-mono" />
+                </div>
+                <div>
+                  <label for="wd-pp-bank" class="${labelCls}">Banque bénéficiaire</label>
+                  <input id="wd-pp-bank" type="text" value="${escapeHtml(this.data.paypalPayoutBank)}" placeholder="Ex: Revolut, BNP, Société Générale..." class="${inputCls}" />
+                </div>
+              </div>
+            `
+                : isPaypalIris
+                  ? `
+              <div>
+                <label for="wd-pp-target" class="${labelCls}">Identifiant / Téléphone Iris</label>
+                <input id="wd-pp-target" type="text" value="${escapeHtml(this.data.paypalPayoutTarget)}" placeholder="Ex: +3069..." class="${inputCls}" />
+              </div>
+            `
+                  : isPaypalMm
+                    ? `
+              <div>
+                <label for="wd-pp-send-rate" class="${labelCls}">Taux d'envoi Mobile Money (1 € = X FCFA)</label>
+                <input id="wd-pp-send-rate" type="number" min="1" step="1" value="${this.data.paypalSendRate}" class="${inputCls}" />
+              </div>
+            `
+                    : ''
+            }
+          `
+              : ''
+          }
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -529,10 +818,19 @@ export class MobileMoneyWithdrawalController {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
+          <div class="${isPaypal ? 'hidden' : ''} grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-[#C59A4A]/20 pt-3">
             <div>
-              <label for="wd-amount-fcfa" class="${labelCls}">Montant retiré (FCFA) *</label>
-              <input id="wd-amount-fcfa" type="number" min="100" step="100" value="${this.data.amountWithdrawnFcfa}" class="${inputCls} font-bold text-base" />
+              <label for="wd-mm-input-currency" class="${labelCls}">Devise reçue</label>
+              <select id="wd-mm-input-currency" class="${inputCls}">
+                <option value="FCFA" ${(this.data.mmInputCurrency ?? 'FCFA') === 'FCFA' ? 'selected' : ''}>FCFA</option>
+                <option value="EUR" ${this.data.mmInputCurrency === 'EUR' ? 'selected' : ''}>EUR (€)</option>
+              </select>
+            </div>
+            <div>
+              <label for="wd-amount-fcfa" class="${labelCls}">
+                Montant reçu (${this.data.mmInputCurrency === 'EUR' ? '€' : 'FCFA'}) *
+              </label>
+              <input id="wd-amount-fcfa" type="number" min="1" step="${this.data.mmInputCurrency === 'EUR' ? '0.01' : '100'}" value="${this.data.mmInputCurrency === 'EUR' ? (this.data.amountInputEur ?? 100) : this.data.amountWithdrawnFcfa}" class="${inputCls} font-bold text-base" />
             </div>
             <div>
               <label for="wd-rate" class="${labelCls}">Taux retrait (X FCFA = 1 €)</label>
@@ -540,8 +838,17 @@ export class MobileMoneyWithdrawalController {
             </div>
           </div>
 
+          <div class="pt-1">
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+              <input id="wd-fees-included" type="checkbox" ${this.data.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
+              <span class="text-xs font-semibold text-amber-300">
+                Frais inclus dans le total reçu (${isPaypal ? '106 € → 6 €' : '103 € → 3 € · 515 € → 15 € · 1030 € → 30 €'})
+              </span>
+            </label>
+          </div>
+
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+            <div class="${isPaypal ? 'hidden' : ''}">
               <label for="wd-payout-currency" class="${labelCls}">Devise remise au client</label>
               <select id="wd-payout-currency" class="${inputCls}">
                 <option value="EUR" ${this.data.payoutCurrency === 'EUR' ? 'selected' : ''}>EUR (€) — Taux accueil 660 FCFA</option>
@@ -570,6 +877,42 @@ export class MobileMoneyWithdrawalController {
           <div>
             <label for="wd-note" class="${labelCls}">Note / Particularité (optionnel)</label>
             <input id="wd-note" type="text" value="${escapeHtml(this.data.note)}" placeholder="Ex: Espèces remises en main propre à Douala" class="${inputCls}" />
+          </div>
+
+          <!-- Comptabilité interne directe (jamais imprimée sur le reçu) -->
+          <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5 bg-[#120E0C]/70 p-3 rounded-xl border border-[#C59A4A]/25">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                📊 Comptabilité interne (Marge / Perte / Bonus / Erreur)
+              </span>
+              <span class="text-[10px] text-zinc-400">Jamais affiché sur le reçu</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="wd-actual-cost" class="${labelCls}">Coût réel déboursé (€)</label>
+                <input id="wd-actual-cost" type="number" min="0" step="0.01" value="${this.data.actualCostEur !== null && this.data.actualCostEur !== undefined ? this.data.actualCostEur : ''}" placeholder="Optionnel (marge interne)" class="${inputCls}" />
+              </div>
+              <div>
+                <label for="wd-adj-type" class="${labelCls}">Ajustement comptable</label>
+                <select id="wd-adj-type" class="${inputCls}">
+                  <option value="NONE" ${(this.data.adjustmentType ?? 'NONE') === 'NONE' ? 'selected' : ''}>Aucun</option>
+                  <option value="MARGIN" ${this.data.adjustmentType === 'MARGIN' ? 'selected' : ''}>💹 Marge (+)</option>
+                  <option value="BONUS" ${this.data.adjustmentType === 'BONUS' ? 'selected' : ''}>🎁 Bonus (+)</option>
+                  <option value="LOSS" ${this.data.adjustmentType === 'LOSS' ? 'selected' : ''}>📉 Perte (-)</option>
+                  <option value="ERROR" ${this.data.adjustmentType === 'ERROR' ? 'selected' : ''}>🚨 Erreur (-)</option>
+                </select>
+              </div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label for="wd-adj-amount" class="${labelCls}">Montant ajustement (€)</label>
+                <input id="wd-adj-amount" type="number" min="0" step="0.01" value="${this.data.adjustmentAmountEur ?? ''}" placeholder="Ex: 10" class="${inputCls}" />
+              </div>
+              <div>
+                <label for="wd-adj-reason" class="${labelCls}">Motif comptable</label>
+                <input id="wd-adj-reason" type="text" value="${escapeHtml(this.data.adjustmentReason ?? '')}" placeholder="Ex: Perte / Bonus / Erreur" class="${inputCls}" />
+              </div>
+            </div>
           </div>
         </section>
 
@@ -643,14 +986,48 @@ export class MobileMoneyWithdrawalController {
   }
 
   private getControlCode(): string {
+    const baseAmt =
+      this.data.withdrawalSource === 'paypal'
+        ? this.data.amountPaypalEur
+        : this.data.amountWithdrawnFcfa;
     return generateLocalControlCode(
       this.receiptNumber,
-      this.data.amountWithdrawnFcfa,
+      baseAmt,
       getDateKey(this.issuedAt)
     );
   }
 
   private bindEvents(): void {
+    this.container.querySelector('#wd-btn-refresh')?.addEventListener('click', async () => {
+      if (this.onRefresh) {
+        await this.onRefresh();
+      } else {
+        this.render();
+        this.onToast('Vue retrait actualisée.', 'info');
+      }
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-wd-source]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const src = btn.dataset.wdSource as WithdrawalSource | undefined;
+        if (!src || src === this.data.withdrawalSource) return;
+        this.data.withdrawalSource = src;
+        if (
+          src === 'paypal' &&
+          this.data.executingService === 'Chreol Empire · Retrait Mobile Money'
+        ) {
+          this.data.executingService = 'Chreol Empire · Retrait PayPal';
+        } else if (
+          src === 'mobile_money' &&
+          this.data.executingService === 'Chreol Empire · Retrait PayPal'
+        ) {
+          this.data.executingService = 'Chreol Empire · Retrait Mobile Money';
+        }
+        saveWithdrawalDraft(this.data);
+        this.render();
+      });
+    });
+
     const bind = (id: string, cb: (val: string) => void) => {
       const el = this.container.querySelector<HTMLInputElement | HTMLSelectElement>(id);
       if (!el) return;
@@ -681,9 +1058,73 @@ export class MobileMoneyWithdrawalController {
     bind('#wd-mm-phone', (v) => (this.data.mmPhone = v));
     bind('#wd-wa-phone', (v) => (this.data.whatsappPhone = v));
     bind('#wd-tx-ref', (v) => (this.data.transactionRef = v));
-    bind('#wd-amount-fcfa', (v) => (this.data.amountWithdrawnFcfa = Number.parseFloat(v) || 0));
+    bind('#wd-mm-input-currency', (v) => {
+      const cur = v === 'EUR' ? 'EUR' : 'FCFA';
+      this.data.mmInputCurrency = cur;
+      const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+      const amtEl = this.container.querySelector<HTMLInputElement>('#wd-amount-fcfa');
+      const lbl = this.container.querySelector<HTMLLabelElement>('label[for="wd-amount-fcfa"]');
+      if (lbl) lbl.textContent = `Montant reçu (${cur === 'EUR' ? '€' : 'FCFA'}) *`;
+      if (cur === 'EUR') {
+        const eur = Number((this.data.amountWithdrawnFcfa / rate).toFixed(2));
+        this.data.amountInputEur = eur;
+        if (amtEl) {
+          amtEl.step = '0.01';
+          amtEl.value = String(eur);
+        }
+      } else {
+        const fcfa = Math.round((this.data.amountInputEur ?? 100) * rate);
+        this.data.amountWithdrawnFcfa = fcfa;
+        if (amtEl) {
+          amtEl.step = '100';
+          amtEl.value = String(fcfa);
+        }
+      }
+    });
+    bind('#wd-amount-fcfa', (v) => {
+      const raw = Number.parseFloat(v) || 0;
+      if (this.data.mmInputCurrency === 'EUR') {
+        this.data.amountInputEur = raw;
+        const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+        this.data.amountWithdrawnFcfa = Math.round(raw * rate);
+      } else {
+        this.data.amountWithdrawnFcfa = raw;
+      }
+    });
+    const feesCb = this.container.querySelector<HTMLInputElement>('#wd-fees-included');
+    feesCb?.addEventListener('change', () => {
+      this.data.feesIncludedMode = feesCb.checked;
+      saveWithdrawalDraft(this.data);
+      this.updatePreview();
+    });
+    bind('#wd-actual-cost', (v) => {
+      const n = Number.parseFloat(v);
+      this.data.actualCostEur = Number.isFinite(n) && n >= 0 ? n : undefined;
+    });
+    bind('#wd-adj-type', (v) => {
+      this.data.adjustmentType = v as AccountingAdjustmentType;
+    });
+    bind('#wd-adj-amount', (v) => {
+      const n = Number.parseFloat(v);
+      this.data.adjustmentAmountEur = Number.isFinite(n) && n >= 0 ? n : undefined;
+    });
+    bind('#wd-adj-reason', (v) => {
+      this.data.adjustmentReason = v;
+    });
     bind('#wd-rate', (v) => (this.data.exchangeRate = Number.parseFloat(v) || 660));
     bind('#wd-payout-currency', (v) => (this.data.payoutCurrency = v as WithdrawalPayoutCurrency));
+    bind('#wd-pp-sender', (v) => (this.data.paypalSenderId = v));
+    bind('#wd-pp-amount-eur', (v) => (this.data.amountPaypalEur = Number.parseFloat(v) || 0));
+    bind('#wd-pp-target', (v) => (this.data.paypalPayoutTarget = v));
+    bind('#wd-pp-bank', (v) => (this.data.paypalPayoutBank = v));
+    bind('#wd-pp-send-rate', (v) => (this.data.paypalSendRate = Number.parseFloat(v) || 650));
+
+    const ppMethodSel = this.container.querySelector<HTMLSelectElement>('#wd-pp-payout-method');
+    ppMethodSel?.addEventListener('change', () => {
+      this.data.paypalPayoutMethod = ppMethodSel.value as PaypalPayoutMethod;
+      saveWithdrawalDraft(this.data);
+      this.render();
+    });
     bind('#wd-comm-eur', (v) => (this.data.manualCommissionEur = Number.parseFloat(v) || 0));
     bind('#wd-comm-reason', (v) => (this.data.commissionReason = v));
 
@@ -744,53 +1185,83 @@ export class MobileMoneyWithdrawalController {
         }
 
         const totals = computeWithdrawalTotals(this.data);
+        const isPaypal = this.data.withdrawalSource === 'paypal';
         const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
         const amountEur = Math.max(0.01, Number(totals.grossEur.toFixed(2)));
         const form = {
-          ...createDefaultFormData(),
-          channel: 'mobile_money' as const,
+          ...createDefaultFormData(isPaypal ? 'paypal' : 'mobile_money'),
+          channel: isPaypal ? ('paypal' as const) : ('mobile_money' as const),
           status: this.data.status,
-          executingService: this.data.executingService.trim() || 'Chreol Empire · Retrait Mobile Money',
+          executingService:
+            this.data.executingService.trim() ||
+            (isPaypal ? 'Chreol Empire · Retrait PayPal' : 'Chreol Empire · Retrait Mobile Money'),
           operatorName: this.data.operatorName.trim() || 'CHREOL-OP1',
           senderName: this.data.clientName.trim(),
-          senderPhone: (this.data.whatsappPhone || this.data.mmPhone || '+237000000000').trim(),
+          senderPhone: (
+            this.data.whatsappPhone ||
+            this.data.mmPhone ||
+            this.data.paypalSenderId ||
+            '+237000000000'
+          ).trim(),
           transactionNumber: this.data.transactionRef.trim(),
           mmCountry: this.data.country,
           mmCustomCountry: this.data.customCountry,
           mmOperator: this.data.mmOperator,
-          mmRecipientName: this.data.clientName.trim() || 'Client Retrait MM',
+          mmRecipientName: this.data.clientName.trim() || (isPaypal ? 'Client Retrait PayPal' : 'Client Retrait MM'),
           mmRecipientPhone: this.data.mmPhone.trim() || '+237000000000',
-          amountEur: Math.max(0.01, Number(totals.grossEur.toFixed(2))),
+          paypalRecipientName: this.data.clientName.trim(),
+          paypalIdentifier: this.data.paypalSenderId.trim(),
+          amountEur,
+          actualCostEur: this.data.actualCostEur,
+          adjustmentType: this.data.adjustmentType ?? 'NONE',
+          adjustmentAmountEur: this.data.adjustmentAmountEur,
+          adjustmentReason: this.data.adjustmentReason?.trim() || undefined,
           exchangeRate: totals.rate,
-          operatorNote: `Retrait MM : ${totals.grossFcfa.toLocaleString('fr-FR')} FCFA · Commission : ${totals.commissionEur.toFixed(2)} € (${totals.tranches} tr.) · Net remis : ${
-            this.data.payoutCurrency === 'EUR'
-              ? `${totals.netEur} €`
-              : `${totals.netFcfa.toLocaleString('fr-FR')} FCFA`
-          }`,
+          operatorNote: isPaypal
+            ? `Retrait PayPal (${PAYPAL_PAYOUT_LABELS[this.data.paypalPayoutMethod]}) : ${totals.grossEur.toFixed(2)} € · Comm. totale : ${totals.totalCommissionEur.toFixed(2)} € · Net remis : ${
+                this.data.paypalPayoutMethod === 'MOBILE_MONEY'
+                  ? `${totals.netFcfa.toLocaleString('fr-FR')} FCFA`
+                  : `${totals.netEur.toFixed(2)} €`
+              }`
+            : `Retrait MM : ${totals.grossFcfa.toLocaleString('fr-FR')} FCFA · Commission : ${totals.commissionEur.toFixed(2)} € (${totals.tranches} tr.) · Net remis : ${
+                this.data.payoutCurrency === 'EUR'
+                  ? `${totals.netEur} €`
+                  : `${totals.netFcfa.toLocaleString('fr-FR')} FCFA`
+              }`,
         };
 
         const breakdown = calculateCommission({
-          amountEur: Math.max(0.01, Number(totals.grossEur.toFixed(2))),
-          channel: 'mobile_money',
-          commissionManual: this.data.commissionManual,
-          manualCommissionEur: totals.commissionEur,
-          commissionReason: this.data.commissionReason || 'Retrait Mobile Money (3 € / 100 €)',
+          amountEur,
+          channel: isPaypal ? 'paypal' : 'mobile_money',
+          commissionManual: this.data.commissionManual || (isPaypal && totals.payoutSendCommEur > 0),
+          manualCommissionEur: totals.totalCommissionEur,
+          commissionReason:
+            this.data.commissionReason ||
+            (isPaypal
+              ? `Retrait PayPal (${PAYPAL_PAYOUT_LABELS[this.data.paypalPayoutMethod]})`
+              : 'Retrait Mobile Money (3 € / 100 €)'),
           exchangeRate: totals.rate,
         });
         breakdown.netAmountEur = totals.netEur;
-        // Pour un retrait payé en EUR, on stocke netAmountFcfa = null afin que l'historique affiche le montant payé en €
-        breakdown.netAmountFcfa = this.data.payoutCurrency === 'EUR' ? null : totals.netFcfa;
+        breakdown.netAmountFcfa = isPaypal
+          ? this.data.paypalPayoutMethod === 'MOBILE_MONEY'
+            ? totals.netFcfa
+            : null
+          : this.data.payoutCurrency === 'EUR'
+            ? null
+            : totals.netFcfa;
 
         await saveReceiptToSupabase(
           {
             receiptNumber: this.receiptNumber,
             issuedAt: this.issuedAt,
             controlCode: this.getControlCode(),
-            serviceType: 'MM_RETRAIT',
+            serviceType: isPaypal ? 'PAYPAL' : 'MM_RETRAIT',
             duplicateNote,
             form,
             breakdown,
-            recipientDisplayName: this.data.clientName.trim() || 'Client Retrait MM',
+            recipientDisplayName:
+              this.data.clientName.trim() || (isPaypal ? 'Client Retrait PayPal' : 'Client Retrait MM'),
             pngDataUrl,
             pdfDataUrl,
           },
@@ -808,7 +1279,16 @@ export class MobileMoneyWithdrawalController {
     };
 
     this.container.querySelector('#wd-btn-save')?.addEventListener('click', () => {
-      if (!this.data.clientName.trim() || !this.data.mmPhone.trim() || this.data.amountWithdrawnFcfa <= 0) {
+      if (this.data.withdrawalSource === 'paypal') {
+        if (!this.data.clientName.trim() || !this.data.paypalSenderId.trim() || this.data.amountPaypalEur <= 0) {
+          this.onToast('Renseignez le nom, le compte PayPal client et le montant reçu.', 'error');
+          return;
+        }
+        if (this.data.paypalPayoutMethod === 'MOBILE_MONEY' && !this.data.mmPhone.trim()) {
+          this.onToast('Renseignez le numéro Mobile Money bénéficiaire.', 'error');
+          return;
+        }
+      } else if (!this.data.clientName.trim() || !this.data.mmPhone.trim() || this.data.amountWithdrawnFcfa <= 0) {
         this.onToast('Renseignez le nom, le numéro Mobile Money et le montant retiré.', 'error');
         return;
       }
@@ -931,9 +1411,61 @@ export class MobileMoneyWithdrawalController {
 
   private updatePreview(): void {
     const totals = computeWithdrawalTotals(this.data);
+    const isPaypal = this.data.withdrawalSource === 'paypal';
     const summarySlot = this.container.querySelector('#wd-summary-slot');
     if (summarySlot) {
-      summarySlot.innerHTML = `
+      summarySlot.innerHTML = isPaypal
+        ? `
+        <div class="rounded-xl border border-[#C59A4A]/40 bg-[#1F1A16] p-4 text-[#E8D8B8] shadow-lg">
+          <div class="flex items-center justify-between border-b border-[#C59A4A]/30 pb-2 mb-2.5">
+            <span class="text-xs font-bold tracking-widest uppercase text-[#C59A4A]">Récapitulatif Retrait PayPal</span>
+            <span class="text-xs text-[#E8D8B8]/70">${escapeHtml(PAYPAL_PAYOUT_LABELS[this.data.paypalPayoutMethod])}</span>
+          </div>
+          <dl class="space-y-1.5 text-sm">
+            <div class="flex justify-between">
+              <dt class="text-[#E8D8B8]/75">Montant PayPal reçu</dt>
+              <dd class="font-semibold text-white tabular-nums">${totals.grossEur.toFixed(2)} €</dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-[#E8D8B8]/75">Commission Retrait PayPal (6 € / 100 €)</dt>
+              <dd class="font-semibold text-amber-300 tabular-nums">${totals.tranches} × 6 € = ${totals.commissionEur.toFixed(2)} €</dd>
+            </div>
+            <div class="flex justify-between">
+              <dt class="text-[#E8D8B8]/75">Montant à payer (base)</dt>
+              <dd class="font-semibold text-white tabular-nums">${totals.basePayableEur.toFixed(2)} €</dd>
+            </div>
+            ${
+              totals.payoutSendCommEur > 0
+                ? `
+              <div class="flex justify-between">
+                <dt class="text-[#E8D8B8]/75">${
+                  this.data.paypalPayoutMethod === 'VIREMENT'
+                    ? 'Frais envoi Virement (5 € / 100 € sur base)'
+                    : 'Frais envoi Mobile Money (3 € / 100 € sur base)'
+                }</dt>
+                <dd class="font-semibold text-amber-300 tabular-nums">${totals.payoutSendTranches} tr. = ${totals.payoutSendCommEur.toFixed(2)} €</dd>
+              </div>
+              <div class="flex justify-between text-xs text-zinc-400">
+                <dt>Total commissions</dt>
+                <dd class="font-bold text-amber-200 tabular-nums">${totals.totalCommissionEur.toFixed(2)} €</dd>
+              </div>
+            `
+                : ''
+            }
+            <div class="border-t border-dashed border-[#C59A4A]/35 pt-2 flex justify-between items-baseline">
+              <dt class="font-semibold text-[#E8D8B8]">Net remis au client</dt>
+              <dd class="text-lg font-extrabold text-emerald-400 tabular-nums">
+                ${
+                  this.data.paypalPayoutMethod === 'MOBILE_MONEY'
+                    ? `${totals.netFcfa.toLocaleString('fr-FR')} FCFA (${totals.netEur.toFixed(2)} €)`
+                    : `${totals.netEur.toFixed(2)} €`
+                }
+              </dd>
+            </div>
+          </dl>
+        </div>
+      `
+        : `
         <div class="rounded-xl border border-[#C59A4A]/40 bg-[#1F1A16] p-4 text-[#E8D8B8] shadow-lg">
           <div class="flex items-center justify-between border-b border-[#C59A4A]/30 pb-2 mb-2.5">
             <span class="text-xs font-bold tracking-widest uppercase text-[#C59A4A]">Récapitulatif Retrait</span>

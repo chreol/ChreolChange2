@@ -272,6 +272,7 @@ export class ReceiptAdminPage {
       manualCommissionEur: this.form.manualCommissionEur,
       commissionReason: this.form.commissionReason,
       exchangeRate: this.form.exchangeRate,
+      feesIncludedMode: Boolean(this.form.feesIncludedMode),
     });
   }
 
@@ -623,10 +624,29 @@ export class ReceiptAdminPage {
                 </div>
               </div>
 
-              <div>
-                <label for="field-amount" class="${labelCls}">Montant encaissé (€) *</label>
-                <input id="field-amount" type="number" min="1" step="0.01" value="${this.form.amountEur}" class="${inputCls} text-base font-bold" />
-                <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
+              <div class="space-y-2">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label for="field-input-currency" class="${labelCls}">Devise reçue</label>
+                    <select id="field-input-currency" class="${inputCls}">
+                      <option value="EUR" ${(this.form.inputCurrency ?? 'EUR') === 'EUR' ? 'selected' : ''}>EUR (€)</option>
+                      <option value="FCFA" ${this.form.inputCurrency === 'FCFA' ? 'selected' : ''}>FCFA</option>
+                    </select>
+                  </div>
+                  <div class="sm:col-span-2">
+                    <label for="field-amount" class="${labelCls}">
+                      Montant total reçu (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
+                    </label>
+                    <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
+                    <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
+                  </div>
+                </div>
+                <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                  <input id="field-fees-included" type="checkbox" ${this.form.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
+                  <span class="text-xs font-semibold text-amber-300">
+                    Frais inclus dans le total reçu (103 € → 3 € · 515 € → 15 € · 1030 € → 30 €)
+                  </span>
+                </label>
               </div>
             </div>
 
@@ -780,6 +800,36 @@ export class ReceiptAdminPage {
                 <div>
                   <label for="field-custom-footer" class="${labelCls}">Texte bas de page (mémorisé par action)</label>
                   <input id="field-custom-footer" type="text" value="${escapeAttr(this.form.customFooterText ?? loadActionFooterText(this.form.channel))}" placeholder="Mentions légales personnalisées..." class="${inputCls}" />
+                </div>
+              </div>
+            </div>
+
+            <!-- Comptabilité interne directe (jamais imprimée sur la facture client) -->
+            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3 bg-[#120E0C]/70 p-3.5 rounded-xl border border-[#C59A4A]/25">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                  📊 Comptabilité interne (Marge / Perte / Bonus / Erreur)
+                </span>
+                <span class="text-[10px] text-zinc-400">Jamais affiché sur le reçu</span>
+              </div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label for="field-adj-type" class="${labelCls}">Ajustement</label>
+                  <select id="field-adj-type" class="${inputCls}">
+                    <option value="NONE" ${(this.form.adjustmentType ?? 'NONE') === 'NONE' ? 'selected' : ''}>Aucun</option>
+                    <option value="MARGIN" ${this.form.adjustmentType === 'MARGIN' ? 'selected' : ''}>💹 Marge (+)</option>
+                    <option value="BONUS" ${this.form.adjustmentType === 'BONUS' ? 'selected' : ''}>🎁 Bonus (+)</option>
+                    <option value="LOSS" ${this.form.adjustmentType === 'LOSS' ? 'selected' : ''}>📉 Perte (-)</option>
+                    <option value="ERROR" ${this.form.adjustmentType === 'ERROR' ? 'selected' : ''}>🚨 Erreur (-)</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="field-adj-amount" class="${labelCls}">Montant (€)</label>
+                  <input id="field-adj-amount" type="number" min="0" step="0.01" value="${this.form.adjustmentAmountEur ?? ''}" placeholder="Ex: 10" class="${inputCls}" />
+                </div>
+                <div>
+                  <label for="field-adj-reason" class="${labelCls}">Motif</label>
+                  <input id="field-adj-reason" type="text" value="${escapeAttr(this.form.adjustmentReason ?? '')}" placeholder="Ex: Manque 10€ dépôt / Bonus" class="${inputCls}" />
                 </div>
               </div>
             </div>
@@ -963,8 +1013,42 @@ export class ReceiptAdminPage {
     bindInput('#field-sender-phone', (el) => {
       this.form.senderPhone = el.value;
     });
+    bindInput('#field-input-currency', (el) => {
+      const cur = el.value === 'FCFA' ? 'FCFA' : 'EUR';
+      this.form.inputCurrency = cur;
+      const rate = this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA;
+      const amountEl = this.root.querySelector<HTMLInputElement>('#field-amount');
+      const labelEl = this.root.querySelector<HTMLLabelElement>('label[for="field-amount"]');
+      if (labelEl) {
+        labelEl.textContent = `Montant total reçu (${cur === 'FCFA' ? 'FCFA' : '€'}) *`;
+      }
+      if (cur === 'FCFA') {
+        const fcfa = Math.round(this.form.amountEur * rate);
+        this.form.amountInputValue = fcfa;
+        if (amountEl) {
+          amountEl.step = '100';
+          amountEl.value = String(fcfa);
+        }
+      } else {
+        this.form.amountInputValue = this.form.amountEur;
+        if (amountEl) {
+          amountEl.step = '0.01';
+          amountEl.value = String(this.form.amountEur);
+        }
+      }
+    });
     bindInput('#field-amount', (el) => {
-      this.form.amountEur = Number.parseFloat(el.value) || 0;
+      const raw = Number.parseFloat(el.value) || 0;
+      this.form.amountInputValue = raw;
+      if (this.form.inputCurrency === 'FCFA') {
+        const rate = this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA;
+        this.form.amountEur = Number((raw / rate).toFixed(2));
+      } else {
+        this.form.amountEur = raw;
+      }
+    });
+    bindInput('#field-fees-included', (el) => {
+      this.form.feesIncludedMode = (el as HTMLInputElement).checked;
     });
     bindInput('#field-comm-manual', (el) => {
       this.form.commissionManual = (el as HTMLInputElement).checked;
@@ -1034,6 +1118,16 @@ export class ReceiptAdminPage {
     bindInput('#field-custom-footer', (el) => {
       this.form.customFooterText = el.value;
       saveActionFooterText(`envoi_${this.form.channel}`, el.value);
+    });
+    bindInput('#field-adj-type', (el) => {
+      this.form.adjustmentType = el.value as ReceiptFormData['adjustmentType'];
+    });
+    bindInput('#field-adj-amount', (el) => {
+      const v = parseFloat(el.value);
+      this.form.adjustmentAmountEur = Number.isFinite(v) && v >= 0 ? v : undefined;
+    });
+    bindInput('#field-adj-reason', (el) => {
+      this.form.adjustmentReason = el.value;
     });
 
     this.root.querySelector('#btn-new-receipt')?.addEventListener('click', () => {
@@ -1173,7 +1267,14 @@ export class ReceiptAdminPage {
       this.withdrawalController = new MobileMoneyWithdrawalController(
         wdSlot,
         this.assets,
-        (msg, variant) => this.showToast(msg, variant)
+        (msg, variant) => this.showToast(msg, variant),
+        async () => {
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast('Retraits & compteurs Supabase actualisés.', 'info');
+        }
       );
       this.withdrawalController.render();
     }
