@@ -875,3 +875,100 @@ header {
     transform: translateY(0);
   }
 }
+
+/* ═══════════════════════════════════════════════════════
+   ✨ ADMIN MOTION DESIGN (inspiré Tessel)
+   - Masked Vertical Title Roll
+   - Sliding Shared-Element Pill
+   - Cross-Dissolve & Staggered Card Reveal
+   ═══════════════════════════════════════════════════════ */
+@keyframes adminTitleRollIn {
+  0% {
+    opacity: 0;
+    transform: translateY(105%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes adminViewDissolve {
+  0% {
+    opacity: 0;
+    filter: blur(7px);
+    transform: translateY(10px) scale(0.992);
+  }
+  55% {
+    opacity: 0.85;
+    filter: blur(1.5px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes adminCardReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.admin-title-mask {
+  overflow: hidden;
+  display: block;
+}
+
+.admin-title-roll {
+  animation: adminTitleRollIn 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-view-enter {
+  animation: adminViewDissolve 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-stagger > * {
+  animation: adminCardReveal 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.admin-stagger > *:nth-child(1) { animation-delay: 40ms; }
+.admin-stagger > *:nth-child(2) { animation-delay: 85ms; }
+.admin-stagger > *:nth-child(3) { animation-delay: 130ms; }
+.admin-stagger > *:nth-child(4) { animation-delay: 175ms; }
+.admin-stagger > *:nth-child(5) { animation-delay: 220ms; }
+.admin-stagger > *:nth-child(6) { animation-delay: 265ms; }
+.admin-stagger > *:nth-child(7) { animation-delay: 310ms; }
+.admin-stagger > *:nth-child(8) { animation-delay: 355ms; }
+
+/* Pilule pleine glissante (façon Tessel shared-element pill) */
+.admin-tab-slider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(197, 154, 74, 0.28) 0%, rgba(245, 158, 11, 0.16) 100%);
+  border: 1px solid rgba(197, 154, 74, 0.55);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  pointer-events: none;
+  will-change: transform, width;
+  z-index: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-title-roll,
+  .admin-view-enter,
+  .admin-stagger > * {
+    animation: none !important;
+  }
+  .admin-tab-slider {
+    transition: none !important;
+  }
+}

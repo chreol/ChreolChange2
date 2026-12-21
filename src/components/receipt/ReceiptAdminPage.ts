@@ -149,6 +149,8 @@ function escapeAttr(val: string): string {
 export class ReceiptAdminPage {
   private root: HTMLElement;
   private activeTab: AdminTab = 'overview';
+  private prevTopTabRect: { left: number; width: number } | null = null;
+  private animateTabTransition = false;
   private form: ReceiptFormData;
   private receiptNumber: string;
   private issuedAt: Date;
@@ -346,11 +348,14 @@ export class ReceiptAdminPage {
       }`;
 
     const topTabCls = (tab: AdminTab) =>
-      `px-3.5 py-2 text-xs sm:text-sm font-semibold border-b-2 transition-all cursor-pointer whitespace-nowrap ${
+      `relative z-10 px-3.5 py-1.5 my-1 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
         this.activeTab === tab
-          ? 'border-white text-white'
-          : 'border-transparent text-zinc-400 hover:text-zinc-200'
+          ? 'text-[#FDE68A]'
+          : 'text-zinc-400 hover:text-zinc-200'
       }`;
+
+    const viewAnimCls = (tab: AdminTab) =>
+      this.animateTabTransition && this.activeTab === tab ? 'admin-view-enter' : '';
 
     const sectionTitles: Record<AdminTab, { title: string; subtitle: string }> = {
       overview: {
@@ -474,7 +479,9 @@ export class ReceiptAdminPage {
           <header class="border-b border-[#27272A] bg-[#0F0F12]/95 backdrop-blur sticky top-0 z-30">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 class="text-lg sm:text-xl font-extrabold text-white tracking-tight">${currentMeta.title}</h1>
+                <div class="admin-title-mask">
+                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-white tracking-tight">${currentMeta.title}</h1>
+                </div>
                 <p class="text-xs text-zinc-400">${currentMeta.subtitle}</p>
               </div>
 
@@ -500,8 +507,9 @@ export class ReceiptAdminPage {
               </div>
             </div>
 
-            <!-- Sous-onglets horizontaux (style tamiso) -->
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center gap-4 overflow-x-auto">
+            <!-- Sous-onglets horizontaux (pilule pleine glissante façon Tessel) -->
+            <div id="admin-top-tabs" class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1 flex items-center gap-1.5 overflow-x-auto">
+              <span id="admin-tab-slider" class="admin-tab-slider"></span>
               <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
               <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
               <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
@@ -520,33 +528,33 @@ export class ReceiptAdminPage {
           <div id="stats-bar-slot">${this.renderStatsBar()}</div>
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
-          <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter)}
           </section>
 
           <!-- Onglet Commandes Clients -->
-          <section class="${this.activeTab === 'orders' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            <div id="orders-tab-slot">
+          <section class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="orders-tab-slot" class="${this.animateTabTransition && this.activeTab === 'orders' ? 'admin-stagger' : ''}">
               ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter)}
             </div>
           </section>
 
           <!-- Onglet Clients Inscrits (#50001+) -->
-          <section class="${this.activeTab === 'clients' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            <div id="clients-tab-slot">
+          <section class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="clients-tab-slot" class="${this.animateTabTransition && this.activeTab === 'clients' ? 'admin-stagger' : ''}">
               ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
             </div>
           </section>
 
           <!-- Onglet Messagerie Interne -->
-          <section class="${this.activeTab === 'messages' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section class="${this.activeTab === 'messages' ? viewAnimCls('messages') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="messages-tab-slot">
               ${renderAdminMessagingTab(this.clientMessages, this.clientProfiles, this.selectedThreadKey, this.messageSearch)}
             </div>
           </section>
 
         <!-- Onglet 1 : Facturier -->
-        <main class="${this.activeTab === 'facturier' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <main class="${this.activeTab === 'facturier' ? viewAnimCls('facturier') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
           <section class="lg:col-span-6 space-y-5 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
             <!-- Sélecteur Canal -->
@@ -841,12 +849,19 @@ export class ReceiptAdminPage {
           <section class="lg:col-span-6 space-y-5">
             <div id="commission-card-slot"></div>
 
-            <!-- Boutons d'action -->
-            <div class="bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-4 space-y-3">
-              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
-                Enregistrement Supabase, Envoi &amp; Exportation
-              </div>
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <!-- Boutons d'action (menu déroulant replié par défaut pour remonter l'aperçu de la facture) -->
+            <details class="group bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl overflow-hidden">
+              <summary class="flex items-center justify-between gap-3 px-4 py-3.5 cursor-pointer select-none list-none hover:bg-white/[0.03] transition-colors">
+                <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+                  Enregistrement Supabase, Envoi &amp; Exportation
+                </span>
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
+                  <span>Actions</span>
+                  <svg class="w-4 h-4 text-[#C59A4A] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                </span>
+              </summary>
+              <div class="px-4 pb-4 pt-1 space-y-3 border-t border-[#C59A4A]/20">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
                 <button type="button" id="btn-save-dispatch" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
                   ☁️ Sauvegarder &amp; Envoyer (Email / Telegram)
                 </button>
@@ -884,7 +899,8 @@ export class ReceiptAdminPage {
                   📋 Copier l’image
                 </button>
               </div>
-            </div>
+              </div>
+            </details>
 
             <!-- Aperçu en direct (440px natif, responsive sur mobile) -->
             <div class="flex flex-col items-center w-full">
@@ -901,24 +917,24 @@ export class ReceiptAdminPage {
         </main>
 
         <!-- Onglet 2 : Retrait Mobile Money -->
-        <section class="${this.activeTab === 'withdrawal' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section class="${this.activeTab === 'withdrawal' ? viewAnimCls('withdrawal') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="withdrawal-tab-slot"></div>
         </section>
 
         <!-- Onglet 3 : Facturier B2B indépendant -->
-        <section class="${this.activeTab === 'b2b' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section class="${this.activeTab === 'b2b' ? viewAnimCls('b2b') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="b2b-tab-slot"></div>
         </section>
 
         <!-- Onglet 3 : Historique Supabase -->
-        <section class="${this.activeTab === 'history' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
             ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter)}
           </div>
         </section>
 
         <!-- Onglet 3 : Paramètres -->
-        <section class="${this.activeTab === 'settings' ? '' : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section class="${this.activeTab === 'settings' ? viewAnimCls('settings') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="settings-tab-slot">
             ${this.assets ? renderSettingsTab(this.settings, this.assets) : ''}
           </div>
@@ -930,17 +946,90 @@ export class ReceiptAdminPage {
     `;
   }
 
+  private applyTabMotion(): void {
+    const slider = this.root.querySelector<HTMLElement>('#admin-tab-slider');
+    const activeBtn = this.root.querySelector<HTMLButtonElement>(
+      `#admin-top-tabs [data-admin-tab="${this.activeTab}"]`
+    );
+
+    if (slider && activeBtn) {
+      const targetLeft = activeBtn.offsetLeft;
+      const targetWidth = activeBtn.offsetWidth;
+
+      if (this.prevTopTabRect && this.animateTabTransition) {
+        slider.style.transition = 'none';
+        slider.style.width = `${this.prevTopTabRect.width}px`;
+        slider.style.transform = `translateX(${this.prevTopTabRect.left}px)`;
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            slider.style.transition =
+              'transform 320ms cubic-bezier(0.22, 1, 0.36, 1), width 320ms cubic-bezier(0.22, 1, 0.36, 1)';
+            slider.style.width = `${targetWidth}px`;
+            slider.style.transform = `translateX(${targetLeft}px)`;
+          });
+        });
+      } else {
+        slider.style.transition = 'none';
+        slider.style.width = `${targetWidth}px`;
+        slider.style.transform = `translateX(${targetLeft}px)`;
+      }
+    }
+
+    if (this.animateTabTransition && this.activeTab === 'overview') {
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (!prefersReduced) {
+        this.root.querySelectorAll<HTMLElement>('#stats-bar-slot strong, #stats-bar-slot .tabular-nums').forEach((el) => {
+          const raw = el.textContent?.trim() ?? '';
+          const match = raw.match(/^([+-]?\s*\d[\d\s\u202f]*(?:[.,]\d+)?)(.*)$/);
+          if (!match) return;
+          const numericStr = match[1].replace(/[\s\u202f]/g, '').replace(',', '.');
+          const target = Number.parseFloat(numericStr);
+          if (!Number.isFinite(target) || target === 0) return;
+          const suffix = match[2] ?? '';
+          const hasDecimal = /[.,]\d+/.test(match[1]);
+          const start = performance.now();
+          const duration = 380;
+          const step = (now: number) => {
+            const p = Math.min(1, (now - start) / duration);
+            const eased = 1 - Math.pow(1 - p, 3);
+            const val = target * eased;
+            el.textContent = hasDecimal
+              ? `${val.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}${suffix}`
+              : `${Math.round(val).toLocaleString('fr-FR')}${suffix}`;
+            if (p < 1) requestAnimationFrame(step);
+            else el.textContent = raw;
+          };
+          requestAnimationFrame(step);
+        });
+      }
+    }
+
+    this.animateTabTransition = false;
+    this.prevTopTabRect = null;
+  }
+
   private bindEvents(): void {
     this.root.querySelectorAll<HTMLButtonElement>('[data-admin-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.adminTab as AdminTab | undefined;
-        if (!tab) return;
+        if (!tab || tab === this.activeTab) return;
+        const currentTopBtn = this.root.querySelector<HTMLButtonElement>(
+          `#admin-top-tabs [data-admin-tab="${this.activeTab}"]`
+        );
+        this.prevTopTabRect = currentTopBtn
+          ? { left: currentTopBtn.offsetLeft, width: currentTopBtn.offsetWidth }
+          : null;
+        this.animateTabTransition = true;
         this.activeTab = tab;
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
       });
     });
+
+    this.applyTabMotion();
 
     this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
       btn.addEventListener('click', () => {

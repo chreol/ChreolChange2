@@ -260,7 +260,7 @@ export function renderB2BPreview(data: B2BInvoiceData, assets: ReceiptInlineAsse
             <div style="font-size:8.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#6B7280;margin-bottom:4px;">
               MONTANT DE RÈGLEMENT
             </div>
-            <div style="font-size:15px;font-weight:800;color:#111827;white-space:nowrap;">
+            <div style="font-size:15px;font-weight:800;color:#111827;font-variant-numeric:tabular-nums;white-space:nowrap;">
               ${escapeHtml(amountFormatted)}
             </div>
           </div>
