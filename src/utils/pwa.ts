@@ -41,9 +41,9 @@
   async registerSW(): Promise<ServiceWorkerRegistration | null> {
     if ('serviceWorker' in navigator) {
       try {
-        const registration = await navigator.serviceWorker.register('/sw.ts', {
+        const registration = await navigator.serviceWorker.register('./sw.js', {
           type: 'module',
-          scope: '/'
+          scope: './'
         });
         console.log('✅ Service Worker enregistré:', registration.scope);
         return registration;

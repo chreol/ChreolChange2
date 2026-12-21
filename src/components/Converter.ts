@@ -2,6 +2,7 @@
 import { Calculator, getCommission } from '@/services/calculator';
 import { WhatsAppService } from '@/services/whatsapp';
 import { generateUSSDCodes, copyUSSD } from '@/services/ussd';
+import { detectCameroonOperator } from '@/services/phone';
 import {
   formatOrderCreatedBannerHtml,
   mapPaymentToServiceType,
@@ -232,6 +233,7 @@ export class Converter {
                   <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 select-none">max 9</span>
                 </div>
                 <p id="phone-error" class="text-xs text-red-500 mt-1 hidden">Le numéro doit comporter 9 chiffres</p>
+                <p id="phone-detect" class="text-xs mt-1 font-semibold hidden" aria-live="polite"></p>
               </div>
               <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-2">📶 Réseau Mobile</label>
@@ -452,13 +454,7 @@ export class Converter {
       btn.addEventListener('click', (e) => {
         const net = (e.currentTarget as HTMLElement).dataset.network!;
         this.selectedNetwork = net;
-        this.container.querySelectorAll('.net-btn').forEach(b => {
-          const el = b as HTMLElement;
-          const active = el.dataset.network === net;
-          el.classList.toggle('border-amber-500', active);
-          el.classList.toggle('bg-amber-50', active);
-          el.classList.toggle('border-gray-200', !active);
-        });
+        this.highlightNetwork(net);
       });
     });
 
@@ -469,6 +465,7 @@ export class Converter {
         const val = phoneInput.value.replace(/\D/g, '');
         phoneInput.value = val;
         if (err) err.classList.toggle('hidden', val.length === 0 || val.length === 9);
+        this.updatePhoneDetection(val);
       });
     }
 
@@ -542,6 +539,56 @@ export class Converter {
   private closeLightbox(): void {
     document.getElementById('cash-lightbox')?.remove();
     document.body.style.overflow = '';
+  }
+
+  /** Met en évidence un bouton réseau (sélection manuelle ou détectée) */
+  private highlightNetwork(net: string): void {
+    this.container.querySelectorAll('.net-btn').forEach(b => {
+      const el = b as HTMLElement;
+      const active = el.dataset.network === net;
+      el.classList.toggle('border-amber-500', active);
+      el.classList.toggle('bg-amber-50', active);
+      el.classList.toggle('border-gray-200', !active);
+      el.classList.toggle('ring-2', active);
+      el.classList.toggle('ring-amber-400/60', active);
+    });
+  }
+
+  /**
+   * Détecte l'opérateur camerounais d'après le préfixe et sélectionne
+   * automatiquement MTN MoMo ou Orange Money. L'utilisateur garde la
+   * possibilité de cliquer sur l'autre réseau.
+   */
+  private updatePhoneDetection(digits: string): void {
+    const hint = this.container.querySelector('#phone-detect') as HTMLElement | null;
+    if (!hint) return;
+    const nets = this.opts.networks ?? [];
+
+    if (digits.length < 2) {
+      hint.classList.add('hidden');
+      return;
+    }
+
+    const det = detectCameroonOperator(digits);
+    hint.classList.remove('hidden');
+
+    if (det.operator && det.supported && nets.includes(det.operator)) {
+      this.selectedNetwork = det.operator;
+      this.highlightNetwork(det.operator);
+      hint.textContent = `✅ ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
+      hint.className = 'text-xs mt-1 font-semibold text-emerald-600';
+    } else if (det.operator) {
+      // Opérateur identifié mais non supporté : on retire toute sélection automatique
+      this.selectedNetwork = null;
+      this.highlightNetwork('');
+      hint.textContent = `⚠️ ${det.label} (préfixe ${det.prefix}) n'est pas encore pris en charge — choisissez MTN MoMo ou Orange Money`;
+      hint.className = 'text-xs mt-1 font-semibold text-amber-600';
+    } else {
+      this.selectedNetwork = null;
+      this.highlightNetwork('');
+      hint.textContent = '⚠️ Préfixe camerounais non reconnu — sélectionnez votre réseau manuellement';
+      hint.className = 'text-xs mt-1 font-semibold text-amber-600';
+    }
   }
 
   private selectPayment(method: PaymentMethod): void {

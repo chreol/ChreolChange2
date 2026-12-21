@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "npm run build:sw && tsc && vite build",
     "preview": "vite preview",
     "build:sw": "esbuild sw.ts --bundle --outfile=public/sw.js --format=esm --minify",
     "build:all": "npm run build:sw && npm run build",

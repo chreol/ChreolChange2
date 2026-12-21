@@ -19,6 +19,7 @@ import {
 } from '@/services/receiptStorage';
 import { calculateCommission } from '@/services/receiptCommission';
 import { getCommission } from '@/services/calculator';
+import { detectCameroonOperator } from '@/services/phone';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
 import { saveReceiptToSupabase } from '@/services/receiptSupabase';
@@ -741,6 +742,7 @@ export class MobileMoneyWithdrawalController {
             <div class="${!isPaypal || isPaypalMm ? '' : 'hidden'}">
               <label for="wd-mm-phone" class="${labelCls}">${isPaypal ? 'N° Mobile Money bénéficiaire *' : 'N° Mobile Money débité *'}</label>
               <input id="wd-mm-phone" type="tel" value="${escapeHtml(this.data.mmPhone)}" placeholder="+237690000000" class="${inputCls}" />
+              <p id="wd-phone-detect" class="text-xs mt-1 font-semibold hidden" aria-live="polite"></p>
             </div>
             ${
               isPaypal
@@ -997,6 +999,49 @@ export class MobileMoneyWithdrawalController {
     );
   }
 
+  /** Facturier Retrait : détecte MTN / Orange au Cameroun d'après le préfixe saisi */
+  private autoDetectCameroonOperator(rawPhone: string): void {
+    const hint = this.container.querySelector<HTMLElement>('#wd-phone-detect');
+    if (!hint) return;
+
+    const country = (this.data.country || '').trim().toLowerCase();
+    const custom = (this.data.customCountry || '').trim().toLowerCase();
+    const isCameroon =
+      country === 'cameroun' ||
+      country === 'cameroon' ||
+      (country === 'autre' && (custom.startsWith('camer') || custom.startsWith('cameroon')));
+
+    const digits = rawPhone.replace(/\D/g, '');
+    if (!isCameroon || digits.length < 2) {
+      hint.classList.add('hidden');
+      return;
+    }
+
+    const det = detectCameroonOperator(digits);
+    const opMap: Record<string, MobileMoneyOperator> = {
+      MTN: 'MTN Mobile Money',
+      Orange: 'Orange Money',
+    };
+    const select = this.container.querySelector<HTMLSelectElement>('#wd-mm-operator');
+    hint.classList.remove('hidden');
+
+    if (det.operator && det.supported && opMap[det.operator]) {
+      const op = opMap[det.operator];
+      this.data.mmOperator = op;
+      if (select) select.value = op;
+      const img = this.container.querySelector<HTMLImageElement>('#wd-op-logo');
+      if (img) img.src = this.assets.operatorLogos[op] ?? this.assets.logoDataUrl;
+      hint.textContent = `✅ ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
+      hint.className = 'text-xs mt-1 font-semibold text-emerald-400';
+    } else if (det.operator) {
+      hint.textContent = `⚠️ ${det.label} (préfixe ${det.prefix}) n'est pas pris en charge par le facturier Mobile Money`;
+      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
+    } else {
+      hint.textContent = '⚠️ Préfixe camerounais non reconnu — sélectionnez l\'opérateur manuellement';
+      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
+    }
+  }
+
   private bindEvents(): void {
     this.container.querySelector('#wd-btn-refresh')?.addEventListener('click', async () => {
       if (this.onRefresh) {
@@ -1052,10 +1097,17 @@ export class MobileMoneyWithdrawalController {
       this.container
         .querySelector('#wd-custom-country-box')
         ?.classList.toggle('hidden', v !== 'Autre');
+      this.autoDetectCameroonOperator(this.data.mmPhone);
     });
-    bind('#wd-custom-country', (v) => (this.data.customCountry = v));
+    bind('#wd-custom-country', (v) => {
+      this.data.customCountry = v;
+      this.autoDetectCameroonOperator(this.data.mmPhone);
+    });
     bind('#wd-client-name', (v) => (this.data.clientName = v));
-    bind('#wd-mm-phone', (v) => (this.data.mmPhone = v));
+    bind('#wd-mm-phone', (v) => {
+      this.data.mmPhone = v;
+      this.autoDetectCameroonOperator(v);
+    });
     bind('#wd-wa-phone', (v) => (this.data.whatsappPhone = v));
     bind('#wd-tx-ref', (v) => (this.data.transactionRef = v));
     bind('#wd-mm-input-currency', (v) => {

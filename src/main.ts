@@ -31,8 +31,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!app) return;
 
   app.innerHTML = `
-    ${Layout.getHeader('home')}
     ${Layout.getMarquee()}
+    ${Layout.getHeader('home')}
 
     <main>
       <!-- Hero Empire : proposition de valeur + simulateur glass, globe en fond -->
@@ -395,6 +395,9 @@ document.addEventListener('DOMContentLoaded', () => {
       details > summary::-webkit-details-marker { display: none; }
     </style>
   `;
+
+  // FAQ structurée (JSON-LD) une fois le DOM rendu
+  import('@/services/seo').then(m => m.SEOService.addFAQStructuredData());
 
   const converterEl = document.querySelector('#converter-container');
   const converter = converterEl ? new Converter(converterEl as HTMLElement) : null;

@@ -24,8 +24,8 @@ export class ServicesPage {
       'rounded-3xl border border-amber-400/25 bg-[#081229]/85 backdrop-blur-xl shadow-2xl overflow-hidden';
 
     this.container.innerHTML = `
-      ${Layout.getHeader('services')}
       ${Layout.getMarquee()}
+      ${Layout.getHeader('services')}
 
       <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 sm:py-14 space-y-12">
         <!-- Hero Premium -->
@@ -241,7 +241,7 @@ export class ServicesPage {
         <!-- FAQ Premium -->
         <section class="${glassCard} p-6 sm:p-8 space-y-4">
           <h2 class="text-2xl font-extrabold text-white">❓ Questions Fréquentes</h2>
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4" data-faq-grid>
             ${[
               [
                 'Quels sont les délais ?',

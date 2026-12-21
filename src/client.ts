@@ -23,8 +23,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!app) return;
 
   app.innerHTML = `
-    ${Layout.getHeader('client')}
     ${Layout.getMarquee()}
+    ${Layout.getHeader('client')}
     <main id="client-portal-root" class="min-h-screen py-8 px-4 sm:px-6 lg:px-10"></main>
     ${Layout.getFooter()}
   `;

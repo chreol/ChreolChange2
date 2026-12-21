@@ -11,6 +11,13 @@
   body {
     @apply bg-slate-50 text-gray-800 antialiased; /* ✅ Utiliser couleurs Tailwind natives */
   }
+
+  /* Accessibilité : contour clavier visible et cohérent sur tout le site */
+  :where(a, button, summary, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid #fbbf24;
+    outline-offset: 2px;
+    border-radius: 8px;
+  }
 }
 
 /* Barre de défilement au-dessus de la navbar. Le header s'arrête avant elle. */

@@ -23,8 +23,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!app) return;
 
   app.innerHTML = `
-    ${Layout.getHeader('b2b')}
     ${Layout.getMarquee()}
+    ${Layout.getHeader('b2b')}
     <main class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12">
       <div id="b2b-portal-root"></div>
     </main>

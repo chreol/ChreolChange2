@@ -53,13 +53,18 @@ export const SEOService = {
     meta.content = content;
   },
 
-  addStructuredData(data: Record<string, unknown>): void {
-    // Supprimer les anciens scripts JSON-LD dynamiques pour éviter les doublons
-    document.querySelectorAll('script[type="application/ld+json"][data-dynamic="true"]').forEach(el => el.remove());
-    
+  addStructuredData(data: Record<string, unknown>, key?: string): void {
+    // Avec une clé : on remplace uniquement le même bloc (ex. FAQ) sans écraser le reste
+    if (key) {
+      document.querySelectorAll(`script[type="application/ld+json"][data-key="${key}"]`).forEach(el => el.remove());
+    } else {
+      document.querySelectorAll('script[type="application/ld+json"][data-dynamic="true"]').forEach(el => el.remove());
+    }
+
     const script = document.createElement('script');
     script.type = 'application/ld+json';
     script.setAttribute('data-dynamic', 'true');
+    if (key) script.setAttribute('data-key', key);
     script.textContent = JSON.stringify(data);
     document.head.appendChild(script);
   },
@@ -105,18 +110,14 @@ export const SEOService = {
       url: final.canonical || window.location.origin,
       telephone: '+306973598677',
       priceRange: '€€',
-      currenciesAccepted: 'EUR,XOF',
       paymentAccepted: 'Cash,Mobile Money,Bank Transfer,PayPal',
-      areaServed: ['GR', 'CI', 'SN', 'ML', 'BF', 'TG', 'BJ', 'NE'],
+      currenciesAccepted: 'EUR,XOF,XAF',
+      areaServed: ['GR', 'CM', 'CI', 'SN', 'ML', 'BF', 'TG', 'BJ', 'NE', 'GW', 'GA', 'GQ', 'CG', 'CD', 'NG', 'GH'],
       openingHours: 'Mo-Su 08:00-22:00',
       sameAs: [
         'https://wa.me/306973598677',
       ],
-      aggregateRating: {
-        '@type': 'AggregateRating',
-        ratingValue: '4.9',
-        reviewCount: '127',
-      }
+      // Note : pas d'aggregateRating fictif — Google exige des avis réels et visibles.
     });
 
     // FAQ Structured Data (si des éléments FAQ existent dans le DOM)
@@ -124,27 +125,53 @@ export const SEOService = {
   },
 
   addFAQStructuredData(): void {
-    const faqItems = document.querySelectorAll('.faq-item[itemscope]');
-    if (!faqItems.length) return;
+    const pairs: Array<{ q: string; a: string }> = [];
+
+    // Format actuel de l'accueil : colonnes FAQ (.faq-col article > h3 + p)
+    document.querySelectorAll('.faq-col article').forEach((item) => {
+      const h3 = item.querySelector('h3');
+      const p = item.querySelector('p');
+      const q = h3?.textContent?.replace(/^\s*\d+\s*/, '').trim();
+      const a = p?.textContent?.trim();
+      if (q && a) pairs.push({ q, a });
+    });
+
+    // Grille FAQ de la page Services ([data-faq-grid] > div > h3 + p)
+    document.querySelectorAll('[data-faq-grid] > div').forEach((item) => {
+      const q = item.querySelector('h3')?.textContent?.trim();
+      const a = item.querySelector('p')?.textContent?.trim();
+      if (q && a) pairs.push({ q, a });
+    });
+
+    // Format cartes <details class="faq-card"> (accueil/services)
+    document.querySelectorAll('details.faq-card').forEach((item) => {
+      const q = item.querySelector('.faq-qtext')?.textContent?.trim();
+      const a = item.querySelector('.faq-a')?.textContent?.trim();
+      if (q && a) pairs.push({ q, a });
+    });
+
+    // Ancien format itemprop (compat)
+    if (!pairs.length) {
+      document.querySelectorAll('.faq-item[itemscope]').forEach((item) => {
+        const q = item.querySelector('[itemprop="name"]')?.textContent?.trim();
+        const a = item.querySelector('[itemprop="text"]')?.textContent?.trim();
+        if (q && a) pairs.push({ q, a });
+      });
+    }
+
+    if (!pairs.length) return;
 
     const faqData = {
       '@context': 'https://schema.org',
       '@type': 'FAQPage',
-      mainEntity: Array.from(faqItems).map((item) => {
-        const nameEl = item.querySelector('[itemprop="name"]');
-        const textEl = item.querySelector('[itemprop="text"]');
-        return {
-          '@type': 'Question',
-          name: nameEl?.textContent?.trim() || '',
-          acceptedAnswer: {
-            '@type': 'Answer',
-            text: textEl?.textContent?.trim() || '',
-          }
-        };
-      })
+      mainEntity: pairs.map(({ q, a }) => ({
+        '@type': 'Question',
+        name: q,
+        acceptedAnswer: { '@type': 'Answer', text: a },
+      })),
     };
 
-    this.addStructuredData(faqData);
+    this.addStructuredData(faqData, 'faq');
   },
 
   addLocalBusinessData(): void {

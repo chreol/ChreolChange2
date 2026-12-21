@@ -14,6 +14,11 @@
 
 # production
 /build
+/dist
+
+# editor / tools
+.vscode/
+supabase/.temp/
 
 # misc
 .DS_Store

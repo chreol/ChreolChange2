@@ -24,8 +24,8 @@ document.addEventListener('DOMContentLoaded', () => {
   if (!app) return;
 
   app.innerHTML = `
-    ${Layout.getHeader('transactions')}
     ${Layout.getMarquee()}
+    ${Layout.getHeader('transactions')}
     <main class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-8 sm:py-12">
       <div id="tx-page-root"></div>
     </main>

@@ -11,6 +11,7 @@ import type {
   SupabaseReceiptRow,
 } from '@/types/receipt';
 import { calculateCommission, DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
+import { detectCameroonOperator } from '@/services/phone';
 import {
   advanceReceiptCounter,
   clearChannelDraft,
@@ -720,6 +721,7 @@ export class ReceiptAdminPage {
                   <label for="field-mm-phone" class="${labelCls}">Téléphone bénéficiaire *</label>
                   <input id="field-mm-phone" type="tel" value="${escapeAttr(this.form.mmRecipientPhone)}" placeholder="+237690000000" class="${inputCls}" />
                   <p data-error="mmRecipientPhone" class="text-xs text-red-400 mt-1 hidden"></p>
+                  <p id="mm-phone-detect" class="text-xs mt-1 font-semibold hidden" aria-live="polite"></p>
                 </div>
               </div>
 
@@ -1156,9 +1158,11 @@ export class ReceiptAdminPage {
       this.root
         .querySelector('#mm-custom-country-box')
         ?.classList.toggle('hidden', el.value !== 'Autre');
+      this.autoDetectCameroonOperator(this.form.mmRecipientPhone);
     });
     bindInput('#field-mm-custom-country', (el) => {
       this.form.mmCustomCountry = el.value;
+      this.autoDetectCameroonOperator(this.form.mmRecipientPhone);
     });
     bindInput('#field-mm-operator', (el) => {
       this.form.mmOperator = el.value as MobileMoneyOperator;
@@ -1168,6 +1172,7 @@ export class ReceiptAdminPage {
     });
     bindInput('#field-mm-phone', (el) => {
       this.form.mmRecipientPhone = el.value;
+      this.autoDetectCameroonOperator(el.value);
     });
     bindInput('#field-exchange-rate', (el) => {
       this.form.exchangeRate = Number.parseFloat(el.value) || DEFAULT_EXCHANGE_RATE_FCFA;
@@ -2416,6 +2421,47 @@ export class ReceiptAdminPage {
         el.classList.add('hidden');
       }
     });
+  }
+
+  /** Facturier Envoi : détecte MTN / Orange au Cameroun d'après le préfixe du bénéficiaire */
+  private autoDetectCameroonOperator(rawPhone: string): void {
+    const hint = this.root.querySelector<HTMLElement>('#mm-phone-detect');
+    if (!hint) return;
+
+    const country = (this.form.mmCountry || '').trim().toLowerCase();
+    const custom = (this.form.mmCustomCountry || '').trim().toLowerCase();
+    const isCameroon =
+      country === 'cameroun' ||
+      country === 'cameroon' ||
+      (country === 'autre' && (custom.startsWith('camer') || custom.startsWith('cameroon')));
+
+    const digits = rawPhone.replace(/\D/g, '');
+    if (!isCameroon || digits.length < 2) {
+      hint.classList.add('hidden');
+      return;
+    }
+
+    const det = detectCameroonOperator(digits);
+    const opMap: Record<string, MobileMoneyOperator> = {
+      MTN: 'MTN Mobile Money',
+      Orange: 'Orange Money',
+    };
+    const select = this.root.querySelector<HTMLSelectElement>('#field-mm-operator');
+    hint.classList.remove('hidden');
+
+    if (det.operator && det.supported && opMap[det.operator]) {
+      const op = opMap[det.operator];
+      this.form.mmOperator = op;
+      if (select) select.value = op;
+      hint.textContent = `✅ ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
+      hint.className = 'text-xs mt-1 font-semibold text-emerald-400';
+    } else if (det.operator) {
+      hint.textContent = `⚠️ ${det.label} (préfixe ${det.prefix}) n'est pas pris en charge par le facturier Mobile Money`;
+      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
+    } else {
+      hint.textContent = '⚠️ Préfixe camerounais non reconnu — sélectionnez l\'opérateur manuellement';
+      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
+    }
   }
 
   private updateLiveRegions(): void {

@@ -110,8 +110,8 @@ export class AfricaPage {
 
   private render(): void {
     this.container.innerHTML = `
-      ${Layout.getHeader('africa')}
       ${Layout.getMarquee()}
+      ${Layout.getHeader('africa')}
 
       <main>
         <!-- Hero -->

@@ -1,20 +1,23 @@
 ﻿/// <reference lib="webworker" />
 
-const CACHE_NAME = 'chreol-change-v1';
+const CACHE_NAME = 'chreol-change-v2';
+// Fichiers réellement servis en production (chemins relatifs : compatibles GitHub Pages / Vercel)
 const ASSETS_TO_CACHE = [
-  '/',
-  '/index.html',
-  '/src/styles/main.css',
-  '/src/main.ts', // Sera compilé en JS
-  '/manifest.json',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
+  './',
+  './index.html',
+  './africa.html',
+  './services.html',
+  './manifest.json',
+  './icons/icon-192x192.png',
+  './icons/icon-512x512.png',
 ];
 
-// Installation : cache des assets statiques
+// Installation : précache tolérant (un fichier manquant ne casse pas l'installation)
 self.addEventListener('install', (event: ExtendableEvent) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
+    caches.open(CACHE_NAME).then((cache) =>
+      Promise.allSettled(ASSETS_TO_CACHE.map((asset) => cache.add(asset)))
+    )
   );
   self.skipWaiting();
 });
@@ -36,12 +39,23 @@ self.addEventListener('fetch', (event: FetchEvent) => {
   const { request } = event;
   const url = new URL(request.url);
 
-  // Assets statiques : Cache First
-  if (request.destination === 'image' || 
-      url.pathname.endsWith('.css') || 
+  // Assets statiques hashés : Cache First + mise en cache au premier accès
+  if (request.destination === 'image' ||
+      url.pathname.endsWith('.css') ||
       url.pathname.endsWith('.js')) {
     event.respondWith(
-      caches.match(request).then((cached) => cached || fetch(request))
+      caches.match(request).then((cached) => {
+        const fresh = fetch(request)
+          .then((response) => {
+            if (response.ok) {
+              const clone = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || fresh;
+      })
     );
     return;
   }
@@ -49,8 +63,7 @@ self.addEventListener('fetch', (event: FetchEvent) => {
   // Navigation : Network First avec fallback cache
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .catch(() => caches.match('/index.html'))
+      fetch(request).catch(() => caches.match(request).then((c) => c || caches.match('./index.html')))
     );
     return;
   }
