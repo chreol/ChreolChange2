@@ -17,6 +17,24 @@ interface OtpRequest {
   email?: string;
   code?: string;
   token?: string;
+  adminUrl?: string;
+}
+
+function resolveAdminLoginUrl(raw: string | undefined, code: string): string {
+  const fallback = 'https://send.chreolempire.com/admin.html';
+  let base = fallback;
+  try {
+    const parsed = new URL(raw?.trim() || fallback);
+    const host = parsed.hostname;
+    const local = host === 'localhost' || host === '127.0.0.1';
+    const allowed = parsed.protocol === 'https:' && host === 'send.chreolempire.com';
+    if ((local && (parsed.protocol === 'http:' || parsed.protocol === 'https:')) || allowed) {
+      base = `${parsed.origin}/admin.html`;
+    }
+  } catch {
+    base = fallback;
+  }
+  return `${base}?otp=${encodeURIComponent(code)}`;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -162,6 +180,7 @@ Deno.serve(async (req: Request) => {
 
       if (brevoKey && targetEmail) {
         const siteUrl = 'https://send.chreolempire.com';
+        const adminLoginUrl = resolveAdminLoginUrl(body.adminUrl, code);
         const supportEmail = Deno.env.get('SUPPORT_EMAIL')?.trim() || sender.email;
         const logoUrl = await resolveAdminLogoUrl(supabase, supabaseUrl, siteUrl);
 
@@ -174,6 +193,9 @@ Vous avez demandé l'accès à l'espace administrateur de CHREOL EMPIRE TRANSFER
 Voici votre code de connexion à usage unique :
 
 ${code}
+
+Ouvrez ce lien pour coller le code directement dans l'admin :
+${adminLoginUrl}
 
 Ce code est valable 10 minutes et ne peut être utilisé qu'une seule fois.
 
@@ -251,13 +273,19 @@ Support : ${supportEmail}`;
 
               <!-- Code -->
               <div style="text-align:center; margin:24px 0;">
-                <div style="display:inline-block; background-color:#f9fafb; border:1px dashed #d1d5db; border-radius:10px; padding:16px 24px; font-size:24px; font-family:monospace; font-weight:bold; letter-spacing:4px; color:#111827;">
+                <div style="display:inline-block; background-color:#f9fafb; border:1px dashed #d1d5db; border-radius:10px; padding:16px 24px; font-size:24px; font-family:monospace; font-weight:bold; letter-spacing:4px; color:#111827; -webkit-user-select:all; user-select:all;">
                   ${code}
                 </div>
               </div>
 
+              <div style="text-align:center; margin:8px 0 20px 0;">
+                <a href="${adminLoginUrl}" style="display:inline-block; background-color:#111827; color:#f9fafb; text-decoration:none; font-weight:bold; font-size:15px; padding:12px 22px; border-radius:8px;">
+                  Ouvrir l'admin et coller le code
+                </a>
+              </div>
+
               <p style="margin:0 0 16px 0; font-size:14px; line-height:1.6; color:#374151;">
-                Ce code est valable <strong>10 minutes</strong> et ne peut être utilisé qu'une seule fois.
+                Le bouton ouvre l'admin avec le code déjà collé. Le code est valable <strong>10 minutes</strong> et ne peut être utilisé qu'une seule fois.
               </p>
               <p style="margin:0 0 24px 0; font-size:14px; line-height:1.6; color:#374151;">
                 Pour votre sécurité, ne partagez jamais ce code avec une autre personne.
@@ -339,14 +367,32 @@ Support : ${supportEmail}`;
       const tgToken = Deno.env.get('TELEGRAM_BOT_TOKEN');
       const tgChatId = Deno.env.get('TELEGRAM_CHAT_ID');
       if (tgToken && tgChatId) {
-        const tgRes = await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: tgChatId,
-            text: `🔐 CHREOL EMPIRE ADMIN\nCode de connexion : ${code}\n(Valable 10 minutes)`,
-          }),
-        });
+        const adminLoginUrl = resolveAdminLoginUrl(body.adminUrl, code);
+        const keyboard: Array<Array<Record<string, unknown>>> = [
+          [{ text: "Copier l'OTP", copy_text: { text: code } }],
+        ];
+        if (adminLoginUrl.startsWith('https://')) {
+          keyboard.push([{ text: "Ouvrir l'admin et coller le code", url: adminLoginUrl }]);
+        }
+        const sendTelegram = (markup: unknown) =>
+          fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              chat_id: tgChatId,
+              text: `🔐 CHREOL EMPIRE ADMIN\nCode de connexion :\n<code>${code}</code>\nAppuyez sur <b>Copier l'OTP</b>, puis collez-le dans l'admin.\nValable 10 minutes.`,
+              parse_mode: 'HTML',
+              reply_markup: markup,
+            }),
+          });
+        let tgRes = await sendTelegram({ inline_keyboard: keyboard });
+        if (!tgRes.ok) {
+          tgRes = await sendTelegram({
+            inline_keyboard: adminLoginUrl.startsWith('https://')
+              ? [[{ text: "Ouvrir l'admin et coller le code", url: adminLoginUrl }]]
+              : [],
+          });
+        }
         if (tgRes.ok) {
           telegramSent = true;
         } else {

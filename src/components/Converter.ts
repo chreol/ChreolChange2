@@ -2,7 +2,8 @@
 import { Calculator, getCommission } from '@/services/calculator';
 import { WhatsAppService } from '@/services/whatsapp';
 import { generateUSSDCodes, copyUSSD } from '@/services/ussd';
-import { detectCameroonOperator } from '@/services/phone';
+import { detectNetwork, isCompletePhone, splitPhone } from '@/services/phone';
+import { enhancePhoneInputs } from '@/components/PhoneField';
 import {
   formatOrderCreatedBannerHtml,
   mapPaymentToServiceType,
@@ -228,11 +229,10 @@ export class Converter {
               <div>
                 <label class="block text-sm font-semibold text-gray-700 mb-1">📱 Numéro de téléphone</label>
                 <div class="relative">
-                  <input id="benef-phone" type="tel" maxlength="9" placeholder="Ex: 655123456"
-                         class="input-field w-full bg-white focus:ring-4 focus:ring-blue-100 pr-20"/>
-                  <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400 select-none">max 9</span>
+                  <input id="benef-phone" type="tel" placeholder="655123456"
+                         class="input-field w-full bg-white focus:ring-4 focus:ring-blue-100"/>
                 </div>
-                <p id="phone-error" class="text-xs text-red-500 mt-1 hidden">Le numéro doit comporter 9 chiffres</p>
+                <p id="phone-error" class="text-xs text-red-500 mt-1 hidden">Le numéro n'a pas le bon nombre de chiffres pour cet indicatif</p>
                 <p id="phone-detect" class="text-xs mt-1 font-semibold hidden" aria-live="polite"></p>
               </div>
               <div>
@@ -462,10 +462,9 @@ export class Converter {
     if (phoneInput) {
       phoneInput.addEventListener('input', () => {
         const err = this.container.querySelector('#phone-error') as HTMLElement;
-        const val = phoneInput.value.replace(/\D/g, '');
-        phoneInput.value = val;
-        if (err) err.classList.toggle('hidden', val.length === 0 || val.length === 9);
-        this.updatePhoneDetection(val);
+        const parsed = splitPhone(phoneInput.value);
+        if (err) err.classList.toggle('hidden', !parsed.national || isCompletePhone(phoneInput.value));
+        this.updatePhoneDetection(phoneInput.value);
       });
     }
 
@@ -486,6 +485,8 @@ export class Converter {
         if (e.key === 'Escape') this.closeLightbox();
       });
     }
+
+    enhancePhoneInputs(this.container);
   }
 
   private cashZoom = 1;
@@ -564,29 +565,32 @@ export class Converter {
     if (!hint) return;
     const nets = this.opts.networks ?? [];
 
-    if (digits.length < 2) {
+    if (splitPhone(digits).national.length < 2) {
       hint.classList.add('hidden');
       return;
     }
 
-    const det = detectCameroonOperator(digits);
+    const det = detectNetwork(digits);
+    if (!det) {
+      hint.classList.add('hidden');
+      return;
+    }
     hint.classList.remove('hidden');
 
-    if (det.operator && det.supported && nets.includes(det.operator)) {
+    if (det.operator && nets.includes(det.operator)) {
       this.selectedNetwork = det.operator;
       this.highlightNetwork(det.operator);
-      hint.textContent = `✅ ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
+      hint.textContent = `✅ ${det.country} · ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
       hint.className = 'text-xs mt-1 font-semibold text-emerald-600';
     } else if (det.operator) {
-      // Opérateur identifié mais non supporté : on retire toute sélection automatique
       this.selectedNetwork = null;
       this.highlightNetwork('');
-      hint.textContent = `⚠️ ${det.label} (préfixe ${det.prefix}) n'est pas encore pris en charge — choisissez MTN MoMo ou Orange Money`;
+      hint.textContent = `⚠️ ${det.country} · ${det.label} (préfixe ${det.prefix}) — choisissez le réseau manuellement`;
       hint.className = 'text-xs mt-1 font-semibold text-amber-600';
     } else {
       this.selectedNetwork = null;
       this.highlightNetwork('');
-      hint.textContent = '⚠️ Préfixe camerounais non reconnu — sélectionnez votre réseau manuellement';
+      hint.textContent = `Pays ${det.country || '+' + det.dial}. Sélectionnez le réseau manuellement.`;
       hint.className = 'text-xs mt-1 font-semibold text-amber-600';
     }
   }
@@ -1040,11 +1044,11 @@ export class Converter {
     if (isEURToCFA) {
       const name = (this.container.querySelector('#benef-name') as HTMLInputElement)?.value?.trim();
       const phone = (this.container.querySelector('#benef-phone') as HTMLInputElement)?.value?.trim();
-      if (!name || !phone || phone.length !== 9) {
+      if (!name || !phone || !isCompletePhone(phone)) {
         const benef = this.container.querySelector('#benef-section') as HTMLElement;
         benef?.scrollIntoView({ behavior: 'smooth' });
         const err = this.container.querySelector('#phone-error') as HTMLElement;
-        if (err && phone && phone.length !== 9) err.classList.remove('hidden');
+        if (err && phone && !isCompletePhone(phone)) err.classList.remove('hidden');
         return;
       }
       const terms = this.container.querySelector('#accept-terms') as HTMLInputElement | null;

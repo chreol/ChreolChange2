@@ -6,6 +6,7 @@ import {
   type ClientOrderService,
 } from '@/services/clientOrders';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
+import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 
 export type TransactionChannelSlug = 'mobile-money' | 'paypal' | 'virement';
 type PayoutMode = 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO';
@@ -215,7 +216,7 @@ export class TransactionPage {
           </div>
           <div>
             <label class="${labelCls}">${this.dir === 'ENVOI' ? 'Téléphone bénéficiaire *' : 'Compte réception (€ / WhatsApp) *'}</label>
-            <input name="benPhone" type="text" required placeholder="${this.dir === 'ENVOI' ? '+237690000000' : 'IBAN / PayPal / +33...'}" class="${inputCls}" />
+            <input name="benPhone" type="text" ${this.dir === 'ENVOI' ? 'data-phone="1"' : ''} required placeholder="${this.dir === 'ENVOI' ? '690000000' : 'IBAN / PayPal / +33...'}" class="${inputCls}" />
           </div>
         </div>
       `;
@@ -654,5 +655,11 @@ export class TransactionPage {
         this.showToast(err instanceof Error ? err.message : 'Erreur création commande', 'error');
       }
     });
+
+    enhancePhoneInputs(this.root);
+    if (this.meta.channel === 'MOMO' && this.dir === 'ENVOI') {
+      const form = this.root.querySelector<HTMLFormElement>('#tx-page-form');
+      if (form) bindMobileMoneyAgreement(form, 'input[name="benPhone"]', 'select[name="mmCountry"]', 'select[name="mmOperator"]');
+    }
   }
 }

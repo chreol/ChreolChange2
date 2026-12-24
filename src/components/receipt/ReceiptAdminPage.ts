@@ -11,9 +11,8 @@ import type {
   SupabaseReceiptRow,
 } from '@/types/receipt';
 import { calculateCommission, DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
-import { detectCameroonOperator } from '@/services/phone';
+import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import {
-  advanceReceiptCounter,
   clearChannelDraft,
   clearDraft,
   generateLocalControlCode,
@@ -21,6 +20,7 @@ import {
   loadActionFooterText,
   loadChannelDraft,
   loadDraft,
+  nextReceiptNumberFromSaved,
   peekNextReceiptNumber,
   resetDailyCounter,
   saveActionFooterText,
@@ -154,6 +154,8 @@ export class ReceiptAdminPage {
   private animateTabTransition = false;
   private form: ReceiptFormData;
   private receiptNumber: string;
+  private editingExisting = false;
+  private sidebarCollapsed = false;
   private issuedAt: Date;
   private assets: ReceiptInlineAssets | null = null;
   private settings: DispatchSettings;
@@ -182,6 +184,7 @@ export class ReceiptAdminPage {
     endDate: '',
   };
   private showErrors = false;
+  private factAccOpen = new Set<string>(['operation']);
   private isSaving = false;
   private toastTimer: number | null = null;
   private b2bController: B2BInvoiceController | null = null;
@@ -193,11 +196,17 @@ export class ReceiptAdminPage {
     this.issuedAt = new Date();
     this.receiptNumber = peekNextReceiptNumber(this.issuedAt);
     this.settings = loadDispatchSettings();
+    try {
+      this.sidebarCollapsed = localStorage.getItem('chreol_admin_sidebar_collapsed') === '1';
+    } catch {
+      this.sidebarCollapsed = false;
+    }
   }
 
   public async mount(): Promise<void> {
     this.assets = await loadReceiptInlineAssets();
     await this.refreshSupabaseData();
+    this.syncReceiptNumberFromHistory();
     this.renderShell();
     this.bindEvents();
     this.updateLiveRegions();
@@ -240,6 +249,7 @@ export class ReceiptAdminPage {
       this.clientOrders = orders;
       this.clientProfiles = profiles;
       this.clientMessages = messages;
+      this.syncReceiptNumberFromHistory();
     } catch (err) {
       this.showToast(
         err instanceof Error ? err.message : 'Erreur chargement Supabase',
@@ -335,7 +345,113 @@ export class ReceiptAdminPage {
     return cells.join('');
   }
 
+  private syncReceiptNumberFromHistory(): void {
+    const next = nextReceiptNumberFromSaved(
+      this.history.map((row) => row.receipt_number),
+      this.issuedAt
+    );
+    if (this.editingExisting) return;
+    const alreadySaved = this.history.some((row) => row.receipt_number === this.receiptNumber);
+    if (alreadySaved) this.receiptNumber = next;
+  }
+
+  private titleCaseName(value: string): string {
+    return value.replace(/(^|[\s'’-])(\p{L})/gu, (full, sep: string, letter: string) =>
+      `${sep}${letter.toLocaleUpperCase('fr-FR')}`
+    );
+  }
+
+  private applyNameCase(input: HTMLInputElement): void {
+    const next = this.titleCaseName(input.value);
+    if (next === input.value) return;
+    const pos = input.selectionStart ?? next.length;
+    input.value = next;
+    input.setSelectionRange(pos, pos);
+  }
+
+  private invoiceChecklist(): { label: string; done: boolean }[] {
+    const form = this.form;
+    const items = [
+      { label: 'État du reçu', done: !!form.statusChosen },
+      { label: 'Service exécutant', done: !!form.executingService.trim() },
+      { label: 'Opérateur', done: !!form.operatorName.trim() },
+      { label: 'WhatsApp expéditeur', done: !!form.senderPhone.replace(/\D/g, '') },
+      { label: 'Montant', done: Number.isFinite(form.amountEur) && form.amountEur > 0 },
+    ];
+    if (form.channel === 'mobile_money') {
+      items.push(
+        { label: 'Pays bénéficiaire', done: !!form.mmCountry.trim() && (form.mmCountry !== 'Autre' || !!form.mmCustomCountry?.trim()) },
+        { label: 'Nom bénéficiaire', done: !!form.mmRecipientName.trim() },
+        { label: 'Téléphone bénéficiaire', done: !!form.mmRecipientPhone.replace(/\D/g, '') },
+      );
+    } else if (form.channel === 'virement') {
+      items.push(
+        { label: 'Nom bénéficiaire', done: !!form.virRecipientName.trim() },
+        { label: 'IBAN', done: !!form.virIban.trim() },
+        { label: 'BIC', done: !!form.virBic.trim() },
+      );
+    } else {
+      items.push({ label: 'Identifiant PayPal', done: !!form.ppIdentifierValue.trim() });
+    }
+    return items;
+  }
+
+  private renderFillProgress(compact = false): string {
+    const items = this.invoiceChecklist();
+    const done = items.filter((item) => item.done).length;
+    const percent = Math.round((done / items.length) * 100);
+    const missing = items.filter((item) => !item.done);
+    return `
+      <div class="invoice-progress ${compact ? 'invoice-progress-compact' : ''}">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-[#C59A4A]">Facture ${percent}%</span>
+          <span class="text-[11px] font-semibold text-zinc-300">${done}/${items.length}</span>
+        </div>
+        <div class="mt-1.5 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+          <div class="h-full rounded-full ${percent === 100 ? 'bg-emerald-400' : 'bg-red-400'}" style="width:${percent}%"></div>
+        </div>
+        <ul class="mt-2 space-y-1 ${compact ? 'flex flex-wrap gap-1 space-y-0' : ''}">
+          ${items
+            .map(
+              (item) => `<li class="${compact ? 'inline-flex' : 'flex'} items-center gap-1.5 text-[11px] font-semibold ${
+                item.done ? 'text-emerald-400' : 'text-red-400'
+              }">${item.done ? '✓' : '•'} ${item.label}</li>`
+            )
+            .join('')}
+        </ul>
+        ${
+          missing.length
+            ? `<p class="mt-1.5 text-[11px] text-red-300">À remplir : ${missing.map((item) => item.label).join(', ')}.</p>`
+            : `<p class="mt-1.5 text-[11px] text-emerald-300">Toutes les cases obligatoires sont remplies.</p>`
+        }
+      </div>
+    `;
+  }
+
+  private captureFactAccOpen(): void {
+    const nodes = this.root.querySelectorAll<HTMLDetailsElement>('details.fact-acc[data-fact-acc]');
+    if (!nodes.length) return;
+    this.factAccOpen = new Set(
+      [...nodes].filter((node) => node.open).map((node) => node.dataset.factAcc ?? '').filter(Boolean)
+    );
+  }
+
+  private factAccOpenAttr(id: string): string {
+    return this.factAccOpen.has(id) ? 'open' : '';
+  }
+
+  private revealFactAccErrors(): void {
+    this.root.querySelectorAll<HTMLElement>('[data-error]').forEach((errorEl) => {
+      if (errorEl.classList.contains('hidden') || !errorEl.textContent?.trim()) return;
+      const section = errorEl.closest<HTMLDetailsElement>('details.fact-acc');
+      if (!section) return;
+      section.open = true;
+      if (section.dataset.factAcc) this.factAccOpen.add(section.dataset.factAcc);
+    });
+  }
+
   private renderShell(): void {
+    this.captureFactAccOpen();
     const inputCls =
       'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none focus:ring-1 focus:ring-[#C59A4A]';
     const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
@@ -398,20 +514,24 @@ export class ReceiptAdminPage {
     };
     const currentMeta = sectionTitles[this.activeTab];
 
+    const collapsed = this.sidebarCollapsed;
+    const invoiceTab = this.activeTab === 'facturier' || this.activeTab === 'withdrawal' || this.activeTab === 'b2b';
     this.root.innerHTML = `
-      <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row">
-        <!-- Sidebar gauche (style tamiso) -->
-        <aside class="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col justify-between gap-4">
+      <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row ${collapsed ? 'admin-sidebar-collapsed' : ''}">
+        <!-- Sidebar gauche : suit l'écran et se réduit d'un clic -->
+        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[4.4rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
           <div class="space-y-5">
-            <!-- Marque -->
-            <div class="flex items-center justify-between">
-              <div class="flex items-center gap-2.5">
-                <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#171310] border border-[#C59A4A]/50 p-0.5" />
-                <span class="text-base font-extrabold tracking-tight text-white">chreol<span class="text-[#C59A4A]">.</span></span>
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2.5 min-w-0">
+                <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#171310] border border-[#C59A4A]/50 p-0.5 shrink-0" />
+                <span class="admin-side-label text-base font-extrabold tracking-tight text-white">chreol<span class="text-[#C59A4A]">.</span></span>
               </div>
-              <a href="index.html" class="text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors">
-                Site ↗
-              </a>
+              <div class="flex items-center gap-1">
+                <button type="button" id="btn-collapse-sidebar" class="text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-300 hover:text-white cursor-pointer" title="Réduire le menu">${collapsed ? '»' : '«'}</button>
+                <a href="index.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors">
+                  Site ↗
+                </a>
+              </div>
             </div>
 
             <!-- Navigation principale -->
@@ -450,6 +570,13 @@ export class ReceiptAdminPage {
                 })()}
               </button>
             </nav>
+            ${
+              invoiceTab
+                ? `<div id="sidebar-progress" class="admin-side-label hidden lg:block rounded-xl border border-[#27272A] bg-[#121214] p-3">
+              ${this.renderFillProgress()}
+            </div>`
+                : ''
+            }
           </div>
 
           <!-- Widget activité + Paramètres & Déconnexion (desktop) -->
@@ -475,7 +602,7 @@ export class ReceiptAdminPage {
         </aside>
 
         <!-- Zone principale -->
-        <div class="flex-1 min-w-0 bg-[#0F0F12] pb-12">
+        <div class="flex-1 min-w-0 bg-[#0F0F12] ${invoiceTab ? 'pb-28' : 'pb-12'}">
           <!-- En-tête principal -->
           <header class="border-b border-[#27272A] bg-[#0F0F12]/95 backdrop-blur sticky top-0 z-30">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
@@ -490,7 +617,9 @@ export class ReceiptAdminPage {
                 <button type="button" id="btn-global-refresh" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 bg-[#C59A4A]/15 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/25 transition-colors cursor-pointer" title="Actualiser les données Supabase">
                   ↻ Actualiser
                 </button>
-                <span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
+                ${
+                  invoiceTab
+                    ? `<span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
                   ${escapeAttr(this.receiptNumber)}
                 </span>
                 <button type="button" id="btn-new-receipt" class="px-3.5 py-1.5 rounded-lg bg-white text-[#0B0B0D] text-xs font-extrabold hover:bg-zinc-200 transition-colors cursor-pointer">
@@ -498,7 +627,9 @@ export class ReceiptAdminPage {
                 </button>
                 <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
                   ↺ 0001
-                </button>
+                </button>`
+                    : ''
+                }
                 <button type="button" data-admin-tab="settings" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer" title="Paramètres">
                   ⚙️
                 </button>
@@ -557,11 +688,12 @@ export class ReceiptAdminPage {
         <!-- Onglet 1 : Facturier -->
         <main class="${this.activeTab === 'facturier' ? viewAnimCls('facturier') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
-          <section class="lg:col-span-6 space-y-5 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
-            <!-- Sélecteur Canal -->
-            <div>
-              <div class="flex items-center justify-between gap-2 mb-1">
-                <span class="${labelCls} mb-0">1. Mode de paiement / Type d'opération</span>
+          <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
+            <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
+            <summary class="fact-acc-summary">1. Opération</summary>
+            <div class="fact-acc-body space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="${labelCls} mb-0">Mode de paiement / Type d'opération</span>
                 <button type="button" id="btn-reset-channel" class="px-2.5 py-1 rounded-lg border border-red-400/35 text-[11px] font-bold text-red-300 hover:bg-red-500/15 cursor-pointer" title="Vider uniquement les champs de ce canal">
                   🧹 Réinitialiser ce canal
                 </button>
@@ -580,25 +712,23 @@ export class ReceiptAdminPage {
                   <span>PayPal</span>
                 </button>
               </div>
-            </div>
-
-            <!-- Sélecteur État du reçu -->
-            <div>
-              <label for="field-status" class="${labelCls}">2. État du reçu (visuel immédiat)</label>
-              <select id="field-status" class="${inputCls}">
-                ${STATUS_LIST.map((st) => {
-                  const meta = STATUS_META[st];
-                  return `<option value="${st}" ${this.form.status === st ? 'selected' : ''}>${meta.shortLabel} — ${meta.badgeLabel}</option>`;
-                }).join('')}
-              </select>
-            </div>
-
-            <!-- Informations communes -->
-            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
-              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
-                Informations communes
+              <div>
+                <label for="field-status" class="${labelCls}">État du reçu (visuel immédiat)</label>
+                <select id="field-status" class="${inputCls}">
+                  <option value="" ${this.form.statusChosen ? '' : 'selected'}>Choisir un état…</option>
+                  ${STATUS_LIST.map((st) => {
+                    const meta = STATUS_META[st];
+                    return `<option value="${st}" ${this.form.statusChosen && this.form.status === st ? 'selected' : ''}>${meta.shortLabel} — ${meta.badgeLabel}</option>`;
+                  }).join('')}
+                </select>
+                <p data-error="status" class="text-xs text-red-400 mt-1 hidden"></p>
               </div>
+            </div>
+            </details>
 
+            <details class="fact-acc" data-fact-acc="sender" ${this.factAccOpenAttr('sender')}>
+            <summary class="fact-acc-summary">2. Expéditeur</summary>
+            <div class="fact-acc-body space-y-3.5">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-executing-service" class="${labelCls}">Canal / Service exécutant *</label>
@@ -611,7 +741,6 @@ export class ReceiptAdminPage {
                   <p data-error="operatorName" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
               </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-sender-name" class="${labelCls}">Nom expéditeur (optionnel)</label>
@@ -623,7 +752,6 @@ export class ReceiptAdminPage {
                   <p data-error="senderPhone" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
               </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-issuing-bank" class="${labelCls}">Banque émettrice (optionnel)</label>
@@ -634,60 +762,40 @@ export class ReceiptAdminPage {
                   <input id="field-transaction-number" type="text" value="${escapeAttr(this.form.transactionNumber ?? '')}" placeholder="Ex: TXN-2026-9941" class="${inputCls}" />
                 </div>
               </div>
-
-              <div class="space-y-2">
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <div>
-                    <label for="field-input-currency" class="${labelCls}">Devise reçue</label>
-                    <select id="field-input-currency" class="${inputCls}">
-                      <option value="EUR" ${(this.form.inputCurrency ?? 'EUR') === 'EUR' ? 'selected' : ''}>EUR (€)</option>
-                      <option value="FCFA" ${this.form.inputCurrency === 'FCFA' ? 'selected' : ''}>FCFA</option>
-                    </select>
-                  </div>
-                  <div class="sm:col-span-2">
-                    <label for="field-amount" class="${labelCls}">
-                      Montant total reçu (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
-                    </label>
-                    <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
-                    <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
-                  </div>
-                </div>
-                <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-                  <input id="field-fees-included" type="checkbox" ${this.form.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
-                  <span class="text-xs font-semibold text-amber-300">
-                    Frais inclus dans le total reçu (103 € → 3 € · 515 € → 15 € · 1030 € → 30 €)
-                  </span>
-                </label>
-              </div>
             </div>
+            </details>
 
-            <!-- Commission personnalisée -->
-            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3">
-              <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
-                <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
-                <span class="text-sm font-semibold text-[#E8D8B8]">Commission personnalisée (surcharge manuelle)</span>
+            <details class="fact-acc" data-fact-acc="amount" ${this.factAccOpenAttr('amount')}>
+            <summary class="fact-acc-summary">3. Montant</summary>
+            <div class="fact-acc-body space-y-2">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label for="field-input-currency" class="${labelCls}">Devise reçue</label>
+                  <select id="field-input-currency" class="${inputCls}">
+                    <option value="EUR" ${(this.form.inputCurrency ?? 'EUR') === 'EUR' ? 'selected' : ''}>EUR (€)</option>
+                    <option value="FCFA" ${this.form.inputCurrency === 'FCFA' ? 'selected' : ''}>FCFA</option>
+                  </select>
+                </div>
+                <div class="sm:col-span-2">
+                  <label for="field-amount" class="${labelCls}">
+                    Montant total reçu (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
+                  </label>
+                  <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
+                  <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+              <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+                <input id="field-fees-included" type="checkbox" ${this.form.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
+                <span class="text-xs font-semibold text-amber-300">
+                  Frais inclus dans le total reçu (103 € → 3 € · 515 € → 15 € · 1030 € → 30 €)
+                </span>
               </label>
-
-              <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
-                <div>
-                  <label for="field-comm-value" class="${labelCls}">Commission (€) *</label>
-                  <input id="field-comm-value" type="number" min="0" step="0.5" value="${this.form.manualCommissionEur}" class="${inputCls}" />
-                  <p data-error="manualCommissionEur" class="text-xs text-red-400 mt-1 hidden"></p>
-                </div>
-                <div>
-                  <label for="field-comm-reason" class="${labelCls}">Motif obligatoire *</label>
-                  <input id="field-comm-reason" type="text" value="${escapeAttr(this.form.commissionReason)}" placeholder="Ex: Geste commercial client fidèle" class="${inputCls}" />
-                  <p data-error="commissionReason" class="text-xs text-red-400 mt-1 hidden"></p>
-                </div>
-              </div>
             </div>
+            </details>
 
-            <!-- Champs spécifiques Mobile Money -->
-            <div id="fields-mobile_money" class="border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
-              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
-                Bénéficiaire · Mobile Money
-              </div>
-
+            <details class="fact-acc" id="acc-beneficiary" data-fact-acc="beneficiary" ${this.factAccOpenAttr('beneficiary')}>
+            <summary class="fact-acc-summary">4. Bénéficiaire</summary>
+            <div id="fields-mobile_money" class="fact-acc-body space-y-3.5">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-mm-country" class="${labelCls}">Pays bénéficiaire *</label>
@@ -710,7 +818,6 @@ export class ReceiptAdminPage {
                   </div>
                 </div>
               </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-mm-name" class="${labelCls}">Nom complet bénéficiaire *</label>
@@ -724,32 +831,14 @@ export class ReceiptAdminPage {
                   <p id="mm-phone-detect" class="text-xs mt-1 font-semibold hidden" aria-live="polite"></p>
                 </div>
               </div>
-
-              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
-                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
-                  <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
-                </div>
-                <div>
-                  <label for="field-actual-cost" class="${labelCls}">Coût réel déboursé (€) — marge interne</label>
-                  <input id="field-actual-cost" type="number" min="0" step="0.01" value="${this.form.actualCostEur !== null && this.form.actualCostEur !== undefined ? this.form.actualCostEur : ''}" placeholder="Ex: 92 (jamais sur le reçu)" class="${inputCls}" />
-                </div>
-              </div>
             </div>
 
-            <!-- Champs spécifiques Virement Bancaire -->
-            <div id="fields-virement" class="hidden border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
-              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
-                Bénéficiaire · Virement Bancaire
-              </div>
-
+            <div id="fields-virement" class="hidden fact-acc-body space-y-3.5">
               <div>
                 <label for="field-vir-name" class="${labelCls}">Nom bénéficiaire *</label>
                 <input id="field-vir-name" type="text" value="${escapeAttr(this.form.virRecipientName)}" placeholder="Ex: Société / Nom complet" class="${inputCls}" />
                 <p data-error="virRecipientName" class="text-xs text-red-400 mt-1 hidden"></p>
               </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-vir-iban" class="${labelCls}">Numéro IBAN *</label>
@@ -762,24 +851,17 @@ export class ReceiptAdminPage {
                   <p data-error="virBic" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
               </div>
-
               <div>
                 <label for="field-vir-bank" class="${labelCls}">Banque (optionnel)</label>
                 <input id="field-vir-bank" type="text" value="${escapeAttr(this.form.virBankName)}" placeholder="Ex: Afriland First Bank" class="${inputCls}" />
               </div>
             </div>
 
-            <!-- Champs spécifiques PayPal -->
-            <div id="fields-paypal" class="hidden border-t border-[#C59A4A]/20 pt-4 space-y-3.5">
-              <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
-                Bénéficiaire · PayPal
-              </div>
-
+            <div id="fields-paypal" class="hidden fact-acc-body space-y-3.5">
               <div>
                 <label for="field-pp-name" class="${labelCls}">Nom bénéficiaire (optionnel)</label>
                 <input id="field-pp-name" type="text" value="${escapeAttr(this.form.ppRecipientName)}" placeholder="Ex: Claire Ndi" class="${inputCls}" />
               </div>
-
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label for="field-pp-type" class="${labelCls}">Type identifiant *</label>
@@ -797,9 +879,44 @@ export class ReceiptAdminPage {
                 </div>
               </div>
             </div>
+            </details>
 
-            <!-- Particularité / Note opérateur & Personnalisation texte reçu -->
-            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3">
+            <details class="fact-acc" data-fact-acc="rules" ${this.factAccOpenAttr('rules')}>
+            <summary class="fact-acc-summary">5. Règle interne</summary>
+            <div class="fact-acc-body space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
+                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
+                  <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-actual-cost" class="${labelCls}">Coût réel déboursé (€) — marge interne</label>
+                  <input id="field-actual-cost" type="number" min="0" step="0.01" value="${this.form.actualCostEur !== null && this.form.actualCostEur !== undefined ? this.form.actualCostEur : ''}" placeholder="Ex: 92 (jamais sur le reçu)" class="${inputCls}" />
+                </div>
+              </div>
+              <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
+                <span class="text-sm font-semibold text-[#E8D8B8]">Commission personnalisée (surcharge manuelle)</span>
+              </label>
+              <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
+                <div>
+                  <label for="field-comm-value" class="${labelCls}">Commission (€) *</label>
+                  <input id="field-comm-value" type="number" min="0" step="0.5" value="${this.form.manualCommissionEur}" class="${inputCls}" />
+                  <p data-error="manualCommissionEur" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+                <div>
+                  <label for="field-comm-reason" class="${labelCls}">Motif obligatoire *</label>
+                  <input id="field-comm-reason" type="text" value="${escapeAttr(this.form.commissionReason)}" placeholder="Ex: Geste commercial client fidèle" class="${inputCls}" />
+                  <p data-error="commissionReason" class="text-xs text-red-400 mt-1 hidden"></p>
+                </div>
+              </div>
+            </div>
+            </details>
+
+            <details class="fact-acc" data-fact-acc="receipt-text" ${this.factAccOpenAttr('receipt-text')}>
+            <summary class="fact-acc-summary">6. Texte du reçu</summary>
+            <div class="fact-acc-body space-y-3">
               <div>
                 <label for="field-operator-note" class="${labelCls}">Particularité / Note sur la facture (optionnel)</label>
                 <input id="field-operator-note" type="text" value="${escapeAttr(this.form.operatorNote ?? '')}" placeholder="Ex: Remise confirmée sur WhatsApp · Prioritaire" class="${inputCls}" />
@@ -815,13 +932,13 @@ export class ReceiptAdminPage {
                 </div>
               </div>
             </div>
+            </details>
 
-            <!-- Comptabilité interne directe (jamais imprimée sur la facture client) -->
-            <div class="border-t border-[#C59A4A]/20 pt-4 space-y-3 bg-[#120E0C]/70 p-3.5 rounded-xl border border-[#C59A4A]/25">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
-                  📊 Comptabilité interne (Marge / Perte / Bonus / Erreur)
-                </span>
+            <details class="fact-acc" data-fact-acc="accounting" ${this.factAccOpenAttr('accounting')}>
+            <summary class="fact-acc-summary">7. Comptabilité</summary>
+            <div class="fact-acc-body space-y-3">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">Marge / Perte / Bonus / Erreur</span>
                 <span class="text-[10px] text-zinc-400">Jamais affiché sur le reçu</span>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -845,10 +962,11 @@ export class ReceiptAdminPage {
                 </div>
               </div>
             </div>
+            </details>
           </section>
 
-          <!-- Colonne Droite : Calcul + Sauvegarde Supabase/Envoi + Export + Aperçu 440px -->
-          <section class="lg:col-span-6 space-y-5">
+          <!-- Colonne Droite : la facture reste visible, le calcul se déplie -->
+          <section class="facturier-preview order-1 lg:order-2 lg:col-span-6 space-y-3 lg:sticky lg:top-4">
             <div id="commission-card-slot"></div>
 
             <!-- Boutons d'action (menu déroulant replié par défaut pour remonter l'aperçu de la facture) -->
@@ -944,6 +1062,13 @@ export class ReceiptAdminPage {
         </div>
 
         <div id="admin-toast" class="hidden"></div>
+        ${
+          invoiceTab
+            ? `<div id="invoice-progress-dock" class="fixed bottom-0 inset-x-0 z-40 border-t border-[#27272A] bg-[#0B0B0D]/95 backdrop-blur px-3 py-2">
+          ${this.renderFillProgress(true)}
+        </div>`
+            : ''
+        }
       </div>
     `;
   }
@@ -1013,6 +1138,26 @@ export class ReceiptAdminPage {
   }
 
   private bindEvents(): void {
+    this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
+      this.sidebarCollapsed = !this.sidebarCollapsed;
+      try {
+        localStorage.setItem('chreol_admin_sidebar_collapsed', this.sidebarCollapsed ? '1' : '0');
+      } catch {
+        // Ignore storage errors
+      }
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.root.querySelectorAll<HTMLDetailsElement>('details.fact-acc').forEach((details) => {
+      details.addEventListener('toggle', () => {
+        const id = details.dataset.factAcc;
+        if (!id) return;
+        if (details.open) this.factAccOpen.add(id);
+        else this.factAccOpen.delete(id);
+      });
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-admin-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const tab = btn.dataset.adminTab as AdminTab | undefined;
@@ -1086,7 +1231,12 @@ export class ReceiptAdminPage {
     };
 
     bindInput('#field-status', (el) => {
+      if (!el.value) {
+        this.form.statusChosen = false;
+        return;
+      }
       this.form.status = el.value as ReceiptStatus;
+      this.form.statusChosen = true;
     });
     bindInput('#field-executing-service', (el) => {
       this.form.executingService = el.value;
@@ -1101,6 +1251,7 @@ export class ReceiptAdminPage {
       this.form.operatorName = el.value;
     });
     bindInput('#field-sender-name', (el) => {
+      this.applyNameCase(el as HTMLInputElement);
       this.form.senderName = el.value;
     });
     bindInput('#field-sender-phone', (el) => {
@@ -1158,27 +1309,30 @@ export class ReceiptAdminPage {
       this.root
         .querySelector('#mm-custom-country-box')
         ?.classList.toggle('hidden', el.value !== 'Autre');
-      this.autoDetectCameroonOperator(this.form.mmRecipientPhone);
+      setPhoneDial(this.root.querySelector('#field-mm-phone'), el.value);
+      this.syncMobileMoneyFromPhone(this.form.mmRecipientPhone);
     });
     bindInput('#field-mm-custom-country', (el) => {
       this.form.mmCustomCountry = el.value;
-      this.autoDetectCameroonOperator(this.form.mmRecipientPhone);
+      this.syncMobileMoneyFromPhone(this.form.mmRecipientPhone);
     });
     bindInput('#field-mm-operator', (el) => {
       this.form.mmOperator = el.value as MobileMoneyOperator;
     });
     bindInput('#field-mm-name', (el) => {
+      this.applyNameCase(el as HTMLInputElement);
       this.form.mmRecipientName = el.value;
     });
     bindInput('#field-mm-phone', (el) => {
       this.form.mmRecipientPhone = el.value;
-      this.autoDetectCameroonOperator(el.value);
+      this.syncMobileMoneyFromPhone(el.value);
     });
     bindInput('#field-exchange-rate', (el) => {
       this.form.exchangeRate = Number.parseFloat(el.value) || DEFAULT_EXCHANGE_RATE_FCFA;
     });
 
     bindInput('#field-vir-name', (el) => {
+      this.applyNameCase(el as HTMLInputElement);
       this.form.virRecipientName = el.value;
     });
     bindInput('#field-vir-iban', (el) => {
@@ -1192,6 +1346,7 @@ export class ReceiptAdminPage {
     });
 
     bindInput('#field-pp-name', (el) => {
+      this.applyNameCase(el as HTMLInputElement);
       this.form.ppRecipientName = el.value;
     });
     bindInput('#field-pp-type', (el) => {
@@ -1236,7 +1391,8 @@ export class ReceiptAdminPage {
       const currentOp = this.form.operatorName;
       const currentService = this.form.executingService;
       this.issuedAt = new Date();
-      this.receiptNumber = advanceReceiptCounter(this.issuedAt);
+      this.editingExisting = false;
+      this.syncReceiptNumberFromHistory();
       this.form = clearDraft();
       this.form.operatorName = currentOp;
       this.form.executingService = currentService;
@@ -1374,6 +1530,9 @@ export class ReceiptAdminPage {
       );
       this.withdrawalController.render();
     }
+
+    enhancePhoneInputs(this.root);
+    if (this.form.mmRecipientPhone) this.syncMobileMoneyFromPhone(this.form.mmRecipientPhone);
   }
 
   private bindOrdersEvents(): void {
@@ -1543,6 +1702,7 @@ export class ReceiptAdminPage {
           this.editingClientId
         );
         this.bindClientsEvents();
+        enhancePhoneInputs(this.root);
       }
     };
 
@@ -1919,8 +2079,9 @@ export class ReceiptAdminPage {
           this.showToast('Reçu introuvable dans Supabase.', 'error');
           return;
         }
-        this.form = { ...row.recipient_data.form };
+        this.form = { ...row.recipient_data.form, statusChosen: true };
         this.receiptNumber = row.receipt_number;
+        this.editingExisting = true;
         this.issuedAt = new Date(row.created_at);
         this.activeTab = 'facturier';
         this.showErrors = false;
@@ -2232,6 +2393,7 @@ export class ReceiptAdminPage {
     const validation = validateReceiptForm(this.form);
     this.renderValidationErrors(validation.errors);
     if (!validation.valid) {
+      this.revealFactAccErrors();
       this.showToast('Veuillez corriger les champs en rouge avant d’enregistrer.', 'error');
       return;
     }
@@ -2266,13 +2428,47 @@ export class ReceiptAdminPage {
         this.settings
       );
       if (dup) {
-        const reason = await promptDuplicateJustification(dup);
-        if (!reason) {
-          this.showToast('Enregistrement annulé (doublon non confirmé).', 'info');
+        const choice = await promptDuplicateJustification(dup);
+        if (!choice) {
+          this.showToast('Enregistrement annulé.', 'info');
           this.isSaving = false;
           return;
         }
-        duplicateNote = reason;
+        if (choice === 'delete') {
+          await deleteReceiptFromSupabase(dup.existing, this.settings);
+          duplicateNote = `Facture ${dup.existing.receipt_number} supprimée avant nouvel enregistrement.`;
+        } else if (choice === 'modify' || choice === 'follow') {
+          this.form = { ...dup.existing.recipient_data.form, statusChosen: true };
+          this.receiptNumber = dup.existing.receipt_number;
+          this.editingExisting = true;
+          this.issuedAt = new Date(dup.existing.created_at);
+          this.isSaving = false;
+          this.activeTab = 'facturier';
+          saveDraft(this.form);
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(
+            choice === 'follow'
+              ? `Mise à jour de ${dup.existing.receipt_number} : la prochaine sauvegarde remplace cette facture.`
+              : `Facture ${dup.existing.receipt_number} ouverte pour modification.`,
+            'info'
+          );
+          return;
+        } else {
+          this.form = clearDraft();
+          this.editingExisting = false;
+          this.issuedAt = new Date();
+          this.isSaving = false;
+          this.syncReceiptNumberFromHistory();
+          this.activeTab = 'facturier';
+          saveDraft(this.form);
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Nouvelle facture ${this.receiptNumber}.`, 'info');
+          return;
+        }
       }
 
       const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
@@ -2325,11 +2521,15 @@ export class ReceiptAdminPage {
       const generatedNumber = this.receiptNumber;
       this.isCurrentReceiptSaved = true;
       this.hasUnsavedEdits = false;
+      this.editingExisting = false;
       this.issuedAt = new Date();
-      this.receiptNumber = advanceReceiptCounter(this.issuedAt);
 
       // 4. Rafraîchissement des compteurs COUNT, historique Supabase & numéro affiché
       await this.refreshSupabaseData();
+      this.receiptNumber = nextReceiptNumberFromSaved(
+        this.history.map((row) => row.receipt_number),
+        this.issuedAt
+      );
       const statsSlot = this.root.querySelector('#stats-bar-slot');
       if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
       const histTabBtn = this.root.querySelector('[data-admin-tab="history"]');
@@ -2361,6 +2561,7 @@ export class ReceiptAdminPage {
     const validation = validateReceiptForm(this.form);
     this.renderValidationErrors(validation.errors);
     if (!validation.valid) {
+      this.revealFactAccErrors();
       this.showToast('Veuillez corriger les champs en rouge avant d’exporter.', 'error');
       return;
     }
@@ -2423,50 +2624,30 @@ export class ReceiptAdminPage {
     });
   }
 
-  /** Facturier Envoi : détecte MTN / Orange au Cameroun d'après le préfixe du bénéficiaire */
-  private autoDetectCameroonOperator(rawPhone: string): void {
+  /** Envoi Mobile Money : le numéro fixe le pays et l'opérateur du bénéficiaire. */
+  private syncMobileMoneyFromPhone(rawPhone: string): void {
+    const country = this.root.querySelector<HTMLSelectElement>('#field-mm-country');
+    const operator = this.root.querySelector<HTMLSelectElement>('#field-mm-operator');
     const hint = this.root.querySelector<HTMLElement>('#mm-phone-detect');
-    if (!hint) return;
-
-    const country = (this.form.mmCountry || '').trim().toLowerCase();
-    const custom = (this.form.mmCustomCountry || '').trim().toLowerCase();
-    const isCameroon =
-      country === 'cameroun' ||
-      country === 'cameroon' ||
-      (country === 'autre' && (custom.startsWith('camer') || custom.startsWith('cameroon')));
-
-    const digits = rawPhone.replace(/\D/g, '');
-    if (!isCameroon || digits.length < 2) {
-      hint.classList.add('hidden');
-      return;
+    applyNetworkToSelects(rawPhone, country, operator, hint, 'mm');
+    if (country?.value) {
+      this.form.mmCountry = country.value;
+      this.root.querySelector('#mm-custom-country-box')?.classList.toggle('hidden', country.value !== 'Autre');
     }
-
-    const det = detectCameroonOperator(digits);
-    const opMap: Record<string, MobileMoneyOperator> = {
-      MTN: 'MTN Mobile Money',
-      Orange: 'Orange Money',
-    };
-    const select = this.root.querySelector<HTMLSelectElement>('#field-mm-operator');
-    hint.classList.remove('hidden');
-
-    if (det.operator && det.supported && opMap[det.operator]) {
-      const op = opMap[det.operator];
-      this.form.mmOperator = op;
-      if (select) select.value = op;
-      hint.textContent = `✅ ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
-      hint.className = 'text-xs mt-1 font-semibold text-emerald-400';
-    } else if (det.operator) {
-      hint.textContent = `⚠️ ${det.label} (préfixe ${det.prefix}) n'est pas pris en charge par le facturier Mobile Money`;
-      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
-    } else {
-      hint.textContent = '⚠️ Préfixe camerounais non reconnu — sélectionnez l\'opérateur manuellement';
-      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
+    if (operator?.value) {
+      this.form.mmOperator = operator.value as MobileMoneyOperator;
+      const img = this.root.querySelector<HTMLImageElement>('#mm-operator-logo-preview');
+      if (img && this.assets) img.src = this.assets.operatorLogos[this.form.mmOperator] ?? this.assets.logoDataUrl;
     }
   }
 
   private updateLiveRegions(): void {
     const numEl = this.root.querySelector('#header-receipt-num');
     if (numEl) numEl.textContent = this.receiptNumber;
+    const sideProgress = this.root.querySelector('#sidebar-progress');
+    if (sideProgress) sideProgress.innerHTML = this.renderFillProgress();
+    const dock = this.root.querySelector('#invoice-progress-dock');
+    if (dock) dock.innerHTML = this.renderFillProgress(true);
 
     this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
       const isActive = btn.dataset.channel === this.form.channel;

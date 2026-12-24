@@ -19,10 +19,10 @@ import {
 } from '@/services/receiptStorage';
 import { calculateCommission } from '@/services/receiptCommission';
 import { getCommission } from '@/services/calculator';
-import { detectCameroonOperator } from '@/services/phone';
+import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
-import { saveReceiptToSupabase } from '@/services/receiptSupabase';
+import { deleteReceiptFromSupabase, saveReceiptToSupabase } from '@/services/receiptSupabase';
 import {
   findRecentDuplicate,
   promptDuplicateJustification,
@@ -999,46 +999,20 @@ export class MobileMoneyWithdrawalController {
     );
   }
 
-  /** Facturier Retrait : détecte MTN / Orange au Cameroun d'après le préfixe saisi */
-  private autoDetectCameroonOperator(rawPhone: string): void {
+  /** Retrait Mobile Money : le numéro fixe le pays et l'opérateur. */
+  private syncMobileMoneyFromPhone(rawPhone: string): void {
+    const country = this.container.querySelector<HTMLSelectElement>('#wd-country');
+    const operator = this.container.querySelector<HTMLSelectElement>('#wd-mm-operator');
     const hint = this.container.querySelector<HTMLElement>('#wd-phone-detect');
-    if (!hint) return;
-
-    const country = (this.data.country || '').trim().toLowerCase();
-    const custom = (this.data.customCountry || '').trim().toLowerCase();
-    const isCameroon =
-      country === 'cameroun' ||
-      country === 'cameroon' ||
-      (country === 'autre' && (custom.startsWith('camer') || custom.startsWith('cameroon')));
-
-    const digits = rawPhone.replace(/\D/g, '');
-    if (!isCameroon || digits.length < 2) {
-      hint.classList.add('hidden');
-      return;
+    applyNetworkToSelects(rawPhone, country, operator, hint, 'mm');
+    if (country?.value) {
+      this.data.country = country.value;
+      this.container.querySelector('#wd-custom-country-box')?.classList.toggle('hidden', country.value !== 'Autre');
     }
-
-    const det = detectCameroonOperator(digits);
-    const opMap: Record<string, MobileMoneyOperator> = {
-      MTN: 'MTN Mobile Money',
-      Orange: 'Orange Money',
-    };
-    const select = this.container.querySelector<HTMLSelectElement>('#wd-mm-operator');
-    hint.classList.remove('hidden');
-
-    if (det.operator && det.supported && opMap[det.operator]) {
-      const op = opMap[det.operator];
-      this.data.mmOperator = op;
-      if (select) select.value = op;
+    if (operator?.value) {
+      this.data.mmOperator = operator.value as MobileMoneyOperator;
       const img = this.container.querySelector<HTMLImageElement>('#wd-op-logo');
-      if (img) img.src = this.assets.operatorLogos[op] ?? this.assets.logoDataUrl;
-      hint.textContent = `✅ ${det.label} détecté automatiquement (préfixe ${det.prefix})`;
-      hint.className = 'text-xs mt-1 font-semibold text-emerald-400';
-    } else if (det.operator) {
-      hint.textContent = `⚠️ ${det.label} (préfixe ${det.prefix}) n'est pas pris en charge par le facturier Mobile Money`;
-      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
-    } else {
-      hint.textContent = '⚠️ Préfixe camerounais non reconnu — sélectionnez l\'opérateur manuellement';
-      hint.className = 'text-xs mt-1 font-semibold text-amber-400';
+      if (img) img.src = this.assets.operatorLogos[this.data.mmOperator] ?? this.assets.logoDataUrl;
     }
   }
 
@@ -1097,16 +1071,17 @@ export class MobileMoneyWithdrawalController {
       this.container
         .querySelector('#wd-custom-country-box')
         ?.classList.toggle('hidden', v !== 'Autre');
-      this.autoDetectCameroonOperator(this.data.mmPhone);
+      setPhoneDial(this.container.querySelector('#wd-mm-phone'), v);
+      this.syncMobileMoneyFromPhone(this.data.mmPhone);
     });
     bind('#wd-custom-country', (v) => {
       this.data.customCountry = v;
-      this.autoDetectCameroonOperator(this.data.mmPhone);
+      this.syncMobileMoneyFromPhone(this.data.mmPhone);
     });
     bind('#wd-client-name', (v) => (this.data.clientName = v));
     bind('#wd-mm-phone', (v) => {
       this.data.mmPhone = v;
-      this.autoDetectCameroonOperator(v);
+      this.syncMobileMoneyFromPhone(v);
     });
     bind('#wd-wa-phone', (v) => (this.data.whatsappPhone = v));
     bind('#wd-tx-ref', (v) => (this.data.transactionRef = v));
@@ -1227,12 +1202,17 @@ export class MobileMoneyWithdrawalController {
             settings
           );
           if (dup) {
-            const reason = await promptDuplicateJustification(dup);
-            if (!reason) {
-              this.onToast('Enregistrement annulé (doublon non confirmé).', 'info');
+            const choice = await promptDuplicateJustification(dup);
+            if (choice === 'delete') {
+              await deleteReceiptFromSupabase(dup.existing, settings);
+              duplicateNote = `Doublon ${dup.existing.receipt_number} supprimé avant nouvel enregistrement.`;
+            } else if (!choice) {
+              this.onToast('Enregistrement annulé.', 'info');
+              return;
+            } else {
+              this.onToast(`Doublon ${dup.existing.receipt_number} : ouvrez l'historique pour modifier, refaire ou suivre la mise à jour.`, 'info');
               return;
             }
-            duplicateNote = reason;
           }
         }
 
@@ -1442,6 +1422,9 @@ export class MobileMoneyWithdrawalController {
         this.onToast(err instanceof Error ? err.message : 'Erreur partage WhatsApp', 'error');
       }
     });
+
+    enhancePhoneInputs(this.container);
+    if (this.data.mmPhone) this.syncMobileMoneyFromPhone(this.data.mmPhone);
   }
 
   private applyScale(): void {

@@ -8,7 +8,7 @@ import {
 } from '@/services/receiptExport';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
-import { saveReceiptToSupabase } from '@/services/receiptSupabase';
+import { deleteReceiptFromSupabase, saveReceiptToSupabase } from '@/services/receiptSupabase';
 import { createDefaultFormData, generateLocalControlCode, getDateKey } from '@/services/receiptStorage';
 import { calculateCommission } from '@/services/receiptCommission';
 import {
@@ -646,12 +646,17 @@ export class B2BInvoiceController {
             settings
           );
           if (dup) {
-            const reason = await promptDuplicateJustification(dup);
-            if (!reason) {
-              this.onToast('Sauvegarde B2B annulée (doublon non confirmé).', 'info');
+            const choice = await promptDuplicateJustification(dup);
+            if (choice === 'delete') {
+              await deleteReceiptFromSupabase(dup.existing, settings);
+              duplicateNote = `Doublon ${dup.existing.receipt_number} supprimé avant nouvel enregistrement.`;
+            } else if (!choice) {
+              this.onToast('Sauvegarde B2B annulée.', 'info');
+              return;
+            } else {
+              this.onToast(`Doublon ${dup.existing.receipt_number} : ouvrez l'historique pour modifier ou suivre la mise à jour.`, 'info');
               return;
             }
-            duplicateNote = reason;
           }
         }
 

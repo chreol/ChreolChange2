@@ -28,6 +28,10 @@ export function validateReceiptForm(data: ReceiptFormData): ValidationResult {
     errors.operatorName = 'Le nom ou code de l’opérateur est requis.';
   }
 
+  if (!data.statusChosen) {
+    errors.status = 'Choisissez l’état du reçu avant d’enregistrer.';
+  }
+
   if (data.commissionManual) {
     if (!Number.isFinite(data.manualCommissionEur) || data.manualCommissionEur < 0) {
       errors.manualCommissionEur = 'La commission personnalisée doit être positive ou nulle.';

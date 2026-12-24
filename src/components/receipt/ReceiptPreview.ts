@@ -116,7 +116,17 @@ function renderBeneficiaryRows(form: ReceiptFormData, assets: ReceiptInlineAsset
  */
 export function renderReceiptPreview(props: ReceiptPreviewProps): string {
   const { form, breakdown, receiptNumber, controlCode, issuedAt, assets } = props;
-  const statusMeta = STATUS_META[form.status];
+  const statusMeta = form.statusChosen === false
+    ? {
+        code: form.status,
+        shortLabel: 'À choisir',
+        badgeLabel: 'ÉTAT À CHOISIR',
+        footerMessage: 'Choisissez l’état du reçu avant validation.',
+        bgColor: '#FEE2E2',
+        textColor: '#991B1B',
+        borderColor: '#EF4444',
+      }
+    : STATUS_META[form.status];
   const channelLabel = CHANNEL_LABELS[form.channel];
   const channelLogo = assets.channelLogos[form.channel];
 

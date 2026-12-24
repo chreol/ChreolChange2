@@ -33,11 +33,18 @@ export function renderCommissionCard(
   const channelLabel = CHANNEL_LABELS[channel];
 
   return `
-    <div class="rounded-xl border border-[#C59A4A]/40 bg-[#1F1A16] p-4 text-[#E8D8B8] shadow-lg">
-      <div class="flex items-center justify-between border-b border-[#C59A4A]/30 pb-2.5 mb-3">
+    <details class="group rounded-xl border border-[#C59A4A]/40 bg-[#1F1A16] text-[#E8D8B8] shadow-lg">
+      <summary class="flex items-center justify-between gap-3 px-4 py-3 cursor-pointer select-none list-none">
         <span class="text-xs font-bold tracking-widest uppercase text-[#C59A4A]">
           Détail du calcul
         </span>
+        <span class="flex items-center gap-2 text-[11px] font-semibold text-[#E8D8B8]/80">
+          <span>${fmtEur(breakdown.netAmountEur)}${breakdown.netAmountFcfa !== null ? ` · ${fmtFcfa(breakdown.netAmountFcfa)}` : ''}</span>
+          <svg class="w-4 h-4 text-[#C59A4A] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+        </span>
+      </summary>
+      <div class="px-4 pb-4">
+      <div class="flex items-center justify-between border-b border-[#C59A4A]/30 pb-2.5 mb-3">
         <span class="text-[11px] font-medium text-[#E8D8B8]/70">
           ${escapeHtml(channelLabel)}
         </span>
@@ -129,6 +136,7 @@ export function renderCommissionCard(
             : ''
         }
       </dl>
-    </div>
+      </div>
+    </details>
   `;
 }

@@ -35,6 +35,8 @@ export interface ReceiptFormData {
   inputCurrency?: 'EUR' | 'FCFA';
   amountInputValue?: number;
   status: ReceiptStatus;
+  /** false tant que l'opérateur n'a pas choisi l'état du reçu. */
+  statusChosen?: boolean;
   operatorName: string;
   channel: ReceiptChannel;
 

@@ -784,6 +784,93 @@ header {
 
 .rate-hint-short { display: none; }
 
+.phone-combo {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+.phone-dial {
+  flex: 0 0 7.4rem;
+  width: 7.4rem;
+  min-width: 7.4rem;
+}
+.phone-dial-custom {
+  flex: 0 0 5.2rem;
+  width: 5.2rem;
+}
+.phone-national { flex: 1 1 auto; min-width: 0; }
+.phone-source {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.phone-length {
+  margin-top: 0.25rem;
+  font-size: 0.7rem;
+  font-weight: 600;
+  opacity: 0.75;
+}
+.phone-dial-custom.hidden { display: none; }
+
+.fact-acc {
+  border: 1px solid rgba(197, 154, 74, 0.28);
+  border-radius: 0.9rem;
+  background: #171310;
+  padding: 0 0.75rem;
+}
+.fact-acc > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.fact-acc > summary::-webkit-details-marker { display: none; }
+.fact-acc-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 0.15rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #C59A4A;
+}
+.fact-acc-summary::after {
+  content: "▾";
+  font-size: 0.85rem;
+}
+.fact-acc[open] > .fact-acc-summary::after { content: "▴"; }
+.fact-acc-body {
+  padding: 0 0 0.85rem;
+}
+.facturier-preview {
+  background: #0F0F12;
+}
+@media (max-width: 1023px) {
+  .facturier-preview {
+    position: sticky;
+    top: 4.6rem;
+    z-index: 25;
+    max-height: 46vh;
+    overflow: auto;
+    padding-bottom: 0.4rem;
+  }
+}
+.admin-sidebar-collapsed aside nav button > span:first-child {
+  width: 1.5rem;
+  overflow: hidden;
+  display: inline-block;
+  white-space: nowrap;
+}
+.admin-sidebar-collapsed .admin-side-label { display: none !important; }
+#invoice-progress-dock .invoice-progress-compact ul {
+  max-height: 2.4rem;
+  overflow: auto;
+}
+
 .legal-dialog {
   position: fixed;
   inset: 0;

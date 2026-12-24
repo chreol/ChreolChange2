@@ -84,12 +84,13 @@ export async function findRecentDuplicate(
   return null;
 }
 
+export type DuplicateChoice = 'modify' | 'delete' | 'redo' | 'follow' | null;
+
 /**
- * Affiche une modale d'alerte anti-doublon et exige un motif obligatoire (min. 5 caractères)
- * si l'opérateur souhaite confirmer la création d'une double facture.
- * Retourne le motif saisi, ou `null` si l'opérateur annule.
+ * Doublon : modifier la facture existante, la supprimer, en refaire une,
+ * ou suivre la mise à jour de la facture déjà enregistrée.
  */
-export function promptDuplicateJustification(candidate: DuplicateCandidate): Promise<string | null> {
+export function promptDuplicateJustification(candidate: DuplicateCandidate): Promise<DuplicateChoice> {
   return new Promise((resolve) => {
     const { existing, minutesAgo } = candidate;
     const overlay = document.createElement('div');
@@ -107,9 +108,9 @@ export function promptDuplicateJustification(candidate: DuplicateCandidate): Pro
         <div class="flex items-start gap-3">
           <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-xl shrink-0">⚠️</div>
           <div>
-            <h3 class="text-base font-extrabold text-amber-300">Alerte doublon détecté (il y a ${minutesAgo} min)</h3>
+            <h3 class="text-base font-extrabold text-amber-300">Facture en doublon (il y a ${minutesAgo} min)</h3>
             <p class="text-xs text-zinc-400 mt-1">
-              Une facture existe déjà pour ce bénéficiaire aujourd'hui à <strong>${timeStr}</strong> :
+              Une facture existe déjà pour ce bénéficiaire à <strong>${timeStr}</strong>. Choisissez la suite.
             </p>
           </div>
         </div>
@@ -120,27 +121,21 @@ export function promptDuplicateJustification(candidate: DuplicateCandidate): Pro
           <div><span class="text-zinc-400">Montant :</span> <strong class="text-emerald-400">${Number(existing.amount_eur).toFixed(2)} €</strong></div>
         </div>
 
-        <div>
-          <label for="dup-reason-input" class="block text-xs font-bold uppercase tracking-wider text-amber-300 mb-1.5">
-            Motif obligatoire pour confirmer la double facture *
-          </label>
-          <textarea
-            id="dup-reason-input"
-            rows="2"
-            placeholder="Ex: Deuxième tranche demandée par le client sur WhatsApp..."
-            class="w-full rounded-lg border border-amber-500/40 bg-[#0B0B0D] px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-amber-400 focus:outline-none"
-          ></textarea>
-          <p id="dup-reason-error" class="text-xs text-red-400 mt-1 hidden">
-            Veuillez saisir un motif d'au moins 5 caractères.
-          </p>
-        </div>
-
-        <div class="flex justify-end gap-2.5 pt-2">
-          <button type="button" id="dup-btn-cancel" class="px-4 py-2 rounded-lg border border-[#27272A] text-xs font-bold text-zinc-300 hover:bg-white/5 cursor-pointer">
-            Annuler
+        <div class="grid grid-cols-1 gap-2">
+          <button type="button" data-dup-choice="modify" class="w-full px-4 py-2.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold cursor-pointer">
+            Modifier les informations
           </button>
-          <button type="button" id="dup-btn-confirm" class="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
-            Confirmer avec ce motif
+          <button type="button" data-dup-choice="follow" class="w-full px-4 py-2.5 rounded-lg border border-emerald-400/50 text-emerald-300 text-xs font-extrabold cursor-pointer">
+            Suivre la mise à jour
+          </button>
+          <button type="button" data-dup-choice="redo" class="w-full px-4 py-2.5 rounded-lg border border-white/20 text-zinc-100 text-xs font-bold cursor-pointer">
+            Refaire la facture
+          </button>
+          <button type="button" data-dup-choice="delete" class="w-full px-4 py-2.5 rounded-lg border border-red-500/40 text-red-300 text-xs font-bold cursor-pointer">
+            Supprimer la facture existante
+          </button>
+          <button type="button" data-dup-choice="cancel" class="w-full px-4 py-2 rounded-lg text-xs font-bold text-zinc-400 cursor-pointer">
+            Annuler
           </button>
         </div>
       </div>
@@ -148,24 +143,20 @@ export function promptDuplicateJustification(candidate: DuplicateCandidate): Pro
 
     document.body.appendChild(overlay);
 
-    const input = overlay.querySelector<HTMLTextAreaElement>('#dup-reason-input');
-    const errEl = overlay.querySelector<HTMLElement>('#dup-reason-error');
-
-    const cleanup = (val: string | null) => {
+    const cleanup = (val: DuplicateChoice) => {
       overlay.remove();
       resolve(val);
     };
 
-    overlay.querySelector('#dup-btn-cancel')?.addEventListener('click', () => cleanup(null));
-    overlay.querySelector('#dup-btn-confirm')?.addEventListener('click', () => {
-      const reason = input?.value.trim() ?? '';
-      if (reason.length < 5) {
-        errEl?.classList.remove('hidden');
-        input?.focus();
-        return;
-      }
-      cleanup(reason);
+    overlay.querySelectorAll<HTMLButtonElement>('[data-dup-choice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.dupChoice;
+        if (choice === 'modify' || choice === 'delete' || choice === 'redo' || choice === 'follow') {
+          cleanup(choice);
+          return;
+        }
+        cleanup(null);
+      });
     });
-    input?.focus();
   });
 }

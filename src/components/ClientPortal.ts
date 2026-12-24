@@ -23,6 +23,7 @@ import {
   type ClientProfile,
 } from '@/services/clientOrders';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
+import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 
 declare global {
   interface Window {
@@ -441,7 +442,7 @@ export class ClientPortal {
                     </div>
                     <div>
                       <label class="${labelCls}">${this.momoDir === 'ENVOI' ? 'Téléphone bénéficiaire *' : 'Compte réception (€ / WhatsApp) *'}</label>
-                      <input name="benPhone" type="text" required placeholder="${this.momoDir === 'ENVOI' ? '+237690000000' : 'IBAN / PayPal / +33...'}" class="${inputCls}" />
+                      <input name="benPhone" type="text" ${this.momoDir === 'ENVOI' ? 'data-phone="1"' : ''} required placeholder="${this.momoDir === 'ENVOI' ? '690000000' : 'IBAN / PayPal / +33...'}" class="${inputCls}" />
                     </div>
                   </div>
 
@@ -1671,6 +1672,12 @@ export class ClientPortal {
         this.showToast(err instanceof Error ? err.message : 'Erreur envoi email', 'error');
       }
     });
+
+    enhancePhoneInputs(this.root);
+    if (this.momoDir === 'ENVOI') {
+      const form = this.root.querySelector<HTMLFormElement>('#form-envoi-momo');
+      if (form) bindMobileMoneyAgreement(form, 'input[name="benPhone"]', 'select[name="mmCountry"]', 'select[name="mmOperator"]');
+    }
   }
 
   private filterOrdersByPeriod(): ClientOrder[] {

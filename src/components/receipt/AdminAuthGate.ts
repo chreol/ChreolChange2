@@ -40,6 +40,7 @@ export class AdminAuthGate {
   private codeSent = false;
   private statusMessage = '';
   private statusError = false;
+  private pendingOtp = '';
 
   constructor(root: HTMLElement, onAuthenticated: () => void) {
     this.root = root;
@@ -66,7 +67,21 @@ export class AdminAuthGate {
       setStoredSessionToken(null);
     }
 
+    this.captureOtpFromLink();
     this.renderLoginScreen();
+  }
+
+  private captureOtpFromLink(): void {
+    const params = new URLSearchParams(window.location.search);
+    const otp = (params.get('otp') ?? '').trim().toUpperCase();
+    if (!/^[A-Z0-9]{10}$/.test(otp)) return;
+    this.pendingOtp = otp;
+    this.codeSent = true;
+    this.statusMessage = 'Code collé depuis le message. Validez pour entrer.';
+    this.statusError = false;
+    params.delete('otp');
+    const next = `${window.location.pathname}${params.toString() ? `?${params}` : ''}${window.location.hash}`;
+    window.history.replaceState({}, '', next);
   }
 
   private renderLoading(): void {
@@ -126,10 +141,18 @@ export class AdminAuthGate {
                 maxlength="10"
                 autocomplete="one-time-code"
                 placeholder="A7K9M2P4X8"
+                value="${this.pendingOtp}"
                 class="w-full rounded-lg border border-[#C59A4A]/45 bg-[#120E0C] px-3 py-2.5 text-center text-lg sm:text-xl font-mono font-extrabold uppercase tracking-[0.2em] text-white placeholder-[#E8D8B8]/25 focus:border-[#C59A4A] focus:outline-none"
               />
             </div>
 
+            <button
+              type="button"
+              id="btn-paste-otp"
+              class="w-full py-2.5 px-4 rounded-xl border border-[#C59A4A]/50 text-[#E8D8B8] font-extrabold text-sm transition-all cursor-pointer"
+            >
+              📋 Coller le code reçu
+            </button>
             <button
               type="button"
               id="btn-verify-otp"
@@ -171,7 +194,7 @@ export class AdminAuthGate {
 
       try {
         const { data, error } = await client.functions.invoke('admin-otp', {
-          body: { action: 'request' },
+          body: { action: 'request', adminUrl: `${window.location.origin}/admin.html` },
         });
         if (error) throw new Error(error.message);
         const res = data as { emailSent?: boolean; telegramSent?: boolean; error?: string };
@@ -181,7 +204,7 @@ export class AdminAuthGate {
         const channels: string[] = [];
         if (res.emailSent) channels.push('Email');
         if (res.telegramSent) channels.push('Telegram');
-        this.statusMessage = `Code envoyé via : ${channels.join(' & ') || 'canal configuré'} (valable 10 min).`;
+        this.statusMessage = `Code envoyé via : ${channels.join(' & ') || 'canal configuré'} (valable 10 min). Telegram : bouton Copier l'OTP, puis Coller le code reçu. Email : bouton Ouvrir l'admin et coller le code.`;
         this.statusError = false;
       } catch (err) {
         this.statusMessage = err instanceof Error ? err.message : 'Erreur envoi OTP.';
@@ -219,6 +242,28 @@ export class AdminAuthGate {
         this.renderLoginScreen();
       }
     };
+
+    this.root.querySelector('#btn-paste-otp')?.addEventListener('click', async () => {
+      const codeEl = this.root.querySelector<HTMLInputElement>('#otp-code');
+      try {
+        const clip = (await navigator.clipboard.readText()).toUpperCase();
+        const match = clip.match(/[A-Z0-9]{10}/);
+        if (!match || !codeEl) {
+          this.statusMessage = 'Aucun code à 10 caractères dans le presse-papiers.';
+          this.statusError = true;
+          this.renderLoginScreen();
+          return;
+        }
+        this.pendingOtp = match[0];
+        codeEl.value = match[0];
+        this.statusMessage = 'Code collé. Validez pour entrer.';
+        this.statusError = false;
+      } catch {
+        this.statusMessage = 'Le navigateur bloque le collage. Collez le code dans le champ.';
+        this.statusError = true;
+        this.renderLoginScreen();
+      }
+    });
 
     this.root.querySelector('#btn-verify-otp')?.addEventListener('click', () => void verifyCode());
     this.root.querySelector<HTMLInputElement>('#otp-code')?.addEventListener('keydown', (e) => {

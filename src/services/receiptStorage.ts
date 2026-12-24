@@ -58,6 +58,26 @@ export function peekNextReceiptNumber(date: Date = new Date()): string {
   return formatReceiptNumber(dateKey, seq);
 }
 
+/** Prochain numéro après la dernière facture CET du jour déjà enregistrée. */
+export function nextReceiptNumberFromSaved(receiptNumbers: string[], date: Date = new Date()): string {
+  const dateKey = getDateKey(date);
+  let maxSaved = 0;
+  const pattern = new RegExp(`^CET-${dateKey}-(\\d+)$`);
+  for (const receiptNumber of receiptNumbers) {
+    const match = receiptNumber.match(pattern);
+    if (!match) continue;
+    const seq = Number.parseInt(match[1], 10);
+    if (Number.isFinite(seq)) maxSaved = Math.max(maxSaved, seq);
+  }
+  const next = Math.max(1, maxSaved + 1);
+  try {
+    localStorage.setItem(`${COUNTER_PREFIX}${dateKey}`, String(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return formatReceiptNumber(dateKey, next);
+}
+
 export function advanceReceiptCounter(date: Date = new Date()): string {
   const dateKey = getDateKey(date);
   const key = `${COUNTER_PREFIX}${dateKey}`;
@@ -115,6 +135,7 @@ export function createDefaultFormData(channel: ReceiptChannel = 'mobile_money'):
     issuingBank: '',
     amountEur: 100,
     status: 'ENCAISSE',
+    statusChosen: false,
     operatorName: 'CHREOL-OP1',
     channel,
 

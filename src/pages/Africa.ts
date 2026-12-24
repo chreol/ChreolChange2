@@ -3,6 +3,8 @@ import { Layout } from '@/components/Layout';
 import { getCommission } from '@/services/calculator';
 import { WhatsAppService } from '@/services/whatsapp';
 import { copyUSSD } from '@/services/ussd';
+import { detectNetwork, isCompletePhone } from '@/services/phone';
+import { enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import {
   formatOrderCreatedBannerHtml,
   mapPaymentToServiceType,
@@ -231,11 +233,11 @@ export class AfricaPage {
                 <div>
                   <label class="block text-sm font-semibold text-gray-700 mb-1">📱 Numéro de téléphone</label>
                   <div class="relative">
-                    <input id="benef-phone" type="tel" maxlength="9" placeholder="Ex: 655123456"
-                           class="input-field w-full bg-gray-50 focus:ring-4 focus:ring-blue-100 pr-20"/>
-                    <span class="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-gray-400">max 9</span>
+                    <input id="benef-phone" type="tel" placeholder="Numéro sans indicatif"
+                           class="input-field w-full bg-gray-50 focus:ring-4 focus:ring-blue-100"/>
                   </div>
-                  <p id="phone-err" class="text-xs text-red-500 mt-1 hidden">Le numéro doit comporter exactement 9 chiffres</p>
+                  <p id="phone-err" class="text-xs text-red-500 mt-1 hidden">Le numéro n'a pas le bon nombre de chiffres pour cet indicatif</p>
+                  <p id="phone-detect" class="text-xs mt-1 font-semibold hidden" aria-live="polite"></p>
                 </div>
                 <div>
                   <label class="block text-sm font-semibold text-gray-700 mb-2">📶 Réseau Mobile</label>
@@ -341,6 +343,7 @@ export class AfricaPage {
         (this.container.querySelector('#eur-input') as HTMLInputElement).value = '';
 
         this.buildNetworkButtons(country.operators);
+        setPhoneDial(this.container.querySelector('#benef-phone'), country.name);
       });
     });
 
@@ -414,10 +417,59 @@ export class AfricaPage {
       }
     });
 
+    enhancePhoneInputs(this.container);
+    const phoneInput = this.container.querySelector<HTMLInputElement>('#benef-phone');
+    phoneInput?.addEventListener('input', () => this.syncBeneficiaryFromPhone());
+
     const pays = new URLSearchParams(window.location.search).get('pays');
     if (pays) {
       const btn = this.container.querySelector(`[data-country="${pays}"]`) as HTMLButtonElement | null;
       btn?.click();
+    }
+  }
+
+  private africaCountryName(detected: string): string {
+    return detected === 'RD Congo' ? 'Congo-Kinshasa' : detected;
+  }
+
+  private syncBeneficiaryFromPhone(): void {
+    const phoneInput = this.container.querySelector<HTMLInputElement>('#benef-phone');
+    const hint = this.container.querySelector<HTMLElement>('#phone-detect');
+    const err = this.container.querySelector<HTMLElement>('#phone-err');
+    if (!phoneInput) return;
+    const raw = phoneInput.value;
+    if (err) err.classList.toggle('hidden', !raw || isCompletePhone(raw));
+    const hit = detectNetwork(raw);
+    if (!hint) return;
+    if (!hit || hit.national.length < 2) {
+      hint.classList.add('hidden');
+      return;
+    }
+
+    const wantedName = this.africaCountryName(hit.country);
+    const country = COUNTRIES.find((c) => c.name === wantedName);
+    if (country && this.selectedCountry?.code !== country.code) {
+      const btn = this.container.querySelector<HTMLButtonElement>(`[data-country="${country.code}"]`);
+      btn?.click();
+    }
+
+    hint.classList.remove('hidden');
+    if (hit.operator && this.selectedCountry?.operators.includes(hit.operator)) {
+      this.selectedNetwork = hit.operator;
+      this.container.querySelectorAll<HTMLElement>('.net-btn').forEach((b) => {
+        const active = b.dataset.network === hit.operator;
+        b.classList.toggle('border-amber-500', active);
+        b.classList.toggle('bg-amber-50', active);
+        b.classList.toggle('border-gray-200', !active);
+      });
+      ['#step4', '#step5'].forEach((s) => this.container.querySelector(s)?.classList.remove('hidden'));
+      hint.textContent = `✅ ${hit.country} · ${hit.label || hit.operator} (préfixe ${hit.prefix})`;
+      hint.className = 'text-xs mt-1 font-semibold text-emerald-600';
+    } else {
+      hint.textContent = hit.country
+        ? `Pays ${hit.country}. Choisissez le réseau manuellement.`
+        : `Indicatif +${hit.dial}. Choisissez le pays et le réseau.`;
+      hint.className = 'text-xs mt-1 font-semibold text-amber-600';
     }
   }
 
@@ -595,7 +647,7 @@ export class AfricaPage {
     const phoneErr = this.container.querySelector('#phone-err') as HTMLElement;
 
     if (!name) { this.container.querySelector('#benef-name')?.scrollIntoView({ behavior: 'smooth' }); return; }
-    if (!phone || phone.length !== 9) {
+    if (!phone || !isCompletePhone(phone)) {
       phoneErr?.classList.remove('hidden');
       this.container.querySelector('#benef-phone')?.scrollIntoView({ behavior: 'smooth' });
       return;

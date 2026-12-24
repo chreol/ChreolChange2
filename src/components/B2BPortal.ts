@@ -4,6 +4,7 @@ import {
   type ClientOrder,
 } from '@/services/clientOrders';
 import logoB2bImg from '@/../assets/logo-chreol-b2b.png';
+import { enhancePhoneInputs } from '@/components/PhoneField';
 
 function esc(v: unknown): string {
   return String(v ?? '')
@@ -361,5 +362,7 @@ export class B2BPortal {
         .join('\n');
       window.open(`https://wa.me/306973598677?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
     });
+
+    enhancePhoneInputs(this.root);
   }
 }
