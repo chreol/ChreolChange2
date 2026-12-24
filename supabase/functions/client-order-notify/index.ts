@@ -16,6 +16,9 @@ import {
 } from './taxonomy.ts';
 import { buildOrderEmailHtml, buildOrderTelegramPayload } from './templates.ts';
 import { detailTable, premiumEmail } from '../_shared/premiumEmail.ts';
+import { ensureLoyaltyCard } from '../_shared/loyaltyCard.ts';
+import { buildLoyaltyWelcomeEmail } from '../_shared/loyaltyEmail.ts';
+import { loyaltyQrDataUrl } from '../_shared/loyaltyQr.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -149,7 +152,10 @@ async function sendTelegramMessage(
   return res.ok;
 }
 
-async function dispatchSignupNotifications(profile: ProfileRow): Promise<{
+async function dispatchSignupNotifications(
+  supabase: ReturnType<typeof createClient>,
+  profile: ProfileRow
+): Promise<{
   emailSent: boolean;
   telegramSent: boolean;
 }> {
@@ -188,15 +194,36 @@ async function dispatchSignupNotifications(profile: ProfileRow): Promise<{
     ),
   ]);
 
+  let loyaltyCard = null;
+  if (profile.email?.trim() && profile.phone?.trim()) {
+    try {
+      const ensured = await ensureLoyaltyCard(supabase, {
+        clientId: profile.id,
+        fullName: profile.full_name,
+        phone: profile.phone,
+        email: profile.email,
+      });
+      loyaltyCard = ensured.card;
+    } catch {
+      loyaltyCard = null;
+    }
+  }
+
   let clientSent = false;
   if (profile.email?.trim() && profile.wants_email_updates) {
-    const clientHtml = premiumEmail({
-      title: `Bienvenue ${memberTag}`,
-      preheader: `Votre compte ${memberTag} est actif. Vous pouvez commander et suivre vos transferts.`,
-      kicker: 'Compte client',
-      heading: 'Bienvenue chez CHREOL EMPIRE',
-      introHtml: `Bonjour <strong>${esc(profile.full_name)}</strong>, votre compte client <strong>${esc(memberTag)}</strong> est actif.`,
-      bodyHtml: `
+    const clientHtml = loyaltyCard
+      ? buildLoyaltyWelcomeEmail({
+          card: loyaltyCard,
+          qrSrc: await loyaltyQrDataUrl(loyaltyCard),
+          memberNumber: profile.member_number,
+        })
+      : premiumEmail({
+          title: `Bienvenue ${memberTag}`,
+          preheader: `Votre compte ${memberTag} est actif. Vous pouvez commander et suivre vos transferts.`,
+          kicker: 'Compte client',
+          heading: 'Bienvenue chez CHREOL EMPIRE',
+          introHtml: `Bonjour <strong>${esc(profile.full_name)}</strong>, votre compte client <strong>${esc(memberTag)}</strong> est actif.`,
+          bodyHtml: `
         ${detailTable([
           { label: 'Numéro de compte', value: esc(memberTag), emphasize: true },
           { label: 'Téléphone', value: esc(profile.phone) },
@@ -204,12 +231,14 @@ async function dispatchSignupNotifications(profile: ProfileRow): Promise<{
         ])}
         <p style="margin:14px 0 0 0;font-size:13px;line-height:1.65;color:#3F342C;">Depuis votre espace client, vous suivez vos commandes, consultez votre carte de fidélité et échangez avec le support. Une nouvelle opération se prépare depuis la page commande.</p>
       `,
-      cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
-      secondaryLinks: [{ href: 'https://send.chreolempire.com/commande', label: 'Passer une commande' }],
-    });
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
+          secondaryLinks: [{ href: 'https://send.chreolempire.com/commande', label: 'Passer une commande' }],
+        });
     clientSent = await sendBrevoEmail(
       [{ email: profile.email.trim(), name: profile.full_name }],
-      `Bienvenue ${memberTag} — CHREOL EMPIRE TRANSFERT`,
+      loyaltyCard
+        ? `Bienvenue, votre carte fidélité ${loyaltyCard.card_number}`
+        : `Bienvenue ${memberTag} — CHREOL EMPIRE TRANSFERT`,
       clientHtml
     );
   }
@@ -323,7 +352,7 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ error: createErr?.message ?? 'Création profil échouée.' }, 500);
       }
 
-      await dispatchSignupNotifications(created);
+      await dispatchSignupNotifications(supabase, created);
       return jsonResponse({ profile: created, needsPhone: false });
     }
 
@@ -339,7 +368,7 @@ Deno.serve(async (req: Request) => {
       if (profErr || !profile) {
         return jsonResponse({ error: 'Profil introuvable.' }, 404);
       }
-      const res = await dispatchSignupNotifications(profile);
+      const res = await dispatchSignupNotifications(supabase, profile);
       return jsonResponse(res);
     }
 

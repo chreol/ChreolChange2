@@ -3,6 +3,15 @@
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import { detailTable, escEmail, premiumEmail } from '../_shared/premiumEmail.ts';
+import {
+  ensureLoyaltyCard,
+  findLoyaltyCard,
+  loyaltyCardHoldReason,
+  loyaltyDigits,
+  type LoyaltyCardRow,
+} from '../_shared/loyaltyCard.ts';
+import { buildLoyaltyWelcomeEmail, buildPointsStateEmail } from '../_shared/loyaltyEmail.ts';
+import { loyaltyQrDataUrl } from '../_shared/loyaltyQr.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -15,24 +24,7 @@ const REFERRAL_MIN_EUR = 50;
 const TRANSFER_LIMIT_PER_MONTH = 3;
 const CLAIM_MAX_AGE_DAYS = 30;
 
-interface CardRow {
-  id: string;
-  card_number: string;
-  client_id: string | null;
-  first_name: string;
-  last_name: string;
-  full_name: string;
-  phone: string;
-  phone_digits: string;
-  email: string;
-  points_balance: number;
-  referred_by: string | null;
-  referral_rewarded: boolean;
-  referral_applied_at: string | null;
-  is_blocked: boolean;
-  is_active: boolean;
-  created_at: string;
-}
+type CardRow = LoyaltyCardRow;
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -42,7 +34,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 function digits(value: string): string {
-  return value.replace(/\D/g, '');
+  return loyaltyDigits(value);
 }
 
 function splitName(fullName: string): { firstName: string; lastName: string } {
@@ -86,6 +78,25 @@ async function sendEmail(to: string, name: string, subject: string, html: string
   }).catch(() => undefined);
 }
 
+async function sendCardEmail(supabase: SupabaseClient, card: CardRow, reminder = false): Promise<void> {
+  const qrSrc = await loyaltyQrDataUrl(card);
+  let memberNumber: number | null = null;
+  if (card.client_id) {
+    const { data: profile } = await supabase
+      .from('client_profiles')
+      .select('member_number')
+      .eq('id', card.client_id)
+      .maybeSingle<{ member_number: number }>();
+    memberNumber = profile?.member_number ?? null;
+  }
+  await sendEmail(
+    card.email,
+    card.full_name,
+    reminder ? `Rappel de votre carte fidélité ${card.card_number}` : `Bienvenue, votre carte fidélité ${card.card_number}`,
+    buildLoyaltyWelcomeEmail({ card, qrSrc, memberNumber, reminder })
+  );
+}
+
 async function addLedger(
   supabase: SupabaseClient,
   card: CardRow,
@@ -112,6 +123,24 @@ async function addLedger(
     balance_after: next,
     note,
   });
+  if (points !== 0) {
+    try {
+      await sendEmail(
+        data.email,
+        data.full_name,
+        `Solde fidélité ${data.card_number} : ${data.points_balance} points`,
+        buildPointsStateEmail({
+          card: data,
+          kind,
+          points,
+          previousBalance: card.points_balance,
+          note,
+        })
+      );
+    } catch {
+      // Le solde est déjà enregistré. L'échec d'email ne doit pas annuler le mouvement.
+    }
+  }
   return data;
 }
 
@@ -119,41 +148,11 @@ async function findCard(
   supabase: SupabaseClient,
   input: { cardNumber?: string; phone?: string; email?: string; clientId?: string }
 ): Promise<CardRow | null> {
-  if (input.clientId) {
-    const { data } = await supabase.from('loyalty_cards').select('*').eq('client_id', input.clientId).maybeSingle<CardRow>();
-    if (data) return data;
-  }
-  if (input.cardNumber?.trim()) {
-    const { data } = await supabase
-      .from('loyalty_cards')
-      .select('*')
-      .eq('card_number', input.cardNumber.trim().toUpperCase())
-      .maybeSingle<CardRow>();
-    if (data) return data;
-  }
-  if (input.email?.trim()) {
-    const { data } = await supabase
-      .from('loyalty_cards')
-      .select('*')
-      .eq('email', input.email.trim().toLowerCase())
-      .maybeSingle<CardRow>();
-    if (data) return data;
-  }
-  if (input.phone?.trim()) {
-    const { data } = await supabase
-      .from('loyalty_cards')
-      .select('*')
-      .eq('phone_digits', digits(input.phone))
-      .maybeSingle<CardRow>();
-    if (data) return data;
-  }
-  return null;
+  return findLoyaltyCard(supabase, input);
 }
 
 function cardHoldReason(card: CardRow): string | null {
-  if (card.is_blocked) return 'Cette carte de fidélité est bloquée.';
-  if (card.is_active === false) return 'Cette carte de fidélité est désactivée.';
-  return null;
+  return loyaltyCardHoldReason(card);
 }
 
 function ownerMatches(card: CardRow, phone?: string, email?: string): boolean {
@@ -243,52 +242,6 @@ async function ensureCard(
     referralCode?: string;
   }
 ): Promise<CardRow> {
-  const existing = await findCard(supabase, {
-    clientId: input.clientId,
-    phone: input.phone,
-    email: input.email,
-  });
-  if (existing) {
-    const byEmail = input.email.trim()
-      ? await findCard(supabase, { email: input.email })
-      : null;
-    const byPhone = input.phone.trim()
-      ? await findCard(supabase, { phone: input.phone })
-      : null;
-    if (byEmail && byPhone && byEmail.id !== byPhone.id) {
-      throw new Error('Cet email et ce téléphone appartiennent déjà à deux cartes différentes.');
-    }
-    if (input.clientId && !existing.client_id) {
-      await supabase.from('loyalty_cards').update({ client_id: input.clientId }).eq('id', existing.id);
-      existing.client_id = input.clientId;
-    }
-    if (input.referralCode?.trim() && !existing.referred_by && !existing.referral_rewarded) {
-      return applyReferral(supabase, existing, input.referralCode);
-    }
-    return existing;
-  }
-
-  const emailCard = await findCard(supabase, { email: input.email });
-  const phoneCard = await findCard(supabase, { phone: input.phone });
-  if (emailCard || phoneCard) {
-    throw new Error('Une carte de fidélité existe déjà pour cet email ou ce téléphone.');
-  }
-
-  let cardNumber = '';
-  if (input.clientId) {
-    const { data: profile } = await supabase
-      .from('client_profiles')
-      .select('member_number')
-      .eq('id', input.clientId)
-      .maybeSingle<{ member_number: number }>();
-    cardNumber = `CHL-${profile?.member_number ?? Date.now()}`;
-  } else {
-    const { data: seq } = await supabase.rpc('next_loyalty_guest_number');
-    cardNumber = `CHL-${seq ?? Date.now()}`;
-  }
-
-  const names = splitName(input.fullName);
-  let referredBy: string | null = null;
   const referralCode = normalizeReferralCode(input.referralCode);
   if (referralCode) {
     const referrer = await findCard(supabase, { cardNumber: referralCode });
@@ -296,46 +249,20 @@ async function ensureCard(
     if (referrer.email === input.email.trim().toLowerCase() || referrer.phone_digits === digits(input.phone)) {
       throw new Error('Vous ne pouvez pas utiliser votre propre carte comme parrain.');
     }
-    referredBy = referrer.id;
   }
-
-  const { data, error } = await supabase
-    .from('loyalty_cards')
-    .insert({
-      card_number: cardNumber,
-      client_id: input.clientId ?? null,
-      first_name: names.firstName,
-      last_name: names.lastName,
-      full_name: input.fullName.trim(),
-      phone: input.phone.trim(),
-      phone_digits: digits(input.phone),
-      email: input.email.trim().toLowerCase(),
-      referred_by: referredBy,
-      referral_applied_at: referredBy ? new Date().toISOString() : null,
-    })
-    .select('*')
-    .single<CardRow>();
-  if (error || !data) throw new Error(error?.message ?? 'Création de carte impossible.');
-
-  await sendEmail(
-    data.email,
-    data.full_name,
-    `Votre carte fidélité ${data.card_number}`,
-    premiumEmail({
-      title: `Carte fidélité ${data.card_number}`,
-      preheader: `Votre carte ${data.card_number} est active.`,
-      kicker: 'Carte de fidélité',
-      heading: 'Votre carte de fidélité est active',
-      introHtml: `Bonjour <strong>${escEmail(data.full_name)}</strong>, votre carte CHREOL EMPIRE est prête. Conservez son numéro : il sert au suivi, au parrainage et à la récupération du compte.`,
-      bodyHtml: detailTable([
-        { label: 'Numéro de carte', value: escEmail(data.card_number), emphasize: true },
-        { label: 'Inscription', value: escEmail(new Date(data.created_at).toLocaleDateString('fr-FR')) },
-        { label: 'Règle', value: '100 points = 1 € de frais offerts' },
-      ]),
-      cta: { href: 'https://send.chreolempire.com/client', label: 'Voir ma carte dans l’espace client' },
-    })
-  );
-  return data;
+  const ensured = await ensureLoyaltyCard(supabase, input);
+  let card = ensured.card;
+  if (referralCode && !card.referred_by && !card.referral_rewarded) {
+    card = await applyReferral(supabase, card, referralCode);
+  }
+  if (ensured.created) {
+    try {
+      await sendCardEmail(supabase, card);
+    } catch {
+      // La carte est créée. L'email de bienvenue ne doit pas bloquer l'inscription.
+    }
+  }
+  return card;
 }
 
 async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promise<void> {
@@ -368,29 +295,6 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
     .update({ loyalty_points_earned: points, loyalty_credited_at: new Date().toISOString() })
     .eq('id', order.id);
 
-  const refreshed = await findCard(supabase, { cardNumber: card.card_number });
-  if (refreshed) {
-    await sendEmail(
-      refreshed.email,
-      refreshed.full_name,
-      `+${points} points fidélité`,
-      premiumEmail({
-        title: `+${points} points fidélité`,
-        preheader: `${points} points ajoutés après la commande ${order.order_number}.`,
-        kicker: 'Points fidélité',
-        heading: `${points} points viennent d’être ajoutés`,
-        introHtml: `Bonjour <strong>${escEmail(refreshed.full_name)}</strong>, la commande <strong>${escEmail(order.order_number)}</strong> est payée. Les points correspondants sont crédités sur votre carte.`,
-        bodyHtml: detailTable([
-          { label: 'Commande', value: escEmail(order.order_number) },
-          { label: 'Points ajoutés', value: `+${points}`, emphasize: true },
-          { label: 'Solde', value: `${refreshed.points_balance} points`, emphasize: true },
-          { label: 'Valeur', value: `${(refreshed.points_balance / POINTS_PER_EURO).toFixed(2)} € de frais offerts` },
-        ]),
-        cta: { href: 'https://send.chreolempire.com/client', label: 'Consulter mon solde' },
-      })
-    );
-  }
-
   const current = await findCard(supabase, { cardNumber: card.card_number });
   if (current?.referred_by && !current.referral_rewarded && sentEur(order) >= REFERRAL_MIN_EUR) {
     const { data: already } = await supabase
@@ -415,23 +319,6 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
         .maybeSingle();
       if (!rewardErr) {
         await addLedger(supabase, referrer, 'REFERRAL', REFERRAL_POINTS, `Parrainage ${current.card_number}`, order.id);
-        await sendEmail(
-          referrer.email,
-          referrer.full_name,
-          'Parrainage validé : +25 points',
-          premiumEmail({
-            title: 'Parrainage validé',
-            preheader: '25 points ont été ajoutés grâce à votre parrainage.',
-            kicker: 'Parrainage',
-            heading: 'Votre parrainage est validé',
-            introHtml: `Bonjour <strong>${escEmail(referrer.full_name)}</strong>, votre filleul a terminé un transfert payé d’au moins 50 €. La récompense est créditée sur votre carte.`,
-            bodyHtml: detailTable([
-              { label: 'Points ajoutés', value: '+25', emphasize: true },
-              { label: 'Carte filleul', value: escEmail(current.card_number) },
-            ]),
-            cta: { href: 'https://send.chreolempire.com/client', label: 'Voir mon solde de points' },
-          })
-        );
       }
     }
   }
@@ -681,43 +568,6 @@ Deno.serve(async (req) => {
       if (toHold) return json({ error: 'La carte destinataire est bloquée ou désactivée.' }, 403);
       const updatedFrom = await addLedger(supabase, from, 'TRANSFER_OUT', -points, `Transfert vers ${to.card_number}`);
       await addLedger(supabase, to, 'TRANSFER_IN', points, `Transfert depuis ${from.card_number}`);
-      await sendEmail(
-        from.email,
-        from.full_name,
-        'Transfert de points envoyé',
-        premiumEmail({
-          title: 'Transfert de points envoyé',
-          preheader: `${points} points ont été envoyés à ${to.full_name}.`,
-          kicker: 'Transfert de points',
-          heading: 'Votre transfert de points est confirmé',
-          introHtml: `Bonjour <strong>${escEmail(from.full_name)}</strong>, le transfert a été enregistré.`,
-          bodyHtml: detailTable([
-            { label: 'Points envoyés', value: String(points), emphasize: true },
-            { label: 'Destinataire', value: escEmail(to.full_name) },
-            { label: 'Carte destinataire', value: escEmail(to.card_number) },
-            { label: 'Nouveau solde', value: `${updatedFrom.points_balance} points`, emphasize: true },
-          ]),
-          cta: { href: 'https://send.chreolempire.com/client', label: 'Voir mon solde' },
-        })
-      );
-      await sendEmail(
-        to.email,
-        to.full_name,
-        'Vous avez reçu des points',
-        premiumEmail({
-          title: 'Vous avez reçu des points',
-          preheader: `${from.full_name} vous a transféré ${points} points.`,
-          kicker: 'Transfert de points',
-          heading: 'Des points ont été ajoutés à votre carte',
-          introHtml: `Bonjour <strong>${escEmail(to.full_name)}</strong>, un transfert de points vient d’être crédité.`,
-          bodyHtml: detailTable([
-            { label: 'Points reçus', value: `+${points}`, emphasize: true },
-            { label: 'Envoyé par', value: escEmail(from.full_name) },
-            { label: 'Carte', value: escEmail(to.card_number) },
-          ]),
-          cta: { href: 'https://send.chreolempire.com/client', label: 'Voir mon solde' },
-        })
-      );
       return json({ pointsBalance: updatedFrom.points_balance });
     }
 
@@ -921,25 +771,7 @@ Deno.serve(async (req) => {
     if (action === 'admin_resend') {
       const card = await findCard(supabase, { cardNumber: body.cardNumber });
       if (!card) return json({ error: 'Carte introuvable.' }, 404);
-      await sendEmail(
-        card.email,
-        card.full_name,
-        `Votre carte fidélité ${card.card_number}`,
-        premiumEmail({
-          title: `Carte fidélité ${card.card_number}`,
-          preheader: `Rappel de votre carte ${card.card_number}.`,
-          kicker: 'Carte de fidélité',
-          heading: 'Rappel de votre carte de fidélité',
-          introHtml: `Bonjour <strong>${escEmail(card.full_name)}</strong>, voici le rappel de votre carte. Le solde ci-dessous est celui enregistré au moment de l’envoi.`,
-          bodyHtml: detailTable([
-            { label: 'Numéro de carte', value: escEmail(card.card_number), emphasize: true },
-            { label: 'Téléphone', value: escEmail(card.phone) },
-            { label: 'Email', value: escEmail(card.email) },
-            { label: 'Solde', value: `${card.points_balance} points`, emphasize: true },
-          ]),
-          cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
-        })
-      );
+      await sendCardEmail(supabase, card, true);
       return json({ ok: true });
     }
 
