@@ -460,8 +460,8 @@ export function renderDashboardOverviewTab(
           }
         </div>
 
-        <!-- 3 Graphes Donut : Brut, Commissions, Marges -->
-        <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
+        <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
           <!-- Donut 1 : Volumes Bruts par service -->
           <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
             <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
@@ -520,49 +520,49 @@ export function renderDashboardOverviewTab(
               </div>
             </div>
           </div>
+        </div>
 
-          <!-- Donut 3 : Marges dégagées -->
-          <button
-            type="button"
-            data-acct-filter="${acctFilter === 'MARGINS' ? 'ALL' : 'MARGINS'}"
-            class="text-left rounded-2xl border p-5 shadow-xl cursor-pointer transition-all ${
-              acctFilter === 'MARGINS' ? 'border-amber-400 bg-amber-500/10' : 'border-[#27272A] bg-[#141418] hover:border-amber-400/60'
-            }"
-          >
-            <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
-              <div>
-                <h2 class="text-sm font-bold text-white">Marges dégagées</h2>
-                <p class="text-xs text-zinc-400">Cliquez pour afficher la liste des marges</p>
-              </div>
-              <span class="text-sm font-extrabold ${acct.marginsTotalEur >= 0 ? 'text-amber-400' : 'text-red-400'}">${acct.marginsTotalEur >= 0 ? '+' : ''}${fmtEur(acct.marginsTotalEur)}</span>
+        <!-- Donut 3 : Marges dégagées, pleine largeur sous le brut et les commissions -->
+        <button
+          type="button"
+          data-acct-filter="${acctFilter === 'MARGINS' ? 'ALL' : 'MARGINS'}"
+          class="w-full text-left rounded-2xl border p-5 shadow-xl cursor-pointer transition-all ${
+            acctFilter === 'MARGINS' ? 'border-amber-400 bg-amber-500/10' : 'border-[#27272A] bg-[#141418] hover:border-amber-400/60'
+          }"
+        >
+          <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+            <div>
+              <h2 class="text-sm font-bold text-white">Marges dégagées</h2>
+              <p class="text-xs text-zinc-400">Cliquez pour afficher la liste des marges</p>
             </div>
-            <div class="flex flex-col sm:flex-row xl:flex-col items-center gap-5">
-              ${buildDonutSvg(marginSlices, `${acct.marginsTotalEur.toFixed(0)} €`, 'marges')}
-              <div class="flex-1 w-full space-y-2">
-                ${byService
-                  .map(
-                    (s) => `
-                  <div class="flex items-center justify-between text-xs">
-                    <div class="flex items-center gap-2">
-                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
-                      <span class="text-zinc-200 font-medium">${s.label}</span>
-                    </div>
-                    <span class="font-bold ${s.marginEur >= 0 ? 'text-amber-400' : 'text-red-400'} tabular-nums">${s.marginEur >= 0 ? '+' : ''}${fmtEur(s.marginEur)}</span>
-                  </div>`
-                  )
-                  .join('')}
+            <span class="text-sm font-extrabold ${acct.marginsTotalEur >= 0 ? 'text-amber-400' : 'text-red-400'}">${acct.marginsTotalEur >= 0 ? '+' : ''}${fmtEur(acct.marginsTotalEur)}</span>
+          </div>
+          <div class="flex flex-col sm:flex-row items-center gap-5">
+            ${buildDonutSvg(marginSlices, `${acct.marginsTotalEur.toFixed(0)} €`, 'marges')}
+            <div class="flex-1 w-full space-y-2">
+              ${byService
+                .map(
+                  (s) => `
                 <div class="flex items-center justify-between text-xs">
                   <div class="flex items-center gap-2">
-                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:#C59A4A;"></span>
-                    <span class="text-zinc-200 font-medium">Ajustements de marge</span>
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                    <span class="text-zinc-200 font-medium">${s.label}</span>
                   </div>
-                  <span class="font-bold text-amber-400 tabular-nums">+${fmtEur(marginAdjustmentEur)}</span>
+                  <span class="font-bold ${s.marginEur >= 0 ? 'text-amber-400' : 'text-red-400'} tabular-nums">${s.marginEur >= 0 ? '+' : ''}${fmtEur(s.marginEur)}</span>
+                </div>`
+                )
+                .join('')}
+              <div class="flex items-center justify-between text-xs">
+                <div class="flex items-center gap-2">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:#C59A4A;"></span>
+                  <span class="text-zinc-200 font-medium">Ajustements de marge</span>
                 </div>
-                <div class="text-[11px] text-zinc-500">${acct.marginsCount} opération(s) avec marge</div>
+                <span class="font-bold text-amber-400 tabular-nums">+${fmtEur(marginAdjustmentEur)}</span>
               </div>
+              <div class="text-[11px] text-zinc-500">${acct.marginsCount} opération(s) avec marge</div>
             </div>
-          </button>
-        </div>
+          </div>
+        </button>
 
         ${
           acctFilter === 'MARGINS'
