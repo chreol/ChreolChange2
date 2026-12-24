@@ -21,9 +21,11 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 };
 
-const EXPECTED_GOOGLE_CLIENT_ID =
+const EXPECTED_GOOGLE_CLIENT_IDS = [
   Deno.env.get('GOOGLE_CLIENT_ID') ??
-  '393370971048-sm2eibeko6mm38s15kjrellk36t5vrg0.apps.googleusercontent.com';
+    '685830532324-8o3i1op8l7ivbqqf4h1hms6ou8am0081.apps.googleusercontent.com',
+  '393370971048-sm2eibeko6mm38s15kjrellk36t5vrg0.apps.googleusercontent.com',
+];
 
 interface RequestBody {
   action: 'google_auth' | 'notify_signup' | 'notify_order' | 'notify_message' | 'send_summary';
@@ -240,7 +242,7 @@ Deno.serve(async (req: Request) => {
       if (gData.email_verified === false || gData.email_verified === 'false') {
         return jsonResponse({ error: 'Email Google non vérifié.' }, 401);
       }
-      if (EXPECTED_GOOGLE_CLIENT_ID && gData.aud && gData.aud !== EXPECTED_GOOGLE_CLIENT_ID) {
+      if (gData.aud && !EXPECTED_GOOGLE_CLIENT_IDS.includes(gData.aud)) {
         return jsonResponse({ error: 'Client ID Google non autorisé.' }, 401);
       }
 

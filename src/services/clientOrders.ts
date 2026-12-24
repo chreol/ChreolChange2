@@ -77,7 +77,7 @@ const CLIENT_SESSION_KEY = 'chreol_client_profile_v1';
 
 export const GOOGLE_CLIENT_ID =
   (import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined) ||
-  '393370971048-sm2eibeko6mm38s15kjrellk36t5vrg0.apps.googleusercontent.com';
+  '685830532324-8o3i1op8l7ivbqqf4h1hms6ou8am0081.apps.googleusercontent.com';
 
 export function getStoredClientProfile(): ClientProfile | null {
   try {
