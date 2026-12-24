@@ -6,6 +6,7 @@
 //   TELEGRAM_CHAT_ID
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { buildReceiptEmailHtml } from './template.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -161,7 +162,7 @@ function renderEmailRow(label: string, value: string, bold = false): string {
   `;
 }
 
-function buildReceiptEmailHtml(
+function buildReceiptEmailHtmlLegacy(
   receipt: ReceiptRow,
   assets: EmailAssets,
   signedPdfUrl: string | null

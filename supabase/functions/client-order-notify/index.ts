@@ -15,6 +15,7 @@ import {
   formatStatus,
 } from './taxonomy.ts';
 import { buildOrderEmailHtml, buildOrderTelegramPayload } from './templates.ts';
+import { detailTable, premiumEmail } from '../_shared/premiumEmail.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -162,15 +163,21 @@ async function dispatchSignupNotifications(profile: ProfileRow): Promise<{
   ].join('\n');
 
   const adminEmail = resolveAdminEmail();
-  const adminHtml = `
-    <div style="font-family:Arial,sans-serif;background:#FAF6EE;padding:20px;border:2px solid #C59A4A;border-radius:10px;color:#171310;">
-      <h2 style="color:#92400E;margin-top:0;">Nouvel inscrit ${esc(memberTag)} — CHREOL EMPIRE</h2>
-      <p><strong>Nom :</strong> ${esc(profile.full_name)}</p>
-      <p><strong>Téléphone :</strong> ${esc(profile.phone)}</p>
-      <p><strong>Email :</strong> ${esc(profile.email || 'Non renseigné')}</p>
-      <p><strong>Méthode :</strong> ${esc(profile.auth_provider)}</p>
-    </div>
-  `;
+  const adminHtml = premiumEmail({
+    title: `Nouvel inscrit ${memberTag}`,
+    preheader: `${profile.full_name} vient de créer un compte ${memberTag}.`,
+    kicker: 'Notification interne',
+    heading: `Nouvel inscrit ${memberTag}`,
+    introHtml: 'Un nouveau compte client vient d’être activé. Les informations ci-dessous permettent de le retrouver.',
+    bodyHtml: detailTable([
+      { label: 'Nom', value: esc(profile.full_name), emphasize: true },
+      { label: 'Téléphone', value: esc(profile.phone) },
+      { label: 'Email', value: esc(profile.email || 'Non renseigné') },
+      { label: 'Méthode', value: esc(profile.auth_provider) },
+    ]),
+    cta: { href: 'https://send.chreolempire.com/admin', label: 'Ouvrir l’administration' },
+    audience: 'admin',
+  });
 
   const [telegramSent, adminSent] = await Promise.all([
     sendTelegramMessage(tgText),
@@ -183,14 +190,23 @@ async function dispatchSignupNotifications(profile: ProfileRow): Promise<{
 
   let clientSent = false;
   if (profile.email?.trim() && profile.wants_email_updates) {
-    const clientHtml = `
-      <div style="font-family:Arial,sans-serif;background:#FAF6EE;padding:20px;border:2px solid #C59A4A;border-radius:10px;color:#171310;">
-        <h2 style="color:#92400E;margin-top:0;">Bienvenue chez CHREOL EMPIRE TRANSFERT !</h2>
-        <p>Bonjour <strong>${esc(profile.full_name)}</strong>,</p>
-        <p>Votre compte client <strong>${esc(memberTag)}</strong> est activé sans délai.</p>
-        <p>Accédez à votre tableau de bord pour passer commande et suivre vos transferts : <a href="https://send.chreolempire.com/client">send.chreolempire.com/client</a></p>
-      </div>
-    `;
+    const clientHtml = premiumEmail({
+      title: `Bienvenue ${memberTag}`,
+      preheader: `Votre compte ${memberTag} est actif. Vous pouvez commander et suivre vos transferts.`,
+      kicker: 'Compte client',
+      heading: 'Bienvenue chez CHREOL EMPIRE',
+      introHtml: `Bonjour <strong>${esc(profile.full_name)}</strong>, votre compte client <strong>${esc(memberTag)}</strong> est actif.`,
+      bodyHtml: `
+        ${detailTable([
+          { label: 'Numéro de compte', value: esc(memberTag), emphasize: true },
+          { label: 'Téléphone', value: esc(profile.phone) },
+          { label: 'Email de suivi', value: esc(profile.email || 'Non renseigné') },
+        ])}
+        <p style="margin:14px 0 0 0;font-size:13px;line-height:1.65;color:#3F342C;">Depuis votre espace client, vous suivez vos commandes, consultez votre carte de fidélité et échangez avec le support. Une nouvelle opération se prépare depuis la page commande.</p>
+      `,
+      cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
+      secondaryLinks: [{ href: 'https://send.chreolempire.com/commande', label: 'Passer une commande' }],
+    });
     clientSent = await sendBrevoEmail(
       [{ email: profile.email.trim(), name: profile.full_name }],
       `Bienvenue ${memberTag} — CHREOL EMPIRE TRANSFERT`,
@@ -401,22 +417,24 @@ Deno.serve(async (req: Request) => {
         let clientSent = false;
         if (senderEmail) {
           const isProofReq = messageType === 'PROOF_REQUEST';
-          const clientHtml = `
-            <div style="font-family:Arial,sans-serif;background:#FAF6EE;padding:20px;border:2px solid #C59A4A;border-radius:10px;color:#171310;">
-              <h2 style="color:#92400E;margin-top:0;">${
-                isProofReq
-                  ? 'Demande de preuve de paiement — CHREOL EMPIRE'
-                  : 'Nouveau message du Support — CHREOL EMPIRE'
-              }</h2>
-              <p>Bonjour <strong>${esc(senderName)}</strong> (${esc(memberTag)}),</p>
-              <div style="background:#FFFFFF;border:1px solid #D9C398;border-radius:8px;padding:12px;white-space:pre-wrap;">${esc(message)}</div>
-              <p style="margin-top:14px;">
-                <a href="https://send.chreolempire.com/client" style="display:inline-block;padding:10px 18px;background:#C59A4A;color:#171310;text-decoration:none;font-weight:800;border-radius:8px;">
-                  ${isProofReq ? 'Envoyer ma preuve de paiement' : 'Répondre dans mon espace client'}
-                </a>
-              </p>
-            </div>
-          `;
+          const clientHtml = premiumEmail({
+            title: isProofReq ? 'Preuve de paiement demandée' : 'Réponse du support',
+            preheader: isProofReq
+              ? 'Une preuve de paiement est attendue pour poursuivre votre dossier.'
+              : 'Le support CHREOL EMPIRE vous a répondu.',
+            kicker: isProofReq ? 'Action requise' : 'Messagerie',
+            heading: isProofReq ? 'Preuve de paiement demandée' : 'Réponse du support',
+            introHtml: `Bonjour <strong>${esc(senderName)}</strong> (${esc(memberTag)}), ${
+              isProofReq
+                ? 'notre équipe a besoin de votre preuve de paiement pour poursuivre le traitement.'
+                : 'voici la réponse de notre équipe.'
+            }`,
+            bodyHtml: `<div style="margin-top:16px;background:#FFFFFF;border:1px solid #E4D3B4;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;white-space:pre-wrap;">${esc(message)}</div>`,
+            cta: {
+              href: 'https://send.chreolempire.com/client',
+              label: isProofReq ? 'Envoyer ma preuve de paiement' : 'Répondre dans mon espace client',
+            },
+          });
           clientSent = await sendBrevoEmail(
             [{ email: senderEmail, name: senderName }],
             isProofReq
@@ -444,15 +462,23 @@ Deno.serve(async (req: Request) => {
         .join('\n');
 
       const adminEmail = resolveAdminEmail();
-      const adminHtml = `
-        <div style="font-family:Arial,sans-serif;background:#FAF6EE;padding:20px;border:2px solid #C59A4A;border-radius:10px;color:#171310;">
-          <h2 style="color:#92400E;margin-top:0;">${esc(tgPrefix)} — CHREOL EMPIRE</h2>
-          <p><strong>Client :</strong> ${esc(senderName)} (${esc(senderPhone)})</p>
-          <p><strong>Email :</strong> ${esc(senderEmail || 'Non renseigné')}</p>
-          <p><strong>Objet :</strong> ${esc(subject)}</p>
-          <div style="background:#FFFFFF;border:1px solid #D9C398;border-radius:8px;padding:12px;margin-top:10px;white-space:pre-wrap;">${esc(message)}</div>
-        </div>
-      `;
+      const adminHtml = premiumEmail({
+        title: tgPrefix,
+        preheader: `${senderName} a écrit au support.`,
+        kicker: 'Messagerie interne',
+        heading: tgPrefix,
+        introHtml: 'Un message client attend une lecture dans l’administration.',
+        bodyHtml: `
+          ${detailTable([
+            { label: 'Client', value: `${esc(senderName)} · ${esc(senderPhone)}`, emphasize: true },
+            { label: 'Email', value: esc(senderEmail || 'Non renseigné') },
+            { label: 'Objet', value: esc(subject) },
+          ])}
+          <div style="margin-top:14px;background:#FFFFFF;border:1px solid #E4D3B4;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;white-space:pre-wrap;">${esc(message)}</div>
+        `,
+        cta: { href: 'https://send.chreolempire.com/admin', label: 'Ouvrir la messagerie admin' },
+        audience: 'admin',
+      });
 
       const [telegramSent, adminSent] = await Promise.all([
         sendTelegramMessage(tgText),
@@ -465,14 +491,18 @@ Deno.serve(async (req: Request) => {
 
       let clientSent = false;
       if (senderEmail) {
-        const copyHtml = `
-          <div style="font-family:Arial,sans-serif;background:#FAF6EE;padding:20px;border:2px solid #C59A4A;border-radius:10px;color:#171310;">
-            <h2 style="color:#92400E;margin-top:0;">Confirmation de votre message — CHREOL EMPIRE</h2>
-            <p>Bonjour <strong>${esc(senderName)}</strong>, notre équipe a bien reçu votre message :</p>
-            <p><strong>Objet :</strong> ${esc(subject)}</p>
-            <div style="background:#FFFFFF;border:1px solid #D9C398;border-radius:8px;padding:12px;white-space:pre-wrap;">${esc(message)}</div>
-          </div>
-        `;
+        const copyHtml = premiumEmail({
+          title: `Message reçu : ${subject}`,
+          preheader: 'Votre message a bien été transmis à l’équipe CHREOL EMPIRE.',
+          kicker: 'Accusé de réception',
+          heading: 'Votre message est bien arrivé',
+          introHtml: `Bonjour <strong>${esc(senderName)}</strong>, notre équipe a reçu votre message. Vous recevrez la réponse dans votre espace client.`,
+          bodyHtml: `
+            ${detailTable([{ label: 'Objet', value: esc(subject), emphasize: true }])}
+            <div style="margin-top:14px;background:#FFFFFF;border:1px solid #E4D3B4;border-radius:10px;padding:14px 16px;font-size:14px;line-height:1.6;white-space:pre-wrap;">${esc(message)}</div>
+          `,
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Suivre la conversation' },
+        });
         clientSent = await sendBrevoEmail(
           [{ email: senderEmail, name: senderName }],
           `Message reçu : ${subject} — CHREOL EMPIRE`,
@@ -525,13 +555,16 @@ Deno.serve(async (req: Request) => {
       const sent = await sendBrevoEmail(
         [{ email: profile.email, name: profile.full_name }],
         `Récapitulatif de vos ${rows.length} commande(s) — CHREOL EMPIRE TRANSFERT`,
-        `
-          <div style="font-family:Arial,sans-serif;background:#FAF6EE;padding:20px;border:2px solid #C59A4A;border-radius:10px;color:#171310;">
-            <h2 style="color:#92400E;margin-top:0;">CHREOL EMPIRE — Récapitulatif de vos commandes</h2>
-            <p>Bonjour <strong>${esc(profile.full_name)}</strong> (${esc(profile.phone)}), voici l'historique de vos ${rows.length} commande(s) :</p>
-            <table width="100%" cellpadding="0" cellspacing="0" style="background:#FFFFFF;border:1px solid #D9C398;border-collapse:collapse;font-size:12px;">
+        premiumEmail({
+          title: 'Récapitulatif de vos commandes',
+          preheader: `Historique de vos ${rows.length} commande(s) CHREOL EMPIRE.`,
+          kicker: 'Historique client',
+          heading: 'Récapitulatif de vos commandes',
+          introHtml: `Bonjour <strong>${esc(profile.full_name)}</strong>, voici l’historique de vos ${rows.length} commande(s). Chaque ligne indique le service, le montant et le statut.`,
+          bodyHtml: `
+            <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:16px;background:#FFFFFF;border:1px solid #E4D3B4;border-collapse:collapse;font-size:12px;">
               <thead>
-                <tr style="background:#E8D8B8;text-align:left;">
+                <tr style="background:#EFE4D2;text-align:left;">
                   <th style="padding:8px;">N° Commande</th>
                   <th style="padding:8px;">Date</th>
                   <th style="padding:8px;">Service</th>
@@ -541,9 +574,9 @@ Deno.serve(async (req: Request) => {
               </thead>
               <tbody>${rowsHtml || '<tr><td colspan="5" style="padding:12px;text-align:center;">Aucune commande enregistrée.</td></tr>'}</tbody>
             </table>
-            <p style="font-size:11px;color:#6B5E4F;margin-top:14px;">Consultez votre espace client à tout moment sur <a href="https://send.chreolempire.com/client">send.chreolempire.com/client</a>.</p>
-          </div>
-        `
+          `,
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
+        })
       );
 
       if (!sent) {

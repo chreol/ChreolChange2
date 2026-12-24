@@ -2,6 +2,7 @@
 // Les crédits et débits passent uniquement par cette fonction.
 
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { detailTable, escEmail, premiumEmail } from '../_shared/premiumEmail.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -320,11 +321,19 @@ async function ensureCard(
     data.email,
     data.full_name,
     `Votre carte fidélité ${data.card_number}`,
-    `<p>Bonjour ${data.full_name},</p>
-     <p>Votre carte de fidélité CHREOL EMPIRE est active.</p>
-     <p><strong>Numéro :</strong> ${data.card_number}<br/>
-     <strong>Inscription :</strong> ${new Date(data.created_at).toLocaleDateString('fr-FR')}</p>
-     <p>100 points = 1 € de frais offerts. Le solde se consulte dans votre espace client.</p>`
+    premiumEmail({
+      title: `Carte fidélité ${data.card_number}`,
+      preheader: `Votre carte ${data.card_number} est active.`,
+      kicker: 'Carte de fidélité',
+      heading: 'Votre carte de fidélité est active',
+      introHtml: `Bonjour <strong>${escEmail(data.full_name)}</strong>, votre carte CHREOL EMPIRE est prête. Conservez son numéro : il sert au suivi, au parrainage et à la récupération du compte.`,
+      bodyHtml: detailTable([
+        { label: 'Numéro de carte', value: escEmail(data.card_number), emphasize: true },
+        { label: 'Inscription', value: escEmail(new Date(data.created_at).toLocaleDateString('fr-FR')) },
+        { label: 'Règle', value: '100 points = 1 € de frais offerts' },
+      ]),
+      cta: { href: 'https://send.chreolempire.com/client', label: 'Voir ma carte dans l’espace client' },
+    })
   );
   return data;
 }
@@ -365,9 +374,20 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
       refreshed.email,
       refreshed.full_name,
       `+${points} points fidélité`,
-      `<p>Bonjour ${refreshed.full_name},</p>
-       <p>La commande ${order.order_number} est payée. ${points} points ont été ajoutés.</p>
-       <p>Solde : <strong>${refreshed.points_balance} points</strong>, soit ${(refreshed.points_balance / POINTS_PER_EURO).toFixed(2)} € de frais offerts.</p>`
+      premiumEmail({
+        title: `+${points} points fidélité`,
+        preheader: `${points} points ajoutés après la commande ${order.order_number}.`,
+        kicker: 'Points fidélité',
+        heading: `${points} points viennent d’être ajoutés`,
+        introHtml: `Bonjour <strong>${escEmail(refreshed.full_name)}</strong>, la commande <strong>${escEmail(order.order_number)}</strong> est payée. Les points correspondants sont crédités sur votre carte.`,
+        bodyHtml: detailTable([
+          { label: 'Commande', value: escEmail(order.order_number) },
+          { label: 'Points ajoutés', value: `+${points}`, emphasize: true },
+          { label: 'Solde', value: `${refreshed.points_balance} points`, emphasize: true },
+          { label: 'Valeur', value: `${(refreshed.points_balance / POINTS_PER_EURO).toFixed(2)} € de frais offerts` },
+        ]),
+        cta: { href: 'https://send.chreolempire.com/client', label: 'Consulter mon solde' },
+      })
     );
   }
 
@@ -399,7 +419,18 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
           referrer.email,
           referrer.full_name,
           'Parrainage validé : +25 points',
-          `<p>Bonjour ${referrer.full_name},</p><p>Votre filleul a terminé un transfert payé d’au moins 50 €. 25 points ont été ajoutés.</p>`
+          premiumEmail({
+            title: 'Parrainage validé',
+            preheader: '25 points ont été ajoutés grâce à votre parrainage.',
+            kicker: 'Parrainage',
+            heading: 'Votre parrainage est validé',
+            introHtml: `Bonjour <strong>${escEmail(referrer.full_name)}</strong>, votre filleul a terminé un transfert payé d’au moins 50 €. La récompense est créditée sur votre carte.`,
+            bodyHtml: detailTable([
+              { label: 'Points ajoutés', value: '+25', emphasize: true },
+              { label: 'Carte filleul', value: escEmail(current.card_number) },
+            ]),
+            cta: { href: 'https://send.chreolempire.com/client', label: 'Voir mon solde de points' },
+          })
         );
       }
     }
@@ -650,8 +681,43 @@ Deno.serve(async (req) => {
       if (toHold) return json({ error: 'La carte destinataire est bloquée ou désactivée.' }, 403);
       const updatedFrom = await addLedger(supabase, from, 'TRANSFER_OUT', -points, `Transfert vers ${to.card_number}`);
       await addLedger(supabase, to, 'TRANSFER_IN', points, `Transfert depuis ${from.card_number}`);
-      await sendEmail(from.email, from.full_name, 'Transfert de points envoyé', `<p>${points} points ont été envoyés à ${to.full_name}.</p>`);
-      await sendEmail(to.email, to.full_name, 'Vous avez reçu des points', `<p>${from.full_name} vous a transféré ${points} points.</p>`);
+      await sendEmail(
+        from.email,
+        from.full_name,
+        'Transfert de points envoyé',
+        premiumEmail({
+          title: 'Transfert de points envoyé',
+          preheader: `${points} points ont été envoyés à ${to.full_name}.`,
+          kicker: 'Transfert de points',
+          heading: 'Votre transfert de points est confirmé',
+          introHtml: `Bonjour <strong>${escEmail(from.full_name)}</strong>, le transfert a été enregistré.`,
+          bodyHtml: detailTable([
+            { label: 'Points envoyés', value: String(points), emphasize: true },
+            { label: 'Destinataire', value: escEmail(to.full_name) },
+            { label: 'Carte destinataire', value: escEmail(to.card_number) },
+            { label: 'Nouveau solde', value: `${updatedFrom.points_balance} points`, emphasize: true },
+          ]),
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Voir mon solde' },
+        })
+      );
+      await sendEmail(
+        to.email,
+        to.full_name,
+        'Vous avez reçu des points',
+        premiumEmail({
+          title: 'Vous avez reçu des points',
+          preheader: `${from.full_name} vous a transféré ${points} points.`,
+          kicker: 'Transfert de points',
+          heading: 'Des points ont été ajoutés à votre carte',
+          introHtml: `Bonjour <strong>${escEmail(to.full_name)}</strong>, un transfert de points vient d’être crédité.`,
+          bodyHtml: detailTable([
+            { label: 'Points reçus', value: `+${points}`, emphasize: true },
+            { label: 'Envoyé par', value: escEmail(from.full_name) },
+            { label: 'Carte', value: escEmail(to.card_number) },
+          ]),
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Voir mon solde' },
+        })
+      );
       return json({ pointsBalance: updatedFrom.points_balance });
     }
 
@@ -666,11 +732,28 @@ Deno.serve(async (req) => {
         email,
         name,
         'Vos informations CHREOL EMPIRE',
-        `<p>Bonjour ${name},</p>
-         <p>Voici les informations retrouvées pour votre compte.</p>
-         <p>${profile ? `<strong>Compte :</strong> #${profile.member_number}<br/><strong>Téléphone :</strong> ${profile.phone}<br/>` : ''}
-         ${card ? `<strong>Carte :</strong> ${card.card_number}<br/><strong>Inscription :</strong> ${new Date(card.created_at).toLocaleDateString('fr-FR')}` : ''}</p>
-         <p>Le solde de points se consulte dans l’espace client.</p>`
+        premiumEmail({
+          title: 'Vos informations CHREOL EMPIRE',
+          preheader: 'Voici les informations retrouvées pour votre compte.',
+          kicker: 'Récupération de compte',
+          heading: 'Vos informations ont été retrouvées',
+          introHtml: `Bonjour <strong>${escEmail(name)}</strong>, voici les éléments associés à cet email. Le solde de points se consulte uniquement dans l’espace client.`,
+          bodyHtml: detailTable([
+            ...(profile
+              ? [
+                  { label: 'Compte', value: `#${escEmail(profile.member_number)}`, emphasize: true },
+                  { label: 'Téléphone', value: escEmail(profile.phone) },
+                ]
+              : []),
+            ...(card
+              ? [
+                  { label: 'Carte', value: escEmail(card.card_number), emphasize: true },
+                  { label: 'Inscription', value: escEmail(new Date(card.created_at).toLocaleDateString('fr-FR')) },
+                ]
+              : []),
+          ]),
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
+        })
       );
       return json({ ok: true });
     }
@@ -842,7 +925,20 @@ Deno.serve(async (req) => {
         card.email,
         card.full_name,
         `Votre carte fidélité ${card.card_number}`,
-        `<p>Bonjour ${card.full_name},</p><p>Numéro de carte : <strong>${card.card_number}</strong></p><p>Téléphone : ${card.phone}<br/>Email : ${card.email}</p><p>Solde actuel : ${card.points_balance} points.</p>`
+        premiumEmail({
+          title: `Carte fidélité ${card.card_number}`,
+          preheader: `Rappel de votre carte ${card.card_number}.`,
+          kicker: 'Carte de fidélité',
+          heading: 'Rappel de votre carte de fidélité',
+          introHtml: `Bonjour <strong>${escEmail(card.full_name)}</strong>, voici le rappel de votre carte. Le solde ci-dessous est celui enregistré au moment de l’envoi.`,
+          bodyHtml: detailTable([
+            { label: 'Numéro de carte', value: escEmail(card.card_number), emphasize: true },
+            { label: 'Téléphone', value: escEmail(card.phone) },
+            { label: 'Email', value: escEmail(card.email) },
+            { label: 'Solde', value: `${card.points_balance} points`, emphasize: true },
+          ]),
+          cta: { href: 'https://send.chreolempire.com/client', label: 'Ouvrir mon espace client' },
+        })
       );
       return json({ ok: true });
     }
