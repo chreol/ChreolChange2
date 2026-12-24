@@ -2266,6 +2266,9 @@ export class ReceiptAdminPage {
         if (!key) return;
         this.overviewAcctFilter = key;
         rerenderPeriodViews();
+        if (key === 'MARGINS') {
+          this.root.querySelector('#margin-graph-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
       });
     });
 

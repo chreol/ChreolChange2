@@ -9,6 +9,7 @@ export interface ServiceFinancialSummary {
   grossEur: number;
   commissionEur: number;
   netEur: number;
+  marginEur: number;
 }
 
 export interface FinancialReport {
@@ -184,6 +185,7 @@ export function computeFinancialReport(rows: SupabaseReceiptRow[]): FinancialRep
       grossEur: 0,
       commissionEur: 0,
       netEur: 0,
+      marginEur: 0,
     });
   }
 
@@ -201,11 +203,13 @@ export function computeFinancialReport(rows: SupabaseReceiptRow[]): FinancialRep
     const gross = Number(row.amount_eur) || 0;
     const comm = Number(row.commission) || 0;
     const net = Number(row.net_amount) || 0;
+    const margin = Number(row.margin_eur) || 0;
 
     bucket.count += 1;
     bucket.grossEur = Number((bucket.grossEur + gross).toFixed(2));
     bucket.commissionEur = Number((bucket.commissionEur + comm).toFixed(2));
     bucket.netEur = Number((bucket.netEur + net).toFixed(2));
+    bucket.marginEur = Number((bucket.marginEur + margin).toFixed(2));
 
     totalCount += 1;
     totalGross += gross;

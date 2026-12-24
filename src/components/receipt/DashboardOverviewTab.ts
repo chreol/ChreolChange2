@@ -208,6 +208,23 @@ export function renderDashboardOverviewTab(
     color: s.color,
   }));
 
+  const marginAdjustmentEur = rows
+    .filter((row) => row.status !== 'ANNULE' && row.is_accounting_only && row.adjustment_type === 'MARGIN')
+    .reduce((sum, row) => sum + Math.abs(Number(row.adjustment_amount_eur) || 0), 0);
+  const marginSlices: DonutSlice[] = [
+    ...byService.map((s) => ({
+      label: s.shortLabel,
+      value: Math.max(0, s.marginEur),
+      color: s.color,
+    })),
+    {
+      label: 'Ajustements',
+      value: marginAdjustmentEur,
+      color: '#C59A4A',
+    },
+  ];
+  const marginRows = filterRowsByAccountingKey(rows, 'MARGINS');
+
   // Calcul du secteur N°1 en commissions
   const sortedByComm = [...byService].sort((a, b) => b.commissionEur - a.commissionEur);
   const topSector = sortedByComm[0];
@@ -443,8 +460,8 @@ export function renderDashboardOverviewTab(
           }
         </div>
 
-        <!-- 2 Graphes Donut : Argent passé entre vos mains & Commissions dégagées -->
-        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- 3 Graphes Donut : Brut, Commissions, Marges -->
+        <div class="grid grid-cols-1 xl:grid-cols-3 gap-5">
           <!-- Donut 1 : Volumes Bruts par service -->
           <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
             <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
@@ -503,7 +520,108 @@ export function renderDashboardOverviewTab(
               </div>
             </div>
           </div>
+
+          <!-- Donut 3 : Marges dégagées -->
+          <button
+            type="button"
+            data-acct-filter="${acctFilter === 'MARGINS' ? 'ALL' : 'MARGINS'}"
+            class="text-left rounded-2xl border p-5 shadow-xl cursor-pointer transition-all ${
+              acctFilter === 'MARGINS' ? 'border-amber-400 bg-amber-500/10' : 'border-[#27272A] bg-[#141418] hover:border-amber-400/60'
+            }"
+          >
+            <div class="flex items-center justify-between border-b border-[#27272A] pb-3 mb-4">
+              <div>
+                <h2 class="text-sm font-bold text-white">Marges dégagées</h2>
+                <p class="text-xs text-zinc-400">Cliquez pour afficher la liste des marges</p>
+              </div>
+              <span class="text-sm font-extrabold ${acct.marginsTotalEur >= 0 ? 'text-amber-400' : 'text-red-400'}">${acct.marginsTotalEur >= 0 ? '+' : ''}${fmtEur(acct.marginsTotalEur)}</span>
+            </div>
+            <div class="flex flex-col sm:flex-row xl:flex-col items-center gap-5">
+              ${buildDonutSvg(marginSlices, `${acct.marginsTotalEur.toFixed(0)} €`, 'marges')}
+              <div class="flex-1 w-full space-y-2">
+                ${byService
+                  .map(
+                    (s) => `
+                  <div class="flex items-center justify-between text-xs">
+                    <div class="flex items-center gap-2">
+                      <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${s.color};"></span>
+                      <span class="text-zinc-200 font-medium">${s.label}</span>
+                    </div>
+                    <span class="font-bold ${s.marginEur >= 0 ? 'text-amber-400' : 'text-red-400'} tabular-nums">${s.marginEur >= 0 ? '+' : ''}${fmtEur(s.marginEur)}</span>
+                  </div>`
+                  )
+                  .join('')}
+                <div class="flex items-center justify-between text-xs">
+                  <div class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:#C59A4A;"></span>
+                    <span class="text-zinc-200 font-medium">Ajustements de marge</span>
+                  </div>
+                  <span class="font-bold text-amber-400 tabular-nums">+${fmtEur(marginAdjustmentEur)}</span>
+                </div>
+                <div class="text-[11px] text-zinc-500">${acct.marginsCount} opération(s) avec marge</div>
+              </div>
+            </div>
+          </button>
         </div>
+
+        ${
+          acctFilter === 'MARGINS'
+            ? `
+          <div id="margin-graph-list" class="rounded-2xl border border-amber-400/40 bg-[#141418] p-5 shadow-xl overflow-x-auto">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h3 class="text-sm font-bold text-white">Liste des marges</h3>
+                <p class="text-xs text-zinc-400">${marginRows.length} opération(s) sur la période</p>
+              </div>
+              <button type="button" data-acct-filter="ALL" class="px-2.5 py-1 rounded-lg border border-zinc-600 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer">Fermer la liste</button>
+            </div>
+            ${
+              marginRows.length === 0
+                ? `<div class="text-xs text-zinc-500 py-3">Aucune marge enregistrée sur cette période.</div>`
+                : `<table class="w-full text-left border-collapse min-w-[560px] text-xs">
+                    <thead>
+                      <tr class="border-b border-[#27272A] text-[10px] uppercase text-zinc-400">
+                        <th class="py-2 pr-3">Date</th>
+                        <th class="py-2 px-2">N° / Lien</th>
+                        <th class="py-2 px-2">Bénéficiaire / Motif</th>
+                        <th class="py-2 px-2 text-right">Brut / Coût</th>
+                        <th class="py-2 pl-2 text-right">Marge</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[#27272A]">
+                      ${marginRows
+                        .map((r) => {
+                          const dt = new Date(r.created_at).toLocaleString('fr-FR');
+                          const ben = r.recipient_data?.recipientDisplayName ?? '—';
+                          const margin = r.is_accounting_only
+                            ? Math.abs(Number(r.adjustment_amount_eur) || 0)
+                            : Number(r.margin_eur) || 0;
+                          return `
+                            <tr>
+                              <td class="py-2 pr-3 text-zinc-400 whitespace-nowrap">${dt}</td>
+                              <td class="py-2 px-2 font-mono text-[#C59A4A] whitespace-nowrap">
+                                ${r.receipt_number}${r.linked_receipt_number ? ` <span class="text-zinc-500">(${r.linked_receipt_number})</span>` : ''}
+                              </td>
+                              <td class="py-2 px-2 text-zinc-200">
+                                ${ben}${r.adjustment_reason ? ` · <span class="text-zinc-400">${r.adjustment_reason}</span>` : ''}
+                              </td>
+                              <td class="py-2 px-2 text-right tabular-nums text-zinc-300">
+                                ${Number(r.amount_eur).toFixed(2)} €${r.actual_cost_eur != null ? ` (Coût ${Number(r.actual_cost_eur).toFixed(2)} €)` : ''}
+                              </td>
+                              <td class="py-2 pl-2 text-right tabular-nums font-bold ${margin >= 0 ? 'text-amber-400' : 'text-red-400'}">
+                                ${margin >= 0 ? '+' : ''}${fmtEur(margin)}
+                              </td>
+                            </tr>
+                          `;
+                        })
+                        .join('')}
+                    </tbody>
+                  </table>`
+            }
+          </div>
+        `
+            : ''
+        }
 
         <!-- Tableau récapitulatif détaillé A / B / C / D / E + Total -->
         <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl overflow-x-auto">
