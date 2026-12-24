@@ -24,6 +24,20 @@ import {
 } from '@/services/clientOrders';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
+import {
+  attachLoyaltyOrder,
+  claimLoyaltyOrders,
+  ensureLoyaltyCard,
+  fetchLoyaltyBalance,
+  lookupLoyaltyCard,
+  loyaltyQrDataUrl,
+  parseLoyaltyQr,
+  recoverLoyaltyAccount,
+  redeemLoyaltyEuros,
+  transferLoyaltyPoints,
+  type LoyaltyBalance,
+  type LoyaltyPublicCard,
+} from '@/services/loyalty';
 
 declare global {
   interface Window {
@@ -77,6 +91,11 @@ export class ClientPortal {
   private showSupportMsg = false;
   private regWantsEmail = false;
   private ordWantsEmail = false;
+  private clientTab: 'espace' | 'fidelite' | 'retrouver' | 'creer' = 'espace';
+  private loyalty: LoyaltyBalance | null = null;
+  private loyaltyQr = '';
+  private scannedCard: LoyaltyPublicCard | null = null;
+  private referralCode = '';
 
   // État indépendant des 3 cadres (Envoi / Retrait)
   private momoDir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
@@ -96,6 +115,9 @@ export class ClientPortal {
     this.ordWantsEmail = Boolean(this.profile?.wants_email_updates);
     const params = new URLSearchParams(window.location.search);
     this.trackQuery = params.get('order')?.trim() ?? '';
+    this.referralCode = params.get('ref')?.trim().toUpperCase() ?? '';
+    const tab = params.get('tab');
+    if (tab === 'fidelite' || tab === 'retrouver' || tab === 'creer') this.clientTab = tab;
     this.applyHashSelection(false);
   }
 
@@ -142,6 +164,7 @@ export class ClientPortal {
     if (this.trackQuery) {
       this.trackedOrder = await fetchOrderByNumber(this.trackQuery);
     }
+    await this.refreshLoyalty();
     this.render();
     this.bindEvents();
     this.initGoogleButton();
@@ -284,8 +307,11 @@ export class ClientPortal {
           </p>
         </div>
 
+        ${this.renderClientTabs()}
+        ${this.clientTab === 'espace' ? '' : this.renderClientExtraTab()}
+
         <!-- Ordre mobile : 1. Mon compte client | 2. Passer commande | 3. Suivre la commande -->
-        <div class="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+        <div class="${this.clientTab === 'espace' ? '' : 'hidden'} grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
           <!-- Suivre la commande (1er sur desktop, 3e sur mobile) -->
           <section class="order-3 lg:order-1 lg:col-span-12 space-y-4">
             <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -475,6 +501,7 @@ export class ClientPortal {
                   </div>
 
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
+                  ${this.loyaltyOrderFields(inputCls, labelCls)}
 
                   <button type="submit" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:brightness-105 cursor-pointer">
                     ${this.momoDir === 'ENVOI' ? '📱 Valider Envoi MoMo' : '📲 Valider Retrait MoMo'}
@@ -612,6 +639,7 @@ export class ClientPortal {
                   </div>
 
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
+                  ${this.loyaltyOrderFields(inputCls, labelCls)}
 
                   <button type="submit" class="w-full py-3 px-4 rounded-xl bg-white hover:bg-blue-50 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer">
                     ${this.paypalDir === 'ENVOI' ? '💳 Valider Envoi PayPal' : '💳 Valider Retrait PayPal'}
@@ -749,6 +777,7 @@ export class ClientPortal {
                   </div>
 
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
+                  ${this.loyaltyOrderFields(inputCls, labelCls)}
 
                   <button type="submit" class="w-full py-3 px-4 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer">
                     ${this.virementDir === 'ENVOI' ? '🏦 Valider Envoi Virement' : '🏦 Valider Retrait Virement'}
@@ -834,7 +863,7 @@ export class ClientPortal {
                                     <input id="reg-wants-email" type="checkbox" ${this.regWantsEmail ? 'checked' : ''} class="rounded border-amber-400/50 bg-[#050d1f] text-amber-400" />
                                     <span>Recevoir mes commandes par email (email obligatoire si coché)</span>
                                   </label>
-                                  <input id="reg-email" type="email" ${this.regWantsEmail ? 'required' : ''} placeholder="${this.regWantsEmail ? 'Email obligatoire *' : 'Email (optionnel)'}" class="${inputCls}" />
+                                  <input id="reg-email" type="email" required placeholder="Email obligatoire pour la carte fidélité *" class="${inputCls}" />
                                   <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / Code PIN (4+ car.) *" class="${inputCls}" />
                                   <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm cursor-pointer">
                                     ✨ Créer mon compte sans confirmation
@@ -1116,6 +1145,7 @@ export class ClientPortal {
                 if (authRes.profile) {
                   this.profile = authRes.profile;
                   this.ordWantsEmail = Boolean(authRes.profile.wants_email_updates);
+                  await this.refreshLoyalty();
                   this.orders = await fetchClientOrdersByClientId(authRes.profile.id);
                   this.render();
                   this.bindEvents();
@@ -1155,6 +1185,123 @@ export class ClientPortal {
   }
 
   private bindEvents(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-client-tab]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const tab = btn.dataset.clientTab;
+        if (tab === 'espace' || tab === 'fidelite' || tab === 'retrouver' || tab === 'creer') {
+          this.clientTab = tab;
+          if (tab === 'creer') this.authMode = 'register';
+          if (tab === 'fidelite') await this.refreshLoyalty();
+          this.render();
+          this.bindEvents();
+          this.initGoogleButton();
+          enhancePhoneInputs(this.root);
+        }
+      });
+    });
+
+    this.root.querySelector('#loyalty-recover-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = this.root.querySelector<HTMLInputElement>('#recover-email')?.value.trim() ?? '';
+      try {
+        await recoverLoyaltyAccount(email);
+        this.showToast('Informations envoyées par email.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Envoi impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-claim-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const res = await claimLoyaltyOrders({
+          cardNumber: this.root.querySelector<HTMLInputElement>('#claim-card')?.value.trim() || undefined,
+          phone: this.root.querySelector<HTMLInputElement>('#claim-phone')?.value.trim() ?? '',
+          email: this.root.querySelector<HTMLInputElement>('#claim-email')?.value.trim() ?? '',
+          orderNumber: this.root.querySelector<HTMLInputElement>('#claim-order')?.value.trim() || undefined,
+        });
+        this.showToast(`${res.claimed} commande(s) rattachée(s). Solde : ${res.pointsBalance} points.`);
+        await this.refreshLoyalty();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Réclamation impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-transfer-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.loyalty || !this.profile) return;
+      try {
+        await transferLoyaltyPoints({
+          fromCard: this.loyalty.card.cardNumber,
+          to: this.root.querySelector<HTMLInputElement>('#transfer-to')?.value.trim() ?? '',
+          points: Number(this.root.querySelector<HTMLInputElement>('#transfer-points')?.value ?? 0),
+          clientId: this.profile.id,
+          phone: this.profile.phone,
+          email: this.profile.email ?? undefined,
+        });
+        await this.refreshLoyalty();
+        this.render();
+        this.bindEvents();
+        this.showToast('Points transférés.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Transfert impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-scan-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = this.root.querySelector<HTMLInputElement>('#loyalty-scan-input')?.value ?? '';
+      const cardNumber = parseLoyaltyQr(raw);
+      if (!cardNumber) {
+        this.showToast('QR ou numéro de carte illisible.', 'error');
+        return;
+      }
+      try {
+        this.scannedCard = await lookupLoyaltyCard(cardNumber);
+        this.render();
+        this.bindEvents();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Carte introuvable', 'error');
+      }
+    });
+
+    this.root.querySelector<HTMLInputElement>('#loyalty-scan-file')?.addEventListener('change', async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file || !('BarcodeDetector' in window)) {
+        this.showToast('Collez le contenu du QR si le scan photo n’est pas disponible.', 'info');
+        return;
+      }
+      try {
+        const bitmap = await createImageBitmap(file);
+        const detector = new (window as unknown as { BarcodeDetector: new (opts: { formats: string[] }) => { detect: (src: ImageBitmap) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector({ formats: ['qr_code'] });
+        const codes = await detector.detect(bitmap);
+        const cardNumber = parseLoyaltyQr(codes[0]?.rawValue ?? '');
+        if (!cardNumber) throw new Error('QR illisible');
+        this.scannedCard = await lookupLoyaltyCard(cardNumber);
+        this.render();
+        this.bindEvents();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Scan impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-attach-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.scannedCard) return;
+      try {
+        await attachLoyaltyOrder({
+          orderNumber: this.root.querySelector<HTMLInputElement>('#attach-order')?.value.trim() ?? '',
+          cardNumber: this.scannedCard.cardNumber,
+          clientId: this.profile?.id,
+          phone: this.profile?.phone ?? this.scannedCard.phone,
+          email: this.profile?.email ?? this.scannedCard.email,
+        });
+        this.showToast('Carte rattachée à la commande.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Rattachement impossible', 'error');
+      }
+    });
+
     // Suivi commande
     this.root.querySelector('#track-order-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -1372,6 +1519,7 @@ export class ClientPortal {
         this.lastCreatedOrder = order;
         this.trackedOrder = order;
         this.trackQuery = order.order_number;
+        await this.applyLoyaltyToOrder(form, order.id, order.order_number);
         if (this.profile) {
           this.orders = await fetchClientOrdersByClientId(this.profile.id);
         }
@@ -1413,6 +1561,7 @@ export class ClientPortal {
           this.profile = res.profile;
           this.pendingGoogleToken = null;
           this.pendingGooglePreview = null;
+          await this.refreshLoyalty();
           this.orders = await fetchClientOrdersByClientId(res.profile.id);
           this.render();
           this.bindEvents();
@@ -1430,6 +1579,7 @@ export class ClientPortal {
       const password = this.root.querySelector<HTMLInputElement>('#login-pw')?.value ?? '';
       try {
         this.profile = await loginLocalClientAccount({ identifier, password });
+        await this.refreshLoyalty();
         this.orders = await fetchClientOrdersByClientId(this.profile.id);
         this.render();
         this.bindEvents();
@@ -1466,6 +1616,7 @@ export class ClientPortal {
           wantsEmailUpdates,
           password,
         });
+        await this.refreshLoyalty();
         this.ordWantsEmail = wantsEmailUpdates;
         this.orders = [];
         this.render();
@@ -1785,5 +1936,211 @@ export class ClientPortal {
 
     doc.save(`CHREOL_Historique_${this.exportPeriod}_${this.profile?.member_number ?? 'client'}.pdf`);
     this.showToast(`Historique PDF (${rows.length} ligne(s)) téléchargé !`);
+  }
+
+  private loyaltyOrderFields(inputCls: string, labelCls: string): string {
+    const card = this.loyalty?.card.cardNumber ?? '';
+    return `
+      <div class="rounded-xl border border-amber-400/30 bg-[#050d1f] p-3 space-y-2">
+        <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">Carte fidélité</div>
+        <div>
+          <label class="${labelCls}">Numéro de carte (optionnel)</label>
+          <input name="loyaltyCard" type="text" value="${esc(card)}" placeholder="CHL-50001" class="${inputCls} loyalty-card-input" />
+        </div>
+        <div>
+          <label class="${labelCls}">Frais offerts (€ entiers, 100 points = 1 €)</label>
+          <input name="loyaltyRedeem" type="number" min="0" step="1" value="0" class="${inputCls} loyalty-redeem-input" />
+        </div>
+      </div>
+    `;
+  }
+
+  private renderClientTabs(): string {
+    const tabs: Array<{ id: 'espace' | 'fidelite' | 'retrouver' | 'creer'; label: string }> = this.profile
+      ? [
+          { id: 'espace', label: 'Espace client' },
+          { id: 'fidelite', label: 'Fidélité' },
+          { id: 'retrouver', label: 'Réclamer des points' },
+        ]
+      : [
+          { id: 'espace', label: 'Espace client' },
+          { id: 'creer', label: 'Créer un compte' },
+          { id: 'fidelite', label: 'Fidélité' },
+          { id: 'retrouver', label: 'Retrouver mon compte' },
+        ];
+    return `
+      <div class="flex flex-wrap gap-2">
+        ${tabs
+          .map(
+            (tab) => `
+              <button type="button" data-client-tab="${tab.id}" class="px-3.5 py-2 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                this.clientTab === tab.id
+                  ? 'bg-amber-400 text-slate-950 border-amber-400'
+                  : 'bg-[#081229] text-blue-100 border-amber-400/30'
+              }">${tab.label}</button>
+            `
+          )
+          .join('')}
+      </div>
+    `;
+  }
+
+  private renderClientExtraTab(): string {
+    if (this.clientTab === 'creer') {
+      return `
+        <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/90 p-6 space-y-4">
+          <h2 class="text-lg font-extrabold text-white">Créer un compte</h2>
+          <p class="text-xs text-blue-100/75">Le téléphone est demandé aussi avec Google. L’email sert à retrouver la carte de fidélité.</p>
+          <div id="google-signin-btn" class="flex justify-center min-h-[42px]"></div>
+          <div id="google-error-box" class="hidden rounded-xl border border-red-400/50 bg-red-950/60 p-2.5 text-xs text-red-200"></div>
+          <form id="client-register-form" class="space-y-3">
+            <input id="reg-name" type="text" required placeholder="Nom complet *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
+            <input id="reg-phone" type="tel" required placeholder="Téléphone WhatsApp *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
+            <input id="reg-email" type="email" required placeholder="Email *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
+            <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / PIN *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
+            <input id="reg-wants-email" type="checkbox" class="hidden" checked />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer">Créer mon compte</button>
+          </form>
+        </div>
+      `;
+    }
+
+    if (this.clientTab === 'retrouver') {
+      return `
+        <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/90 p-6 space-y-4">
+          <h2 class="text-lg font-extrabold text-white">${this.profile ? 'Réclamer des points' : 'Retrouver mon compte'}</h2>
+          <form id="loyalty-recover-form" class="space-y-3">
+            <input id="recover-email" type="email" required placeholder="Email du compte ou de la carte" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm cursor-pointer">Renvoyer mes informations par email</button>
+          </form>
+          <form id="loyalty-claim-form" class="space-y-3 border-t border-white/10 pt-4">
+            <p class="text-xs text-blue-100/75">Commandes payées de moins de 30 jours. Autant de rattachements que nécessaire.</p>
+            <input id="claim-card" type="text" placeholder="Numéro de carte CHL-..." class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
+            <input id="claim-phone" type="tel" required placeholder="Téléphone" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
+            <input id="claim-email" type="email" required placeholder="Email" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
+            <input id="claim-order" type="text" placeholder="N° de commande (optionnel)" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer">Retrouver les transactions et attribuer les points</button>
+          </form>
+        </div>
+      `;
+    }
+
+    const card = this.loyalty?.card;
+    return `
+      <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/90 p-6 space-y-4">
+        <h2 class="text-lg font-extrabold text-white">Fidélité</h2>
+        <p class="text-xs text-blue-100/75">1 point par euro envoyé, commission exclue. 100 points = 1 € de frais offerts. Parrainage : 25 points dès 50 € payés.</p>
+        ${
+          card
+            ? `
+              <div class="grid grid-cols-1 md:grid-cols-[220px_1fr] gap-4 items-start">
+                ${this.loyaltyQr ? `<img src="${this.loyaltyQr}" alt="QR carte ${esc(card.cardNumber)}" class="w-[220px] h-[220px] rounded-xl bg-[#FAF6EE] p-2" />` : ''}
+                <div class="space-y-1 text-sm text-blue-50">
+                  <div class="text-xl font-mono font-extrabold text-amber-300">${esc(card.cardNumber)}</div>
+                  <div>${esc(card.firstName)} ${esc(card.lastName)}</div>
+                  <div>${esc(card.phone)} · ${esc(card.email)}</div>
+                  <div>Inscription : ${new Date(card.registeredAt).toLocaleDateString('fr-FR')}</div>
+                  <div class="text-2xl font-extrabold text-white pt-2">${this.loyalty?.pointsBalance ?? 0} points</div>
+                  <div class="text-emerald-300">${(this.loyalty?.euroValue ?? 0).toFixed(2)} € de frais offerts</div>
+                  <div class="text-xs text-blue-200/70">Lien de parrainage : client.html?ref=${esc(card.cardNumber)}</div>
+                </div>
+              </div>
+              <form id="loyalty-transfer-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <input id="transfer-to" type="text" required placeholder="Carte, téléphone ou email" class="rounded-xl border border-amber-400/30 bg-[#050d1f] px-3 py-2 text-sm text-white" />
+                <input id="transfer-points" type="number" min="100" step="100" required placeholder="Points (palier de 100)" class="rounded-xl border border-amber-400/30 bg-[#050d1f] px-3 py-2 text-sm text-white" />
+                <button type="submit" class="rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm cursor-pointer">Transférer</button>
+              </form>
+              <div class="text-xs text-blue-100/70">3 transferts de points maximum par mois.</div>
+              <div class="space-y-1">
+                ${(this.loyalty?.ledger ?? [])
+                  .map(
+                    (row) =>
+                      `<div class="flex justify-between text-xs text-blue-100 border-b border-white/5 py-1"><span>${esc(row.note || row.kind)}</span><strong>${row.points > 0 ? '+' : ''}${row.points}</strong></div>`
+                  )
+                  .join('')}
+              </div>
+            `
+            : `<p class="text-sm text-blue-100">Connectez-vous ou créez un compte pour afficher votre carte, votre QR et votre solde.</p>`
+        }
+        <form id="loyalty-scan-form" class="space-y-2 border-t border-white/10 pt-4">
+          <label class="text-xs font-bold text-amber-300">Scanner ou coller un QR / numéro de carte</label>
+          <input id="loyalty-scan-input" type="text" placeholder="CHL-50001 ou contenu du QR" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
+          <input id="loyalty-scan-file" type="file" accept="image/*" class="w-full text-xs text-blue-100" />
+          <button type="submit" class="px-4 py-2 rounded-xl bg-white text-slate-950 font-extrabold text-xs cursor-pointer">Lire la carte</button>
+        </form>
+        ${
+          this.scannedCard
+            ? `<div class="rounded-xl border border-emerald-400/30 p-3 text-sm text-blue-50">
+                <div class="font-mono font-extrabold text-amber-300">${esc(this.scannedCard.cardNumber)}</div>
+                <div>${esc(this.scannedCard.firstName)} ${esc(this.scannedCard.lastName)}</div>
+                <div>${esc(this.scannedCard.phone)} · ${esc(this.scannedCard.email)}</div>
+                <div>Inscription : ${new Date(this.scannedCard.registeredAt).toLocaleDateString('fr-FR')}</div>
+                <form id="loyalty-attach-form" class="mt-2 flex gap-2">
+                  <input id="attach-order" type="text" required placeholder="N° commande" class="flex-1 rounded-xl border border-amber-400/30 bg-[#050d1f] px-3 py-2 text-sm text-white" />
+                  <button type="submit" class="px-3 py-2 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer">Rattacher</button>
+                </form>
+              </div>`
+            : ''
+        }
+      </div>
+    `;
+  }
+
+  private async refreshLoyalty(): Promise<void> {
+    if (!this.profile?.email) {
+      this.loyalty = null;
+      this.loyaltyQr = '';
+      return;
+    }
+    try {
+      await this.syncLoyaltyCard();
+      this.loyalty = await fetchLoyaltyBalance({ clientId: this.profile.id, phone: this.profile.phone, email: this.profile.email });
+      this.loyaltyQr = await loyaltyQrDataUrl(this.loyalty.card);
+    } catch {
+      this.loyalty = null;
+      this.loyaltyQr = '';
+    }
+  }
+
+  private async syncLoyaltyCard(): Promise<void> {
+    if (!this.profile?.email || !this.profile.phone) return;
+    try {
+      await ensureLoyaltyCard({
+        clientId: this.profile.id,
+        fullName: this.profile.full_name,
+        phone: this.profile.phone,
+        email: this.profile.email,
+        referralCode: this.referralCode || undefined,
+      });
+    } catch {
+      // La carte sera créée dès que le service fidélité et la migration seront disponibles.
+    }
+  }
+
+  private async applyLoyaltyToOrder(form: HTMLFormElement, orderId: string, orderNumber: string): Promise<void> {
+    const cardNumber = form.querySelector<HTMLInputElement>('[name="loyaltyCard"]')?.value.trim() ?? '';
+    const euros = Math.floor(Number(form.querySelector<HTMLInputElement>('[name="loyaltyRedeem"]')?.value ?? 0));
+    if (!cardNumber) return;
+    try {
+      await attachLoyaltyOrder({
+        orderNumber,
+        cardNumber,
+        clientId: this.profile?.id,
+        phone: this.profile?.phone,
+        email: this.profile?.email ?? undefined,
+      });
+      if (euros > 0) {
+        await redeemLoyaltyEuros({
+          orderId,
+          euros,
+          cardNumber,
+          clientId: this.profile?.id,
+          phone: this.profile?.phone,
+          email: this.profile?.email ?? undefined,
+        });
+      }
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : 'Carte fidélité non rattachée', 'error');
+    }
   }
 }

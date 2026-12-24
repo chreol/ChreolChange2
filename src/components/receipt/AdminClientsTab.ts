@@ -74,6 +74,12 @@ export function renderAdminClientsTab(
           </div>
         </div>
 
+        <form id="loyalty-admin-search" class="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+          <input id="loyalty-admin-query" type="text" placeholder="Carte perdue : nom, téléphone, email ou n° CHL" class="rounded-xl border border-[#C59A4A]/35 bg-[#0e0b09] px-3.5 py-2 text-sm text-[#FAF6EE] placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none" />
+          <button type="submit" class="px-4 py-2 rounded-xl bg-[#C59A4A] text-[#171310] text-xs font-extrabold cursor-pointer">Retrouver la carte</button>
+        </form>
+        <div id="loyalty-admin-results" class="space-y-2"></div>
+
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
             id="clients-search-input"

@@ -136,19 +136,28 @@ export async function registerLocalClientAccount(input: {
   }
 
   const passwordHash = await sha256Hex(input.password.trim());
+  if (!email) {
+    throw new Error('Adresse email obligatoire pour créer le compte et la carte de fidélité.');
+  }
 
-  const { data, error } = await client
+  const profileInsert = {
+    full_name: input.fullName.trim(),
+    phone,
+    email,
+    wants_email_updates: input.wantsEmailUpdates,
+    auth_provider: 'local' as const,
+    password_hash: passwordHash,
+  };
+  let { data, error } = await client
     .from('client_profiles')
-    .insert({
-      full_name: input.fullName.trim(),
-      phone,
-      email,
-      wants_email_updates: input.wantsEmailUpdates,
-      auth_provider: 'local',
-      password_hash: passwordHash,
-    })
+    .insert({ ...profileInsert, phone_digits: phone.replace(/\D/g, '') })
     .select(PROFILE_COLUMNS)
     .single<ClientProfile>();
+  if (error?.message?.includes('phone_digits')) {
+    const retry = await client.from('client_profiles').insert(profileInsert).select(PROFILE_COLUMNS).single<ClientProfile>();
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error || !data) {
     const msg = error?.message ?? '';
@@ -176,6 +185,21 @@ export async function registerLocalClientAccount(input: {
   return data;
 }
 
+function phoneDigits(value: string): string {
+  return value.replace(/\D/g, '');
+}
+
+function phoneLookupValues(identifier: string): string[] {
+  const raw = identifier.trim();
+  const digits = phoneDigits(raw);
+  const values = new Set<string>([raw, digits, digits ? `+${digits}` : '']);
+  if (digits && !digits.startsWith('237') && digits.length <= 10) {
+    values.add(`237${digits}`);
+    values.add(`+237${digits}`);
+  }
+  return [...values].filter(Boolean);
+}
+
 export async function loginLocalClientAccount(input: {
   identifier: string;
   password: string;
@@ -185,24 +209,61 @@ export async function loginLocalClientAccount(input: {
 
   const idVal = input.identifier.trim();
   const passwordHash = await sha256Hex(input.password.trim());
+  const columns = `${PROFILE_COLUMNS}, password_hash`;
 
-  const { data, error } = await client
-    .from('client_profiles')
-    .select(`${PROFILE_COLUMNS}, password_hash`)
-    .or(`phone.eq.${idVal},email.eq.${idVal.toLowerCase()}`)
-    .limit(1)
-    .maybeSingle<ClientProfile & { password_hash?: string | null }>();
-
-  if (error) {
-    throw new Error(`Erreur connexion : ${error.message}`);
+  let data: (ClientProfile & { password_hash?: string | null }) | null = null;
+  if (idVal.includes('@')) {
+    const found = await client
+      .from('client_profiles')
+      .select(columns)
+      .eq('email', idVal.toLowerCase())
+      .limit(1)
+      .maybeSingle<ClientProfile & { password_hash?: string | null }>();
+    if (found.error) throw new Error(`Erreur connexion : ${found.error.message}`);
+    data = found.data;
+  } else {
+    const digits = phoneDigits(idVal);
+    const byDigits = await client
+      .from('client_profiles')
+      .select(columns)
+      .eq('phone_digits', digits)
+      .limit(1)
+      .maybeSingle<ClientProfile & { password_hash?: string | null }>();
+    if (!byDigits.error && byDigits.data) {
+      data = byDigits.data;
+    } else {
+      const found = await client
+        .from('client_profiles')
+        .select(columns)
+        .in('phone', phoneLookupValues(idVal))
+        .limit(1)
+        .maybeSingle<ClientProfile & { password_hash?: string | null }>();
+      if (found.error) throw new Error(`Erreur connexion : ${found.error.message}`);
+      data = found.data;
+      if (!data && digits.length >= 8) {
+        const listed = await client
+          .from('client_profiles')
+          .select(columns)
+          .limit(500);
+        if (listed.error) throw new Error(`Erreur connexion : ${listed.error.message}`);
+        data =
+          ((listed.data ?? []) as Array<ClientProfile & { password_hash?: string | null }>).find(
+            (row) => phoneDigits(row.phone).endsWith(digits) || digits.endsWith(phoneDigits(row.phone))
+          ) ?? null;
+      }
+    }
   }
+
   if (!data) {
     throw new Error('Compte introuvable (vérifiez votre téléphone ou email).');
   }
   if (data.is_blocked) {
     throw new Error('Votre compte a été suspendu par l’administrateur. Contactez le support.');
   }
-  if (data.password_hash && data.password_hash !== passwordHash) {
+  if (!data.password_hash) {
+    throw new Error('Ce compte se connecte avec Google. Utilisez « Continuer avec Google ».');
+  }
+  if (data.password_hash !== passwordHash) {
     throw new Error('Mot de passe incorrect.');
   }
 
@@ -549,6 +610,8 @@ export async function updateClientOrderStatus(
       body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated' },
     })
     .catch(() => undefined);
+
+  await client.functions.invoke('loyalty', { body: { action: 'credit_status', orderId: data.id } }).catch(() => undefined);
 
   return data;
 }

@@ -1714,6 +1714,44 @@ export class ReceiptAdminPage {
       this.showToast('Liste des inscrits actualisée !', 'info');
     });
 
+    this.root.querySelector('#loyalty-admin-search')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const query = this.root.querySelector<HTMLInputElement>('#loyalty-admin-query')?.value.trim() ?? '';
+      const box = this.root.querySelector('#loyalty-admin-results');
+      if (!box) return;
+      box.innerHTML = '<div class="text-xs text-[#E8D8B8]/70">Recherche…</div>';
+      try {
+        const { adminSearchLoyalty, adminResendLoyaltyCard } = await import('@/services/loyalty');
+        const results = await adminSearchLoyalty(query);
+        box.innerHTML = results.length
+          ? results
+              .map(
+                (card) => `
+                  <div class="rounded-xl border border-[#C59A4A]/30 bg-[#0e0b09] p-3 text-xs text-[#E8D8B8] space-y-1">
+                    <div class="font-mono font-extrabold text-[#C59A4A]">${card.cardNumber} · ${card.pointsBalance} points</div>
+                    <div>${card.firstName} ${card.lastName} · ${card.phone} · ${card.email}</div>
+                    <div>Inscription : ${new Date(card.registeredAt).toLocaleDateString('fr-FR')}</div>
+                    <div>${card.orders.length} transaction(s) liée(s)</div>
+                    <button type="button" data-loyalty-resend="${card.cardNumber}" class="mt-1 px-2.5 py-1 rounded-lg border border-[#C59A4A]/40 text-[#C59A4A] font-bold cursor-pointer">Renvoyer par email</button>
+                  </div>`
+              )
+              .join('')
+          : '<div class="text-xs text-[#E8D8B8]/70">Aucune carte trouvée.</div>';
+        box.querySelectorAll<HTMLButtonElement>('[data-loyalty-resend]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            try {
+              await adminResendLoyaltyCard(btn.dataset.loyaltyResend ?? '');
+              this.showToast('Carte renvoyée par email.', 'success');
+            } catch (err) {
+              this.showToast(err instanceof Error ? err.message : 'Envoi impossible', 'error');
+            }
+          });
+        });
+      } catch (err) {
+        box.innerHTML = `<div class="text-xs text-red-300">${err instanceof Error ? err.message : 'Recherche impossible'}</div>`;
+      }
+    });
+
     this.root.querySelector<HTMLInputElement>('#clients-search-input')?.addEventListener('input', (e) => {
       this.clientsFilter.search = (e.target as HTMLInputElement).value;
       refreshClientsView();
