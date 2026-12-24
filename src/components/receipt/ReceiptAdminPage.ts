@@ -107,13 +107,30 @@ import {
 } from '@/services/clientOrders';
 import { renderAdminOrdersTab, type OrdersFilter } from '@/components/receipt/AdminOrdersTab';
 import { renderAdminClientsTab, type ClientsTabFilter } from '@/components/receipt/AdminClientsTab';
+import { renderAdminLoyaltyTab } from '@/components/receipt/AdminLoyaltyTab';
+import {
+  adminAdjustLoyaltyPoints,
+  adminAttachLoyaltyOrder,
+  adminDeleteLoyaltyCard,
+  adminGetLoyaltyCard,
+  adminListLoyalty,
+  adminResendLoyaltyCard,
+  adminSetLoyaltyCardActive,
+  adminSetLoyaltyCardBlocked,
+  adminUpdateLoyaltyCard,
+  decodeLoyaltyQrFromFile,
+  decodeLoyaltyQrFromVideo,
+  parseLoyaltyQr,
+  type LoyaltyAdminAccount,
+  type LoyaltyAdminCard,
+} from '@/services/loyalty';
 import {
   buildChatThreads,
   countUnreadMessages,
   renderAdminMessagingTab,
 } from '@/components/receipt/AdminMessagingTab';
 
-type AdminTab = 'overview' | 'orders' | 'clients' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'fidelite' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -172,6 +189,14 @@ export class ReceiptAdminPage {
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
   private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
   private editingClientId: string | null = null;
+  private loyaltyQuery = '';
+  private loyaltyCards: LoyaltyAdminCard[] = [];
+  private loyaltyAccounts: LoyaltyAdminAccount[] = [];
+  private loyaltyAccountsWithoutCard: LoyaltyAdminAccount[] = [];
+  private loyaltySelected: LoyaltyAdminCard | null = null;
+  private loyaltyLoading = false;
+  private loyaltyScanMessage = '';
+  private loyaltyCamera: MediaStream | null = null;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -487,6 +512,10 @@ export class ReceiptAdminPage {
         title: 'Clients Inscrits (#50001+)',
         subtitle: 'Gestion complète des comptes clients : modifier, bloquer, changer mot de passe ou supprimer.',
       },
+      fidelite: {
+        title: 'FIDELITE',
+        subtitle: 'Cartes, comptes, points, bonus, scan QR, rattachement, modification et suppression.',
+      },
       facturier: {
         title: 'Facturier Envoi (EUR → Afrique)',
         subtitle: 'Mobile Money, Virement Bancaire et PayPal avec aperçu 440px et export HD.',
@@ -546,6 +575,10 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="clients" class="${sideItemCls('clients')}">
                 <span>👥 Inscrits</span>
                 <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>
+              </button>
+              <button type="button" data-admin-tab="fidelite" class="${sideItemCls('fidelite')}">
+                <span>FIDELITE</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCards.length}</span>
               </button>
               <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
                 <span>📝 Facturier Envoi</span>
@@ -645,6 +678,7 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
               <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
               <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
+              <button type="button" data-admin-tab="fidelite" class="${topTabCls('fidelite')}">FIDELITE</button>
               <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
               <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
               <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
@@ -675,6 +709,21 @@ export class ReceiptAdminPage {
           <section class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="clients-tab-slot" class="${this.animateTabTransition && this.activeTab === 'clients' ? 'admin-stagger' : ''}">
               ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
+            </div>
+          </section>
+
+          <!-- Onglet FIDELITE -->
+          <section class="${this.activeTab === 'fidelite' ? viewAnimCls('fidelite') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="loyalty-tab-slot" class="${this.animateTabTransition && this.activeTab === 'fidelite' ? 'admin-stagger' : ''}">
+              ${renderAdminLoyaltyTab({
+                query: this.loyaltyQuery,
+                cards: this.loyaltyCards,
+                accounts: this.loyaltyAccounts,
+                accountsWithoutCard: this.loyaltyAccountsWithoutCard,
+                selected: this.loyaltySelected,
+                loading: this.loyaltyLoading,
+                scanMessage: this.loyaltyScanMessage,
+              })}
             </div>
           </section>
 
@@ -1169,10 +1218,12 @@ export class ReceiptAdminPage {
           ? { left: currentTopBtn.offsetLeft, width: currentTopBtn.offsetWidth }
           : null;
         this.animateTabTransition = true;
+        if (this.activeTab === 'fidelite' && tab !== 'fidelite') this.stopLoyaltyCamera();
         this.activeTab = tab;
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
+        if (tab === 'fidelite') void this.refreshLoyaltyAdmin();
       });
     });
 
@@ -1494,6 +1545,7 @@ export class ReceiptAdminPage {
 
     this.bindOrdersEvents();
     this.bindClientsEvents();
+    this.bindLoyaltyEvents();
     this.bindMessagesEvents();
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
@@ -1714,44 +1766,6 @@ export class ReceiptAdminPage {
       this.showToast('Liste des inscrits actualisée !', 'info');
     });
 
-    this.root.querySelector('#loyalty-admin-search')?.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const query = this.root.querySelector<HTMLInputElement>('#loyalty-admin-query')?.value.trim() ?? '';
-      const box = this.root.querySelector('#loyalty-admin-results');
-      if (!box) return;
-      box.innerHTML = '<div class="text-xs text-[#E8D8B8]/70">Recherche…</div>';
-      try {
-        const { adminSearchLoyalty, adminResendLoyaltyCard } = await import('@/services/loyalty');
-        const results = await adminSearchLoyalty(query);
-        box.innerHTML = results.length
-          ? results
-              .map(
-                (card) => `
-                  <div class="rounded-xl border border-[#C59A4A]/30 bg-[#0e0b09] p-3 text-xs text-[#E8D8B8] space-y-1">
-                    <div class="font-mono font-extrabold text-[#C59A4A]">${card.cardNumber} · ${card.pointsBalance} points</div>
-                    <div>${card.firstName} ${card.lastName} · ${card.phone} · ${card.email}</div>
-                    <div>Inscription : ${new Date(card.registeredAt).toLocaleDateString('fr-FR')}</div>
-                    <div>${card.orders.length} transaction(s) liée(s)</div>
-                    <button type="button" data-loyalty-resend="${card.cardNumber}" class="mt-1 px-2.5 py-1 rounded-lg border border-[#C59A4A]/40 text-[#C59A4A] font-bold cursor-pointer">Renvoyer par email</button>
-                  </div>`
-              )
-              .join('')
-          : '<div class="text-xs text-[#E8D8B8]/70">Aucune carte trouvée.</div>';
-        box.querySelectorAll<HTMLButtonElement>('[data-loyalty-resend]').forEach((btn) => {
-          btn.addEventListener('click', async () => {
-            try {
-              await adminResendLoyaltyCard(btn.dataset.loyaltyResend ?? '');
-              this.showToast('Carte renvoyée par email.', 'success');
-            } catch (err) {
-              this.showToast(err instanceof Error ? err.message : 'Envoi impossible', 'error');
-            }
-          });
-        });
-      } catch (err) {
-        box.innerHTML = `<div class="text-xs text-red-300">${err instanceof Error ? err.message : 'Recherche impossible'}</div>`;
-      }
-    });
-
     this.root.querySelector<HTMLInputElement>('#clients-search-input')?.addEventListener('input', (e) => {
       this.clientsFilter.search = (e.target as HTMLInputElement).value;
       refreshClientsView();
@@ -1839,6 +1853,269 @@ export class ReceiptAdminPage {
           this.showToast(err instanceof Error ? err.message : 'Erreur suppression compte', 'error');
         }
       });
+    });
+  }
+
+  private stopLoyaltyCamera(): void {
+    this.loyaltyCamera?.getTracks().forEach((track) => track.stop());
+    this.loyaltyCamera = null;
+    const video = this.root.querySelector<HTMLVideoElement>('#loyalty-admin-camera');
+    if (video) {
+      video.srcObject = null;
+      video.classList.add('hidden');
+    }
+  }
+
+  private rerenderLoyaltyTab(): void {
+    const slot = this.root.querySelector('#loyalty-tab-slot');
+    if (!slot) return;
+    slot.innerHTML = renderAdminLoyaltyTab({
+      query: this.loyaltyQuery,
+      cards: this.loyaltyCards,
+      accounts: this.loyaltyAccounts,
+      accountsWithoutCard: this.loyaltyAccountsWithoutCard,
+      selected: this.loyaltySelected,
+      loading: this.loyaltyLoading,
+      scanMessage: this.loyaltyScanMessage,
+    });
+    this.bindLoyaltyEvents();
+  }
+
+  private async refreshLoyaltyAdmin(): Promise<void> {
+    this.loyaltyLoading = true;
+    this.rerenderLoyaltyTab();
+    try {
+      const data = await adminListLoyalty(this.loyaltyQuery);
+      this.loyaltyCards = data.results ?? [];
+      this.loyaltyAccounts = data.accounts ?? [];
+      this.loyaltyAccountsWithoutCard = data.accountsWithoutCard ?? [];
+      if (this.loyaltySelected) {
+        this.loyaltySelected =
+          this.loyaltyCards.find((card) => card.cardNumber === this.loyaltySelected?.cardNumber) ?? this.loyaltySelected;
+      }
+      this.loyaltyScanMessage = this.loyaltyScanMessage || '';
+    } catch (err) {
+      this.showToast(err instanceof Error ? err.message : 'Chargement fidélité impossible', 'error');
+    } finally {
+      this.loyaltyLoading = false;
+      this.rerenderLoyaltyTab();
+    }
+  }
+
+  private async openLoyaltyCard(cardNumber: string): Promise<void> {
+    this.loyaltySelected = await adminGetLoyaltyCard(cardNumber);
+    this.loyaltyScanMessage = `Carte lue : ${cardNumber}`;
+    this.rerenderLoyaltyTab();
+  }
+
+  private bindLoyaltyEvents(): void {
+    this.root.querySelector('#loyalty-admin-refresh')?.addEventListener('click', () => {
+      void this.refreshLoyaltyAdmin();
+    });
+
+    this.root.querySelector('#loyalty-admin-search')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.loyaltyQuery = this.root.querySelector<HTMLInputElement>('#loyalty-admin-query')?.value.trim() ?? '';
+      void this.refreshLoyaltyAdmin();
+    });
+
+    this.root.querySelector('#loyalty-admin-scan-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const raw = this.root.querySelector<HTMLInputElement>('#loyalty-admin-scan-input')?.value ?? '';
+      const cardNumber = parseLoyaltyQr(raw);
+      if (!cardNumber) {
+        this.showToast('QR ou numéro de carte illisible.', 'error');
+        return;
+      }
+      try {
+        await this.openLoyaltyCard(cardNumber);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Carte introuvable', 'error');
+      }
+    });
+
+    this.root.querySelector<HTMLInputElement>('#loyalty-admin-scan-file')?.addEventListener('change', async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      try {
+        const cardNumber = await decodeLoyaltyQrFromFile(file);
+        if (!cardNumber) throw new Error('QR illisible. Collez le contenu du QR.');
+        await this.openLoyaltyCard(cardNumber);
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Scan impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-camera-btn')?.addEventListener('click', async () => {
+      const video = this.root.querySelector<HTMLVideoElement>('#loyalty-admin-camera');
+      if (!video) return;
+      try {
+        this.stopLoyaltyCamera();
+        this.loyaltyCamera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = this.loyaltyCamera;
+        video.classList.remove('hidden');
+        await video.play();
+        const tick = async () => {
+          if (!this.loyaltyCamera || video.readyState < 2) {
+            if (this.loyaltyCamera) window.setTimeout(() => void tick(), 400);
+            return;
+          }
+          const cardNumber = await decodeLoyaltyQrFromVideo(video);
+          if (cardNumber) {
+            this.stopLoyaltyCamera();
+            await this.openLoyaltyCard(cardNumber);
+            return;
+          }
+          if (this.loyaltyCamera) window.setTimeout(() => void tick(), 400);
+        };
+        void tick();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Caméra indisponible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-camera-stop')?.addEventListener('click', () => {
+      this.stopLoyaltyCamera();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-open]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await this.openLoyaltyCard(btn.dataset.loyaltyOpen ?? '');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Carte introuvable', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-account]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cardNumber = btn.dataset.loyaltyAccount ?? '';
+        const query = btn.dataset.loyaltyAccountQuery ?? '';
+        try {
+          if (cardNumber) {
+            await this.openLoyaltyCard(cardNumber);
+            return;
+          }
+          this.loyaltyQuery = query;
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Compte sans carte lisible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelector('#loyalty-admin-adjust-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.loyaltySelected) return;
+      try {
+        this.loyaltySelected = await adminAdjustLoyaltyPoints({
+          cardNumber: this.loyaltySelected.cardNumber,
+          points: Number(this.root.querySelector<HTMLInputElement>('#loyalty-admin-adjust-points')?.value ?? 0),
+          note: this.root.querySelector<HTMLInputElement>('#loyalty-admin-adjust-note')?.value.trim(),
+        });
+        this.showToast('Points mis à jour.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Ajustement impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-bonus-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.loyaltySelected) return;
+      try {
+        this.loyaltySelected = await adminAdjustLoyaltyPoints({
+          cardNumber: this.loyaltySelected.cardNumber,
+          points: Number(this.root.querySelector<HTMLInputElement>('#loyalty-admin-bonus-points')?.value ?? 0),
+          note: this.root.querySelector<HTMLInputElement>('#loyalty-admin-bonus-note')?.value.trim(),
+          bonus: true,
+        });
+        this.showToast('Bonus attribué.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Bonus impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-attach-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.loyaltySelected) return;
+      try {
+        const card = await adminAttachLoyaltyOrder(
+          this.loyaltySelected.cardNumber,
+          this.root.querySelector<HTMLInputElement>('#loyalty-admin-order')?.value.trim() ?? ''
+        );
+        if (card) this.loyaltySelected = card;
+        this.showToast('Carte rattachée à la transaction.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Rattachement impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-edit-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.loyaltySelected) return;
+      try {
+        this.loyaltySelected = await adminUpdateLoyaltyCard({
+          cardNumber: this.loyaltySelected.cardNumber,
+          fullName: this.root.querySelector<HTMLInputElement>('#loyalty-admin-edit-name')?.value.trim() ?? '',
+          phone: this.root.querySelector<HTMLInputElement>('#loyalty-admin-edit-phone')?.value.trim() ?? '',
+          email: this.root.querySelector<HTMLInputElement>('#loyalty-admin-edit-email')?.value.trim() ?? '',
+        });
+        this.showToast('Carte modifiée.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Modification impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-toggle-block')?.addEventListener('click', async () => {
+      if (!this.loyaltySelected) return;
+      const nextBlocked = !this.loyaltySelected.cardBlocked;
+      try {
+        this.loyaltySelected = await adminSetLoyaltyCardBlocked(this.loyaltySelected.cardNumber, nextBlocked);
+        this.showToast(nextBlocked ? 'Carte bloquée.' : 'Carte débloquée.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Changement de blocage impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-toggle-active')?.addEventListener('click', async () => {
+      if (!this.loyaltySelected) return;
+      const nextActive = !this.loyaltySelected.cardActive;
+      try {
+        this.loyaltySelected = await adminSetLoyaltyCardActive(this.loyaltySelected.cardNumber, nextActive);
+        this.showToast(nextActive ? 'Carte réactivée.' : 'Carte désactivée.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Changement de statut impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-resend')?.addEventListener('click', async () => {
+      if (!this.loyaltySelected) return;
+      try {
+        await adminResendLoyaltyCard(this.loyaltySelected.cardNumber);
+        this.showToast('Carte renvoyée par email.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Envoi impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-admin-delete')?.addEventListener('click', async () => {
+      if (!this.loyaltySelected) return;
+      if (!window.confirm(`Supprimer définitivement la carte ${this.loyaltySelected.cardNumber} ?`)) return;
+      try {
+        await adminDeleteLoyaltyCard(this.loyaltySelected.cardNumber);
+        this.loyaltySelected = null;
+        this.showToast('Carte supprimée de la base.');
+        await this.refreshLoyaltyAdmin();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Suppression impossible', 'error');
+      }
     });
   }
 

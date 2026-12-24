@@ -25,15 +25,24 @@ import {
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 import {
+  applyLoyaltyReferral,
   attachLoyaltyOrder,
   claimLoyaltyOrders,
+  clearStoredReferralCode,
+  decodeLoyaltyQrFromFile,
+  decodeLoyaltyQrFromVideo,
+  downloadLoyaltyCard,
   ensureLoyaltyCard,
   fetchLoyaltyBalance,
   lookupLoyaltyCard,
   loyaltyQrDataUrl,
   parseLoyaltyQr,
+  readStoredReferralCode,
   recoverLoyaltyAccount,
   redeemLoyaltyEuros,
+  referralShareLink,
+  rememberReferralCode,
+  shareLoyaltyReferral,
   transferLoyaltyPoints,
   type LoyaltyBalance,
   type LoyaltyPublicCard,
@@ -96,6 +105,8 @@ export class ClientPortal {
   private loyaltyQr = '';
   private scannedCard: LoyaltyPublicCard | null = null;
   private referralCode = '';
+  private loyaltyError = '';
+  private loyaltyCamera: MediaStream | null = null;
 
   // État indépendant des 3 cadres (Envoi / Retrait)
   private momoDir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
@@ -115,9 +126,13 @@ export class ClientPortal {
     this.ordWantsEmail = Boolean(this.profile?.wants_email_updates);
     const params = new URLSearchParams(window.location.search);
     this.trackQuery = params.get('order')?.trim() ?? '';
-    this.referralCode = params.get('ref')?.trim().toUpperCase() ?? '';
+    const fromUrl = params.get('ref')?.trim() ?? '';
+    if (fromUrl) rememberReferralCode(fromUrl);
+    this.referralCode = (fromUrl || readStoredReferralCode()).toUpperCase();
+    if (this.referralCode) this.authMode = 'register';
     const tab = params.get('tab');
     if (tab === 'fidelite' || tab === 'retrouver' || tab === 'creer') this.clientTab = tab;
+    if (this.referralCode && !this.profile && this.clientTab === 'espace') this.clientTab = 'creer';
     this.applyHashSelection(false);
   }
 
@@ -275,6 +290,7 @@ export class ClientPortal {
   }
 
   private render(): void {
+    this.stopLoyaltyCamera();
     const inputCls =
       'w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white placeholder-blue-200/40 focus:border-amber-400 focus:outline-none';
     const labelCls = 'block text-xs font-bold uppercase tracking-wider text-blue-100/80 mb-1';
@@ -815,6 +831,7 @@ export class ClientPortal {
                               Dernière étape : indiquez votre numéro de téléphone WhatsApp pour finaliser votre compte.
                             </p>
                             <input id="google-phone-input" type="tel" required placeholder="+33612345678" class="${inputCls}" />
+                            ${this.referralFieldHtml(inputCls)}
                             <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm cursor-pointer">
                               Terminer mon inscription
                             </button>
@@ -868,6 +885,7 @@ export class ClientPortal {
                                     <span>Recevoir mes commandes par email (email obligatoire si coché)</span>
                                   </label>
                                   <input id="reg-email" type="email" required placeholder="Email obligatoire pour la carte fidélité *" class="${inputCls}" />
+                                  ${this.referralFieldHtml(inputCls)}
                                   <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / Code PIN (4+ car.) *" class="${inputCls}" />
                                   <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm cursor-pointer">
                                     ✨ Créer mon compte sans confirmation
@@ -1142,6 +1160,7 @@ export class ClientPortal {
                 if (authRes.needsPhone && authRes.googlePreview) {
                   this.pendingGoogleToken = res.credential;
                   this.pendingGooglePreview = authRes.googlePreview;
+                  this.clientTab = 'espace';
                   this.render();
                   this.bindEvents();
                   return;
@@ -1252,6 +1271,93 @@ export class ClientPortal {
       }
     });
 
+    this.root.querySelector('#loyalty-download-jpg')?.addEventListener('click', async () => {
+      if (!this.loyalty) return;
+      try {
+        await downloadLoyaltyCard(this.loyalty.card, 'jpg');
+        this.showToast('Carte JPG téléchargée.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Téléchargement impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-download-pdf')?.addEventListener('click', async () => {
+      if (!this.loyalty) return;
+      try {
+        await downloadLoyaltyCard(this.loyalty.card, 'pdf');
+        this.showToast('Carte PDF téléchargée.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Téléchargement impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-share-ref')?.addEventListener('click', async () => {
+      if (!this.loyalty) return;
+      try {
+        const mode = await shareLoyaltyReferral(this.loyalty.card.cardNumber);
+        this.showToast(mode === 'shared' ? 'Code de parrainage partagé.' : 'Lien de parrainage copié.');
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+        this.showToast(err instanceof Error ? err.message : 'Partage impossible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-promo-form')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!this.profile) return;
+      const referralCode = this.root.querySelector<HTMLInputElement>('#loyalty-promo-input')?.value.trim() ?? '';
+      try {
+        await applyLoyaltyReferral({
+          referralCode,
+          clientId: this.profile.id,
+          phone: this.profile.phone,
+          email: this.profile.email ?? undefined,
+        });
+        this.referralCode = '';
+        clearStoredReferralCode();
+        await this.refreshLoyalty();
+        this.render();
+        this.bindEvents();
+        this.showToast('Code promo enregistré. Les points seront versés au prochain transfert éligible.');
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Code promo refusé', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-camera-btn')?.addEventListener('click', async () => {
+      const video = this.root.querySelector<HTMLVideoElement>('#loyalty-camera');
+      if (!video) return;
+      try {
+        this.stopLoyaltyCamera();
+        this.loyaltyCamera = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = this.loyaltyCamera;
+        video.classList.remove('hidden');
+        await video.play();
+        const tick = async () => {
+          if (!this.loyaltyCamera || video.readyState < 2) {
+            if (this.loyaltyCamera) window.setTimeout(() => void tick(), 400);
+            return;
+          }
+          const cardNumber = await decodeLoyaltyQrFromVideo(video);
+          if (cardNumber) {
+            this.scannedCard = await lookupLoyaltyCard(cardNumber);
+            this.stopLoyaltyCamera();
+            this.render();
+            this.bindEvents();
+            return;
+          }
+          if (this.loyaltyCamera) window.setTimeout(() => void tick(), 400);
+        };
+        void tick();
+      } catch (err) {
+        this.showToast(err instanceof Error ? err.message : 'Caméra indisponible', 'error');
+      }
+    });
+
+    this.root.querySelector('#loyalty-camera-stop')?.addEventListener('click', () => {
+      this.stopLoyaltyCamera();
+    });
+
     this.root.querySelector('#loyalty-scan-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const raw = this.root.querySelector<HTMLInputElement>('#loyalty-scan-input')?.value ?? '';
@@ -1271,16 +1377,10 @@ export class ClientPortal {
 
     this.root.querySelector<HTMLInputElement>('#loyalty-scan-file')?.addEventListener('change', async (e) => {
       const file = (e.target as HTMLInputElement).files?.[0];
-      if (!file || !('BarcodeDetector' in window)) {
-        this.showToast('Collez le contenu du QR si le scan photo n’est pas disponible.', 'info');
-        return;
-      }
+      if (!file) return;
       try {
-        const bitmap = await createImageBitmap(file);
-        const detector = new (window as unknown as { BarcodeDetector: new (opts: { formats: string[] }) => { detect: (src: ImageBitmap) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector({ formats: ['qr_code'] });
-        const codes = await detector.detect(bitmap);
-        const cardNumber = parseLoyaltyQr(codes[0]?.rawValue ?? '');
-        if (!cardNumber) throw new Error('QR illisible');
+        const cardNumber = await decodeLoyaltyQrFromFile(file);
+        if (!cardNumber) throw new Error('QR illisible. Collez le contenu du QR si le scan photo n’est pas disponible.');
         this.scannedCard = await lookupLoyaltyCard(cardNumber);
         this.render();
         this.bindEvents();
@@ -1558,6 +1658,7 @@ export class ClientPortal {
     this.root.querySelector('#google-phone-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const phone = this.root.querySelector<HTMLInputElement>('#google-phone-input')?.value.trim() ?? '';
+      this.captureReferralFromForm();
       if (!this.pendingGoogleToken || !phone) return;
       try {
         const res = await authenticateWithGoogleIdToken(this.pendingGoogleToken, phone);
@@ -1612,6 +1713,7 @@ export class ClientPortal {
       const wantsEmailUpdates =
         this.root.querySelector<HTMLInputElement>('#reg-wants-email')?.checked ?? false;
       const password = this.root.querySelector<HTMLInputElement>('#reg-pw')?.value ?? '';
+      this.captureReferralFromForm();
       try {
         this.profile = await registerLocalClientAccount({
           fullName,
@@ -1625,7 +1727,10 @@ export class ClientPortal {
         this.orders = [];
         this.render();
         this.bindEvents();
-        this.showToast(`Compte #${this.profile.member_number ?? 50001} créé sans email de confirmation !`);
+        this.showToast(
+          this.loyaltyError || `Compte #${this.profile.member_number ?? 50001} créé sans email de confirmation !`,
+          this.loyaltyError ? 'error' : 'success'
+        );
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : 'Erreur inscription', 'error');
       }
@@ -1995,12 +2100,23 @@ export class ClientPortal {
         <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/90 p-6 space-y-4">
           <h2 class="text-lg font-extrabold text-white">Créer un compte</h2>
           <p class="text-xs text-blue-100/75">Le téléphone est demandé aussi avec Google. L’email sert à retrouver la carte de fidélité.</p>
-          <div id="google-signin-btn" class="flex justify-center min-h-[42px]"></div>
-          <div id="google-error-box" class="hidden rounded-xl border border-red-400/50 bg-red-950/60 p-2.5 text-xs text-red-200"></div>
-          <form id="client-register-form" class="space-y-3">
+          ${
+            this.pendingGoogleToken && this.pendingGooglePreview
+              ? `<form id="google-phone-form" class="rounded-xl border border-amber-400/50 bg-[#050d1f] p-4 space-y-3">
+                  <div class="text-sm font-bold text-amber-300">Bienvenue ${esc(this.pendingGooglePreview.name)} !</div>
+                  <p class="text-xs text-blue-100/80">Dernière étape : indiquez votre numéro de téléphone WhatsApp pour finaliser votre compte.</p>
+                  <input id="google-phone-input" type="tel" required placeholder="+33612345678" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
+                  ${this.referralFieldHtml('w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white')}
+                  <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm cursor-pointer">Terminer mon inscription</button>
+                </form>`
+              : `<div id="google-signin-btn" class="flex justify-center min-h-[42px]"></div>
+          <div id="google-error-box" class="hidden rounded-xl border border-red-400/50 bg-red-950/60 p-2.5 text-xs text-red-200"></div>`
+          }
+          <form id="client-register-form" class="space-y-3 ${this.pendingGoogleToken ? 'hidden' : ''}">
             <input id="reg-name" type="text" required placeholder="Nom complet *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
             <input id="reg-phone" type="tel" required placeholder="Téléphone WhatsApp *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
             <input id="reg-email" type="email" required placeholder="Email *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
+            ${this.referralFieldHtml('w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white')}
             <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / PIN *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
             <input id="reg-wants-email" type="checkbox" class="hidden" checked />
             <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer">Créer mon compte</button>
@@ -2044,17 +2160,45 @@ export class ClientPortal {
                   <div>${esc(card.firstName)} ${esc(card.lastName)}</div>
                   <div>${esc(card.phone)} · ${esc(card.email)}</div>
                   <div>Inscription : ${new Date(card.registeredAt).toLocaleDateString('fr-FR')}</div>
+                  ${
+                    this.loyalty?.cardBlocked || this.loyalty?.cardActive === false
+                      ? `<div class="text-xs text-red-300">${this.loyalty?.cardBlocked ? 'Cette carte est bloquée.' : 'Cette carte est désactivée.'} Les points, transferts et rattachements sont suspendus jusqu’à intervention de l’admin.</div>`
+                      : ''
+                  }
                   <div class="text-2xl font-extrabold text-white pt-2">${this.loyalty?.pointsBalance ?? 0} points</div>
                   <div class="text-emerald-300">${(this.loyalty?.euroValue ?? 0).toFixed(2)} € de frais offerts</div>
-                  <div class="text-xs text-blue-200/70">Lien de parrainage : client.html?ref=${esc(card.cardNumber)}</div>
+                  <div class="text-xs text-blue-200/70 break-all">Lien de parrainage : ${esc(referralShareLink(card.cardNumber))}</div>
+                  ${
+                    this.loyalty?.referredBy
+                      ? `<div class="text-xs text-emerald-300">Code promo enregistré : ${esc(this.loyalty.referredBy)}. Les 25 points du parrain seront versés au prochain transfert payé d’au moins 50 €.</div>`
+                      : ''
+                  }
+                  <div class="flex flex-wrap gap-2 pt-3">
+                    <button type="button" id="loyalty-download-jpg" class="px-3 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer">Télécharger JPG</button>
+                    <button type="button" id="loyalty-download-pdf" class="px-3 py-2 rounded-xl bg-white text-slate-950 text-xs font-extrabold cursor-pointer">Télécharger PDF</button>
+                    <button type="button" id="loyalty-share-ref" class="px-3 py-2 rounded-xl border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer">Partager le code</button>
+                  </div>
                 </div>
               </div>
-              <form id="loyalty-transfer-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              ${
+                this.loyalty?.canApplyReferral && !this.loyalty.cardBlocked && this.loyalty.cardActive !== false
+                  ? `<form id="loyalty-promo-form" class="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-2">
+                      <input id="loyalty-promo-input" type="text" required placeholder="Avez-vous un code promo de carte de fidélité ?" value="${esc(this.referralCode)}" class="rounded-xl border border-amber-400/30 bg-[#050d1f] px-3 py-2 text-sm text-white" />
+                      <button type="submit" class="px-4 py-2 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs cursor-pointer">Enregistrer le code</button>
+                    </form>
+                    <p class="text-xs text-blue-100/70">Le code n’est accepté qu’une fois. Les points du parrain sont versés au prochain transfert payé d’au moins 50 €.</p>`
+                  : ''
+              }
+              ${
+                this.loyalty?.cardBlocked || this.loyalty?.cardActive === false
+                  ? ''
+                  : `<form id="loyalty-transfer-form" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input id="transfer-to" type="text" required placeholder="Carte, téléphone ou email" class="rounded-xl border border-amber-400/30 bg-[#050d1f] px-3 py-2 text-sm text-white" />
                 <input id="transfer-points" type="number" min="100" step="100" required placeholder="Points (palier de 100)" class="rounded-xl border border-amber-400/30 bg-[#050d1f] px-3 py-2 text-sm text-white" />
                 <button type="submit" class="rounded-xl bg-amber-400 text-slate-950 font-extrabold text-sm cursor-pointer">Transférer</button>
               </form>
-              <div class="text-xs text-blue-100/70">3 transferts de points maximum par mois.</div>
+              <div class="text-xs text-blue-100/70">3 transferts de points maximum par mois.</div>`
+              }
               <div class="space-y-1">
                 ${(this.loyalty?.ledger ?? [])
                   .map(
@@ -2066,11 +2210,17 @@ export class ClientPortal {
             `
             : `<p class="text-sm text-blue-100">Connectez-vous ou créez un compte pour afficher votre carte, votre QR et votre solde.</p>`
         }
+        ${this.loyaltyError ? `<div class="text-xs text-red-300">${esc(this.loyaltyError)}</div>` : ''}
         <form id="loyalty-scan-form" class="space-y-2 border-t border-white/10 pt-4">
-          <label class="text-xs font-bold text-amber-300">Scanner ou coller un QR / numéro de carte</label>
+          <label class="text-xs font-bold text-amber-300">Lire une carte depuis le panneau</label>
           <input id="loyalty-scan-input" type="text" placeholder="CHL-50001 ou contenu du QR" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
           <input id="loyalty-scan-file" type="file" accept="image/*" class="w-full text-xs text-blue-100" />
-          <button type="submit" class="px-4 py-2 rounded-xl bg-white text-slate-950 font-extrabold text-xs cursor-pointer">Lire la carte</button>
+          <div class="flex flex-wrap gap-2">
+            <button type="submit" class="px-4 py-2 rounded-xl bg-white text-slate-950 font-extrabold text-xs cursor-pointer">Lire la carte</button>
+            <button type="button" id="loyalty-camera-btn" class="px-4 py-2 rounded-xl border border-amber-400/40 text-amber-300 font-extrabold text-xs cursor-pointer">Ouvrir la caméra</button>
+            <button type="button" id="loyalty-camera-stop" class="px-4 py-2 rounded-xl border border-red-400/40 text-red-300 font-extrabold text-xs cursor-pointer">Arrêter</button>
+          </div>
+          <video id="loyalty-camera" class="hidden w-full max-w-sm rounded-xl border border-amber-400/30 bg-black" playsinline muted></video>
         </form>
         ${
           this.scannedCard
@@ -2096,28 +2246,66 @@ export class ClientPortal {
       this.loyaltyQr = '';
       return;
     }
+    this.loyaltyError = '';
     try {
       await this.syncLoyaltyCard();
+      const referralWarning = this.loyaltyError;
       this.loyalty = await fetchLoyaltyBalance({ clientId: this.profile.id, phone: this.profile.phone, email: this.profile.email });
       this.loyaltyQr = await loyaltyQrDataUrl(this.loyalty.card);
-    } catch {
+      this.loyaltyError = referralWarning;
+    } catch (err) {
       this.loyalty = null;
       this.loyaltyQr = '';
+      this.loyaltyError = err instanceof Error ? err.message : 'Carte fidélité indisponible.';
     }
   }
 
   private async syncLoyaltyCard(): Promise<void> {
     if (!this.profile?.email || !this.profile.phone) return;
+    const payload = {
+      clientId: this.profile.id,
+      fullName: this.profile.full_name,
+      phone: this.profile.phone,
+      email: this.profile.email,
+    };
     try {
       await ensureLoyaltyCard({
-        clientId: this.profile.id,
-        fullName: this.profile.full_name,
-        phone: this.profile.phone,
-        email: this.profile.email,
+        ...payload,
         referralCode: this.referralCode || undefined,
       });
-    } catch {
-      // La carte sera créée dès que le service fidélité et la migration seront disponibles.
+      if (this.referralCode) {
+        this.referralCode = '';
+        clearStoredReferralCode();
+      }
+    } catch (err) {
+      this.loyaltyError = err instanceof Error ? err.message : 'Code promo refusé.';
+      await ensureLoyaltyCard(payload);
+    }
+  }
+
+  private referralFieldHtml(inputCls: string): string {
+    return `
+      <label class="block text-xs font-bold text-amber-200">Avez-vous un code promo de carte de fidélité ?</label>
+      <input type="text" class="loyalty-referral-input ${inputCls}" value="${esc(this.referralCode)}" placeholder="CHL-50001 (optionnel)" />
+    `;
+  }
+
+  private captureReferralFromForm(): void {
+    const fields = Array.from(this.root.querySelectorAll<HTMLInputElement>('.loyalty-referral-input'));
+    const filled = fields.map((el) => el.value.trim()).find(Boolean) ?? '';
+    if (filled) {
+      this.referralCode = filled.toUpperCase();
+      rememberReferralCode(this.referralCode);
+    }
+  }
+
+  private stopLoyaltyCamera(): void {
+    this.loyaltyCamera?.getTracks().forEach((track) => track.stop());
+    this.loyaltyCamera = null;
+    const video = this.root.querySelector<HTMLVideoElement>('#loyalty-camera');
+    if (video) {
+      video.srcObject = null;
+      video.classList.add('hidden');
     }
   }
 

@@ -27,6 +27,9 @@ interface CardRow {
   points_balance: number;
   referred_by: string | null;
   referral_rewarded: boolean;
+  referral_applied_at: string | null;
+  is_blocked: boolean;
+  is_active: boolean;
   created_at: string;
 }
 
@@ -146,10 +149,87 @@ async function findCard(
   return null;
 }
 
+function cardHoldReason(card: CardRow): string | null {
+  if (card.is_blocked) return 'Cette carte de fidélité est bloquée.';
+  if (card.is_active === false) return 'Cette carte de fidélité est désactivée.';
+  return null;
+}
+
 function ownerMatches(card: CardRow, phone?: string, email?: string): boolean {
   const phoneOk = phone ? digits(phone) === card.phone_digits || digits(phone).endsWith(card.phone_digits) || card.phone_digits.endsWith(digits(phone)) : false;
   const emailOk = email ? email.trim().toLowerCase() === card.email : false;
   return phoneOk || emailOk;
+}
+
+async function sha256Hex(value: string): Promise<string> {
+  const bytes = new TextEncoder().encode(value);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function requireAdmin(supabase: SupabaseClient, token: unknown): Promise<boolean> {
+  const raw = String(token ?? '').trim();
+  if (!raw) return false;
+  const tokenHash = await sha256Hex(raw);
+  const { data } = await supabase
+    .from('admin_sessions')
+    .select('id')
+    .eq('token_hash', tokenHash)
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle();
+  return Boolean(data);
+}
+
+function normalizeReferralCode(raw: string | undefined): string {
+  const text = String(raw ?? '').trim();
+  if (!text) return '';
+  if (/^CHL-/i.test(text)) return text.toUpperCase();
+  try {
+    const parsed = JSON.parse(text) as { carte?: string; cardNumber?: string };
+    return String(parsed.carte || parsed.cardNumber || '').trim().toUpperCase();
+  } catch {
+    return text.toUpperCase();
+  }
+}
+
+async function applyReferral(
+  supabase: SupabaseClient,
+  card: CardRow,
+  referralCode: string | undefined
+): Promise<CardRow> {
+  const code = normalizeReferralCode(referralCode);
+  if (!code) return card;
+  const hold = cardHoldReason(card);
+  if (hold) throw new Error(hold);
+  if (card.referred_by || card.referral_rewarded) {
+    throw new Error('Un code de parrainage est déjà enregistré sur cette carte.');
+  }
+  const referrer = await findCard(supabase, { cardNumber: code });
+  if (!referrer) throw new Error('Code de parrainage introuvable.');
+  if (
+    referrer.id === card.id ||
+    referrer.email === card.email ||
+    referrer.phone_digits === card.phone_digits ||
+    (referrer.client_id && card.client_id && referrer.client_id === card.client_id)
+  ) {
+    throw new Error('Vous ne pouvez pas utiliser votre propre carte comme parrain.');
+  }
+  const { data, error } = await supabase
+    .from('loyalty_cards')
+    .update({
+      referred_by: referrer.id,
+      referral_applied_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', card.id)
+    .is('referred_by', null)
+    .eq('referral_rewarded', false)
+    .select('*')
+    .single<CardRow>();
+  if (error || !data) throw new Error('Ce code de parrainage est déjà utilisé sur cette carte.');
+  return data;
 }
 
 async function ensureCard(
@@ -168,11 +248,29 @@ async function ensureCard(
     email: input.email,
   });
   if (existing) {
+    const byEmail = input.email.trim()
+      ? await findCard(supabase, { email: input.email })
+      : null;
+    const byPhone = input.phone.trim()
+      ? await findCard(supabase, { phone: input.phone })
+      : null;
+    if (byEmail && byPhone && byEmail.id !== byPhone.id) {
+      throw new Error('Cet email et ce téléphone appartiennent déjà à deux cartes différentes.');
+    }
     if (input.clientId && !existing.client_id) {
       await supabase.from('loyalty_cards').update({ client_id: input.clientId }).eq('id', existing.id);
       existing.client_id = input.clientId;
     }
+    if (input.referralCode?.trim() && !existing.referred_by && !existing.referral_rewarded) {
+      return applyReferral(supabase, existing, input.referralCode);
+    }
     return existing;
+  }
+
+  const emailCard = await findCard(supabase, { email: input.email });
+  const phoneCard = await findCard(supabase, { phone: input.phone });
+  if (emailCard || phoneCard) {
+    throw new Error('Une carte de fidélité existe déjà pour cet email ou ce téléphone.');
   }
 
   let cardNumber = '';
@@ -190,11 +288,14 @@ async function ensureCard(
 
   const names = splitName(input.fullName);
   let referredBy: string | null = null;
-  if (input.referralCode?.trim()) {
-    const referrer = await findCard(supabase, { cardNumber: input.referralCode });
-    if (referrer && referrer.email !== input.email.trim().toLowerCase() && referrer.phone_digits !== digits(input.phone)) {
-      referredBy = referrer.id;
+  const referralCode = normalizeReferralCode(input.referralCode);
+  if (referralCode) {
+    const referrer = await findCard(supabase, { cardNumber: referralCode });
+    if (!referrer) throw new Error('Code de parrainage introuvable.');
+    if (referrer.email === input.email.trim().toLowerCase() || referrer.phone_digits === digits(input.phone)) {
+      throw new Error('Vous ne pouvez pas utiliser votre propre carte comme parrain.');
     }
+    referredBy = referrer.id;
   }
 
   const { data, error } = await supabase
@@ -209,6 +310,7 @@ async function ensureCard(
       phone_digits: digits(input.phone),
       email: input.email.trim().toLowerCase(),
       referred_by: referredBy,
+      referral_applied_at: referredBy ? new Date().toISOString() : null,
     })
     .select('*')
     .single<CardRow>();
@@ -246,6 +348,7 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
 
   const { data: card } = await supabase.from('loyalty_cards').select('*').eq('id', order.loyalty_card_id).maybeSingle<CardRow>();
   if (!card) return;
+  if (cardHoldReason(card)) return;
 
   const points = Math.floor(sentEur(order));
   if (points > 0) {
@@ -268,19 +371,98 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
     );
   }
 
-  if (card.referred_by && !card.referral_rewarded && sentEur(order) >= REFERRAL_MIN_EUR) {
-    const { data: referrer } = await supabase.from('loyalty_cards').select('*').eq('id', card.referred_by).maybeSingle<CardRow>();
-    if (referrer) {
-      await addLedger(supabase, referrer, 'REFERRAL', REFERRAL_POINTS, `Parrainage ${card.card_number}`, order.id);
-      await supabase.from('loyalty_cards').update({ referral_rewarded: true }).eq('id', card.id);
-      await sendEmail(
-        referrer.email,
-        referrer.full_name,
-        'Parrainage validé : +25 points',
-        `<p>Bonjour ${referrer.full_name},</p><p>Votre filleul a terminé un transfert payé d’au moins 50 €. 25 points ont été ajoutés.</p>`
-      );
+  const current = await findCard(supabase, { cardNumber: card.card_number });
+  if (current?.referred_by && !current.referral_rewarded && sentEur(order) >= REFERRAL_MIN_EUR) {
+    const { data: already } = await supabase
+      .from('loyalty_ledger')
+      .select('id')
+      .eq('card_id', current.referred_by)
+      .eq('kind', 'REFERRAL')
+      .eq('order_id', order.id)
+      .maybeSingle();
+    if (already) {
+      await supabase.from('loyalty_cards').update({ referral_rewarded: true }).eq('id', current.id);
+      return;
+    }
+    const { data: referrer } = await supabase.from('loyalty_cards').select('*').eq('id', current.referred_by).maybeSingle<CardRow>();
+    if (referrer && !cardHoldReason(referrer)) {
+      const { error: rewardErr } = await supabase
+        .from('loyalty_cards')
+        .update({ referral_rewarded: true, updated_at: new Date().toISOString() })
+        .eq('id', current.id)
+        .eq('referral_rewarded', false)
+        .select('id')
+        .maybeSingle();
+      if (!rewardErr) {
+        await addLedger(supabase, referrer, 'REFERRAL', REFERRAL_POINTS, `Parrainage ${current.card_number}`, order.id);
+        await sendEmail(
+          referrer.email,
+          referrer.full_name,
+          'Parrainage validé : +25 points',
+          `<p>Bonjour ${referrer.full_name},</p><p>Votre filleul a terminé un transfert payé d’au moins 50 €. 25 points ont été ajoutés.</p>`
+        );
+      }
     }
   }
+}
+
+async function adminCardPayload(supabase: SupabaseClient, card: CardRow) {
+  let referredBy: string | null = null;
+  if (card.referred_by) {
+    const { data: referrer } = await supabase
+      .from('loyalty_cards')
+      .select('card_number')
+      .eq('id', card.referred_by)
+      .maybeSingle<{ card_number: string }>();
+    referredBy = referrer?.card_number ?? null;
+  }
+  const [{ data: orders }, { data: ledger }, profileRes] = await Promise.all([
+    supabase
+      .from('client_orders')
+      .select('id, order_number, status, amount_sent, currency_sent, commission_eur, created_at, loyalty_points_earned, loyalty_card_id')
+      .eq('loyalty_card_id', card.id)
+      .order('created_at', { ascending: false })
+      .limit(30),
+    supabase
+      .from('loyalty_ledger')
+      .select('kind, points, balance_after, note, created_at')
+      .eq('card_id', card.id)
+      .order('created_at', { ascending: false })
+      .limit(40),
+    card.client_id
+      ? supabase
+          .from('client_profiles')
+          .select('id, member_number, full_name, phone, email, is_blocked, auth_provider')
+          .eq('id', card.client_id)
+          .maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  const profile = profileRes.data as {
+    id: string;
+    member_number: number;
+    full_name: string;
+    phone: string;
+    email: string | null;
+    is_blocked: boolean;
+    auth_provider: string;
+  } | null;
+  return {
+    ...publicCard(card),
+    id: card.id,
+    clientId: card.client_id,
+    pointsBalance: card.points_balance,
+    euroValue: card.points_balance / POINTS_PER_EURO,
+    referredBy,
+    referralRewarded: card.referral_rewarded,
+    canApplyReferral: !card.referred_by && !card.referral_rewarded,
+    cardBlocked: Boolean(card.is_blocked),
+    cardActive: card.is_active !== false,
+    memberNumber: profile?.member_number ?? null,
+    accountBlocked: profile?.is_blocked ?? false,
+    authProvider: profile?.auth_provider ?? null,
+    orders: orders ?? [],
+    ledger: ledger ?? [],
+  };
 }
 
 Deno.serve(async (req) => {
@@ -320,11 +502,44 @@ Deno.serve(async (req) => {
         .eq('card_id', card.id)
         .order('created_at', { ascending: false })
         .limit(30);
+      let referredBy: string | null = null;
+      if (card.referred_by) {
+        const { data: referrer } = await supabase
+          .from('loyalty_cards')
+          .select('card_number')
+          .eq('id', card.referred_by)
+          .maybeSingle<{ card_number: string }>();
+        referredBy = referrer?.card_number ?? null;
+      }
       return json({
         card: publicCard(card),
         pointsBalance: card.points_balance,
         euroValue: card.points_balance / POINTS_PER_EURO,
         ledger: ledger ?? [],
+        referredBy,
+        referralRewarded: card.referral_rewarded,
+        canApplyReferral: !card.referred_by && !card.referral_rewarded && !cardHoldReason(card),
+        cardBlocked: Boolean(card.is_blocked),
+        cardActive: card.is_active !== false,
+      });
+    }
+
+    if (action === 'apply_referral') {
+      const card = await findCard(supabase, body);
+      if (!card || (!body.clientId && !ownerMatches(card, body.phone, body.email))) {
+        return json({ error: 'Carte introuvable pour ces informations.' }, 404);
+      }
+      if (body.clientId && card.client_id && card.client_id !== body.clientId) {
+        return json({ error: 'Cette carte appartient à un autre compte.' }, 403);
+      }
+      const hold = cardHoldReason(card);
+      if (hold) return json({ error: hold }, 403);
+      const updated = await applyReferral(supabase, card, String(body.referralCode ?? ''));
+      return json({
+        ok: true,
+        card: publicCard(updated),
+        canApplyReferral: false,
+        referredBy: normalizeReferralCode(String(body.referralCode ?? '')),
       });
     }
 
@@ -334,6 +549,8 @@ Deno.serve(async (req) => {
       if (!body.clientId && !ownerMatches(card, body.phone, body.email)) {
         return json({ error: 'Téléphone ou email différent de la carte.' }, 403);
       }
+      const attachHold = cardHoldReason(card);
+      if (attachHold) return json({ error: attachHold }, 403);
       const { data: order } = await supabase
         .from('client_orders')
         .select('*')
@@ -341,6 +558,9 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (!order) return json({ error: 'Commande introuvable.' }, 404);
       if (order.loyalty_credited_at) return json({ error: 'Les points de cette commande sont déjà attribués.' }, 409);
+      if (order.loyalty_card_id && order.loyalty_card_id !== card.id) {
+        return json({ error: 'Cette commande est déjà rattachée à une autre carte.' }, 409);
+      }
       await supabase.from('client_orders').update({ loyalty_card_id: card.id }).eq('id', order.id);
       if (order.status === 'PAYE') await creditPaidOrder(supabase, order.id);
       return json({ ok: true, card: publicCard(card) });
@@ -349,6 +569,8 @@ Deno.serve(async (req) => {
     if (action === 'claim_orders') {
       const card = await findCard(supabase, body);
       if (!card || !ownerMatches(card, body.phone, body.email)) return json({ error: 'Identité non reconnue pour cette carte.' }, 403);
+      const claimHold = cardHoldReason(card);
+      if (claimHold) return json({ error: claimHold }, 403);
       const since = new Date(Date.now() - CLAIM_MAX_AGE_DAYS * 86400000).toISOString();
       let query = supabase
         .from('client_orders')
@@ -364,6 +586,7 @@ Deno.serve(async (req) => {
         return samePhone || sameEmail;
       });
       for (const order of matched) {
+        if (order.loyalty_card_id && order.loyalty_card_id !== card.id) continue;
         await supabase.from('client_orders').update({ loyalty_card_id: card.id }).eq('id', order.id);
         await creditPaidOrder(supabase, order.id);
       }
@@ -376,6 +599,8 @@ Deno.serve(async (req) => {
       if (!card || (!body.clientId && !ownerMatches(card, body.phone, body.email))) {
         return json({ error: 'Carte introuvable.' }, 404);
       }
+      const redeemHold = cardHoldReason(card);
+      if (redeemHold) return json({ error: redeemHold }, 403);
       const euros = Math.floor(Number(body.euros) || 0);
       if (euros <= 0) return json({ error: 'Indiquez un montant en euros entiers.' }, 400);
       const { data: order } = await supabase.from('client_orders').select('*').eq('id', body.orderId).maybeSingle();
@@ -398,6 +623,8 @@ Deno.serve(async (req) => {
     if (action === 'transfer') {
       const from = await findCard(supabase, { cardNumber: body.fromCard, clientId: body.clientId, phone: body.phone, email: body.email });
       if (!from || (!body.clientId && !ownerMatches(from, body.phone, body.email))) return json({ error: 'Carte source introuvable.' }, 404);
+      const fromHold = cardHoldReason(from);
+      if (fromHold) return json({ error: fromHold }, 403);
       const points = Math.floor(Number(body.points) || 0);
       if (points < POINTS_PER_EURO || points % POINTS_PER_EURO !== 0) {
         return json({ error: 'Le transfert se fait par palier de 100 points.' }, 400);
@@ -419,6 +646,8 @@ Deno.serve(async (req) => {
       });
       if (!to) return json({ error: 'Destinataire introuvable.' }, 404);
       if (to.id === from.id) return json({ error: 'Choisissez une autre carte.' }, 400);
+      const toHold = cardHoldReason(to);
+      if (toHold) return json({ error: 'La carte destinataire est bloquée ou désactivée.' }, 403);
       const updatedFrom = await addLedger(supabase, from, 'TRANSFER_OUT', -points, `Transfert vers ${to.card_number}`);
       await addLedger(supabase, to, 'TRANSFER_IN', points, `Transfert depuis ${from.card_number}`);
       await sendEmail(from.email, from.full_name, 'Transfert de points envoyé', `<p>${points} points ont été envoyés à ${to.full_name}.</p>`);
@@ -452,26 +681,158 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
-    if (action === 'admin_search') {
+    if (action === 'admin_search' || action === 'admin_list' || action === 'admin_get' || action === 'admin_adjust' || action === 'admin_bonus' || action === 'admin_update' || action === 'admin_delete' || action === 'admin_attach' || action === 'admin_resend' || action === 'admin_scan' || action === 'admin_set_blocked' || action === 'admin_set_active') {
+      if (!(await requireAdmin(supabase, body.token))) {
+        return json({ error: 'Session admin invalide.' }, 401);
+      }
+    }
+
+    if (action === 'admin_list' || action === 'admin_search') {
       const q = String(body.query ?? '').trim();
-      if (q.length < 2) return json({ error: 'Recherche trop courte.' }, 400);
-      const like = `%${q}%`;
-      const { data: cards } = await supabase
-        .from('loyalty_cards')
-        .select('*')
-        .or(`card_number.ilike.${like},full_name.ilike.${like},email.ilike.${like},phone.ilike.${like},phone_digits.ilike.${like}`)
-        .limit(20);
+      if (action === 'admin_search' && q.length < 2) return json({ error: 'Recherche trop courte.' }, 400);
+      let cardQuery = supabase.from('loyalty_cards').select('*').order('created_at', { ascending: false }).limit(120);
+      if (q.length >= 2) {
+        const like = `%${q}%`;
+        cardQuery = cardQuery.or(`card_number.ilike.${like},full_name.ilike.${like},email.ilike.${like},phone.ilike.${like},phone_digits.ilike.${like}`);
+      }
+      const [{ data: cards }, { data: profiles }] = await Promise.all([
+        cardQuery,
+        supabase
+          .from('client_profiles')
+          .select('id, member_number, full_name, phone, email, is_blocked, auth_provider, created_at')
+          .order('member_number', { ascending: false })
+          .limit(200),
+      ]);
       const results = [];
       for (const card of (cards ?? []) as CardRow[]) {
-        const { data: orders } = await supabase
-          .from('client_orders')
-          .select('order_number, status, amount_sent, currency_sent, commission_eur, created_at, loyalty_points_earned')
-          .eq('loyalty_card_id', card.id)
-          .order('created_at', { ascending: false })
-          .limit(20);
-        results.push({ ...publicCard(card), pointsBalance: card.points_balance, orders: orders ?? [] });
+        results.push(await adminCardPayload(supabase, card));
       }
-      return json({ results });
+      const cardClientIds = new Set(results.map((row) => row.clientId).filter(Boolean));
+      const cardEmails = new Set(results.map((row) => row.email));
+      const accounts = ((profiles ?? []) as Array<{
+        id: string;
+        member_number: number;
+        full_name: string;
+        phone: string;
+        email: string | null;
+        is_blocked: boolean;
+        auth_provider: string;
+      }>).filter((profile) => {
+        if (q.length < 2) return true;
+        const hay = `#${profile.member_number} ${profile.full_name} ${profile.phone} ${profile.email ?? ''}`.toLowerCase();
+        return hay.includes(q.toLowerCase());
+      });
+      const accountsWithoutCard = accounts.filter((profile) => {
+        if (cardClientIds.has(profile.id)) return false;
+        if (profile.email && cardEmails.has(profile.email.toLowerCase())) return false;
+        return true;
+      });
+      return json({ results, accounts, accountsWithoutCard });
+    }
+
+    if (action === 'admin_get' || action === 'admin_scan') {
+      const cardNumber = normalizeReferralCode(String(body.cardNumber ?? body.query ?? ''));
+      const card = await findCard(supabase, {
+        cardNumber: cardNumber || undefined,
+        phone: body.phone,
+        email: body.email,
+        clientId: body.clientId,
+      });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      return json({ card: await adminCardPayload(supabase, card) });
+    }
+
+    if (action === 'admin_adjust' || action === 'admin_bonus') {
+      const card = await findCard(supabase, { cardNumber: body.cardNumber });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      const points = Math.trunc(Number(body.points) || 0);
+      if (action === 'admin_bonus' && points <= 0) return json({ error: 'Le bonus doit être un nombre positif de points.' }, 400);
+      if (action === 'admin_adjust' && points === 0) return json({ error: 'Indiquez un nombre de points à ajouter ou à retirer.' }, 400);
+      const note = String(body.note ?? '').trim() || (action === 'admin_bonus' ? 'Bonus admin' : 'Ajustement admin');
+      const updated = await addLedger(supabase, card, action === 'admin_bonus' ? 'BONUS' : 'ADJUST', points, note);
+      return json({ card: await adminCardPayload(supabase, updated) });
+    }
+
+    if (action === 'admin_update') {
+      const card = await findCard(supabase, { cardNumber: body.cardNumber });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      const fullName = String(body.fullName ?? card.full_name).trim();
+      const phone = String(body.phone ?? card.phone).trim();
+      const email = String(body.email ?? card.email).trim().toLowerCase();
+      if (!fullName || !phone || !email) return json({ error: 'Nom, téléphone et email obligatoires.' }, 400);
+      const emailOwner = await findCard(supabase, { email });
+      const phoneOwner = await findCard(supabase, { phone });
+      if (emailOwner && emailOwner.id !== card.id) return json({ error: 'Cet email est déjà utilisé par une autre carte.' }, 409);
+      if (phoneOwner && phoneOwner.id !== card.id) return json({ error: 'Ce téléphone est déjà utilisé par une autre carte.' }, 409);
+      const names = splitName(fullName);
+      const { data, error } = await supabase
+        .from('loyalty_cards')
+        .update({
+          full_name: fullName,
+          first_name: names.firstName,
+          last_name: names.lastName,
+          phone,
+          phone_digits: digits(phone),
+          email,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', card.id)
+        .select('*')
+        .single<CardRow>();
+      if (error || !data) return json({ error: error?.message ?? 'Modification impossible.' }, 500);
+      return json({ card: await adminCardPayload(supabase, data) });
+    }
+
+    if (action === 'admin_delete') {
+      const card = await findCard(supabase, { cardNumber: body.cardNumber });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      const { error } = await supabase.from('loyalty_cards').delete().eq('id', card.id);
+      if (error) return json({ error: error.message }, 500);
+      return json({ ok: true });
+    }
+
+    if (action === 'admin_set_blocked' || action === 'admin_set_active') {
+      const card = await findCard(supabase, { cardNumber: body.cardNumber });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      const patch =
+        action === 'admin_set_blocked'
+          ? { is_blocked: Boolean(body.blocked), updated_at: new Date().toISOString() }
+          : { is_active: Boolean(body.active), updated_at: new Date().toISOString() };
+      if (action === 'admin_set_blocked' && typeof body.blocked !== 'boolean') {
+        return json({ error: 'Indiquez si la carte doit être bloquée ou débloquée.' }, 400);
+      }
+      if (action === 'admin_set_active' && typeof body.active !== 'boolean') {
+        return json({ error: 'Indiquez si la carte doit être activée ou désactivée.' }, 400);
+      }
+      const { data, error } = await supabase
+        .from('loyalty_cards')
+        .update(patch)
+        .eq('id', card.id)
+        .select('*')
+        .single<CardRow>();
+      if (error || !data) return json({ error: error?.message ?? 'Mise à jour du statut impossible.' }, 500);
+      return json({ card: await adminCardPayload(supabase, data) });
+    }
+
+    if (action === 'admin_attach') {
+      const card = await findCard(supabase, { cardNumber: body.cardNumber });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      const adminHold = cardHoldReason(card);
+      if (adminHold) return json({ error: adminHold }, 403);
+      const { data: order } = await supabase
+        .from('client_orders')
+        .select('*')
+        .eq('order_number', String(body.orderNumber ?? '').trim())
+        .maybeSingle();
+      if (!order) return json({ error: 'Commande introuvable.' }, 404);
+      if (order.loyalty_credited_at) return json({ error: 'Les points de cette commande sont déjà attribués.' }, 409);
+      if (order.loyalty_card_id && order.loyalty_card_id !== card.id) {
+        return json({ error: 'Cette commande est déjà rattachée à une autre carte.' }, 409);
+      }
+      await supabase.from('client_orders').update({ loyalty_card_id: card.id }).eq('id', order.id);
+      if (order.status === 'PAYE') await creditPaidOrder(supabase, order.id);
+      const refreshed = await findCard(supabase, { cardNumber: card.card_number });
+      return json({ ok: true, card: refreshed ? await adminCardPayload(supabase, refreshed) : null });
     }
 
     if (action === 'admin_resend') {
