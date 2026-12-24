@@ -73,7 +73,10 @@ import { logoutAdminSession } from '@/components/receipt/AdminAuthGate';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
 import { MobileMoneyWithdrawalController } from '@/components/receipt/MobileMoneyWithdrawalTab';
-import { renderDashboardOverviewTab } from '@/components/receipt/DashboardOverviewTab';
+import {
+  renderDashboardOverviewTab,
+  type OverviewDetailKey,
+} from '@/components/receipt/DashboardOverviewTab';
 import {
   exportDashboardAsImage,
   exportReportCsv,
@@ -186,11 +189,13 @@ export class ReceiptAdminPage {
   private isCurrentReceiptSaved = false;
   private hasUnsavedEdits = false;
   private overviewAcctFilter: 'ALL' | 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS' = 'ALL';
+  private overviewOpenDetails = new Set<OverviewDetailKey>();
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
   private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
   private editingClientId: string | null = null;
   private loyaltyQuery = '';
   private loyaltyCards: LoyaltyAdminCard[] = [];
+  private loyaltyCardCount = 0;
   private loyaltyAccounts: LoyaltyAdminAccount[] = [];
   private loyaltyAccountsWithoutCard: LoyaltyAdminAccount[] = [];
   private loyaltySelected: LoyaltyAdminCard | null = null;
@@ -231,6 +236,7 @@ export class ReceiptAdminPage {
   public async mount(): Promise<void> {
     this.assets = await loadReceiptInlineAssets();
     await this.refreshSupabaseData();
+    await this.loadLoyaltyCardCount();
     this.syncReceiptNumberFromHistory();
     this.renderShell();
     this.bindEvents();
@@ -576,10 +582,6 @@ export class ReceiptAdminPage {
                 <span>👥 Inscrits</span>
                 <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>
               </button>
-              <button type="button" data-admin-tab="fidelite" class="${sideItemCls('fidelite')}">
-                <span>FIDELITE</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCards.length}</span>
-              </button>
               <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
                 <span>📝 Facturier Envoi</span>
               </button>
@@ -601,6 +603,10 @@ export class ReceiptAdminPage {
                     ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow">${unread}</span>`
                     : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold">0</span>`;
                 })()}
+              </button>
+              <button type="button" data-admin-tab="fidelite" class="${sideItemCls('fidelite')}">
+                <span>🎁 Fidélité</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCardCount}</span>
               </button>
             </nav>
             ${
@@ -678,7 +684,6 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
               <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
               <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
-              <button type="button" data-admin-tab="fidelite" class="${topTabCls('fidelite')}">FIDELITE</button>
               <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
               <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
               <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
@@ -687,6 +692,7 @@ export class ReceiptAdminPage {
                 Messagerie ${countUnreadMessages(this.clientMessages) > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${countUnreadMessages(this.clientMessages)}</span>` : ''}
               </button>
               <button type="button" data-admin-tab="settings" class="${topTabCls('settings')}">Paramètres</button>
+              <button type="button" data-admin-tab="fidelite" class="${topTabCls('fidelite')}">Fidélité (${this.loyaltyCardCount})</button>
             </div>
           </header>
 
@@ -695,7 +701,7 @@ export class ReceiptAdminPage {
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter)}
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails])}
           </section>
 
           <!-- Onglet Commandes Clients -->
@@ -1537,6 +1543,7 @@ export class ReceiptAdminPage {
 
     this.root.querySelector('#btn-global-refresh')?.addEventListener('click', async () => {
       await this.refreshSupabaseData();
+      await this.loadLoyaltyCardCount();
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -1881,6 +1888,20 @@ export class ReceiptAdminPage {
     this.bindLoyaltyEvents();
   }
 
+  private async loadLoyaltyCardCount(): Promise<void> {
+    try {
+      const data = await adminListLoyalty('');
+      this.loyaltyCardCount = (data.results ?? []).length;
+      if (!this.loyaltyQuery) {
+        this.loyaltyCards = data.results ?? [];
+        this.loyaltyAccounts = data.accounts ?? [];
+        this.loyaltyAccountsWithoutCard = data.accountsWithoutCard ?? [];
+      }
+    } catch {
+      this.loyaltyCardCount = this.loyaltyCards.length;
+    }
+  }
+
   private async refreshLoyaltyAdmin(): Promise<void> {
     this.loyaltyLoading = true;
     this.rerenderLoyaltyTab();
@@ -1889,6 +1910,7 @@ export class ReceiptAdminPage {
       this.loyaltyCards = data.results ?? [];
       this.loyaltyAccounts = data.accounts ?? [];
       this.loyaltyAccountsWithoutCard = data.accountsWithoutCard ?? [];
+      if (!this.loyaltyQuery) this.loyaltyCardCount = this.loyaltyCards.length;
       if (this.loyaltySelected) {
         this.loyaltySelected =
           this.loyaltyCards.find((card) => card.cardNumber === this.loyaltySelected?.cardNumber) ?? this.loyaltySelected;
@@ -1899,6 +1921,11 @@ export class ReceiptAdminPage {
     } finally {
       this.loyaltyLoading = false;
       this.rerenderLoyaltyTab();
+      this.root.querySelectorAll<HTMLElement>('[data-admin-tab="fidelite"]').forEach((btn) => {
+        const badge = btn.querySelector('span:last-child');
+        if (badge && btn.closest('nav')) badge.textContent = String(this.loyaltyCardCount);
+        else if (btn.closest('#admin-top-tabs')) btn.textContent = `Fidélité (${this.loyaltyCardCount})`;
+      });
     }
   }
 
@@ -2238,7 +2265,8 @@ export class ReceiptAdminPage {
           this.history,
           this.stats,
           this.periodFilter,
-          this.overviewAcctFilter
+          this.overviewAcctFilter,
+          [...this.overviewOpenDetails]
         );
       }
       const histSlot = this.root.querySelector('#history-tab-slot');
@@ -2269,6 +2297,16 @@ export class ReceiptAdminPage {
         if (key === 'MARGINS') {
           this.root.querySelector('#margin-graph-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-overview-detail]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.overviewDetail as OverviewDetailKey | undefined;
+        if (!key) return;
+        if (this.overviewOpenDetails.has(key)) this.overviewOpenDetails.delete(key);
+        else this.overviewOpenDetails.add(key);
+        rerenderPeriodViews();
       });
     });
 

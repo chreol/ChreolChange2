@@ -184,12 +184,28 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
 }
 
 export type OverviewAcctFilter = 'ALL' | AccountingFilterKey;
+export type OverviewDetailKey = 'bilan' | 'week' | 'period' | 'status';
+
+function renderClosedDetail(key: OverviewDetailKey, title: string, hint: string): string {
+  return `
+    <button type="button" data-overview-detail="${key}" class="w-full text-left rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl cursor-pointer hover:border-[#C59A4A]/60 transition-all">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 class="text-sm font-bold text-white">${title}</h3>
+          <p class="text-xs text-zinc-400">${hint}</p>
+        </div>
+        <span class="text-[11px] font-bold text-[#C59A4A]">Cliquer pour voir le détail</span>
+      </div>
+    </button>
+  `;
+}
 
 export function renderDashboardOverviewTab(
   allRows: SupabaseReceiptRow[],
   stats: ReceiptStats,
   periodFilter: PeriodFilter,
-  acctFilter: OverviewAcctFilter = 'ALL'
+  acctFilter: OverviewAcctFilter = 'ALL',
+  openDetails: readonly OverviewDetailKey[] = []
 ): string {
   const rows = filterRowsByPeriod(allRows, periodFilter);
   const report = computeFinancialReport(rows);
@@ -624,16 +640,26 @@ export function renderDashboardOverviewTab(
         }
 
         <!-- Tableau récapitulatif détaillé A / B / C / D / E + Total -->
-        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl overflow-x-auto">
+        ${
+          openDetails.includes('bilan')
+            ? `<div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl overflow-x-auto">
           <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
               <h3 class="text-sm font-bold text-white">Bilan financier détaillé par section</h3>
               <p class="text-xs text-zinc-400">Brut encaissé = Commissions gardées + Net reversé / payé aux bénéficiaires</p>
             </div>
-            <span class="px-3 py-1 rounded-full border border-[#C59A4A]/40 bg-[#C59A4A]/10 text-xs font-semibold text-[#C59A4A]">
-              ${stats.todayCount} opération(s) aujourd'hui
-            </span>
-          </div>
+            <div class="flex items-center gap-2">
+              <span class="px-3 py-1 rounded-full border border-[#C59A4A]/40 bg-[#C59A4A]/10 text-xs font-semibold text-[#C59A4A]">
+                ${stats.todayCount} opération(s) aujourd'hui
+              </span>
+              <button type="button" data-overview-detail="bilan" class="px-2.5 py-1 rounded-lg border border-zinc-600 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer">Masquer le détail</button>
+            </div>
+          </div>`
+            : renderClosedDetail('bilan', 'Bilan financier détaillé par section', 'Brut encaissé = Commissions gardées + Net reversé / payé aux bénéficiaires')
+        }
+        ${
+          openDetails.includes('bilan')
+            ? `
 
           <table class="w-full text-left border-collapse min-w-[600px]">
             <thead>
@@ -675,16 +701,28 @@ export function renderDashboardOverviewTab(
               </tr>
             </tfoot>
           </table>
-        </div>
+        </div>`
+            : ''
+        }
 
         <!-- Activités : 7 derniers jours + Période sélectionnée + Meilleurs jours -->
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <!-- 7 derniers jours -->
-          <div class="lg:col-span-5 rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
-            <div class="mb-4">
-              <h3 class="text-sm font-bold text-white">Activité des 7 derniers jours</h3>
-              <p class="text-xs text-zinc-400">Semaine glissante (toutes opérations actives)</p>
-            </div>
+          ${
+            openDetails.includes('week')
+              ? `<div class="lg:col-span-5 rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+            <div class="mb-4 flex items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-white">Activité des 7 derniers jours</h3>
+                <p class="text-xs text-zinc-400">Semaine glissante (toutes opérations actives)</p>
+              </div>
+              <button type="button" data-overview-detail="week" class="px-2.5 py-1 rounded-lg border border-zinc-600 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer">Masquer</button>
+            </div>`
+              : `<div class="lg:col-span-5">${renderClosedDetail('week', 'Activité des 7 derniers jours', 'Semaine glissante (toutes opérations actives)')}</div>`
+          }
+          ${
+            openDetails.includes('week')
+              ? `
             <div class="grid grid-cols-7 gap-2 items-end h-40 pt-4">
               ${weekDays
                 .map((d) => {
@@ -699,10 +737,14 @@ export function renderDashboardOverviewTab(
                 })
                 .join('')}
             </div>
-          </div>
+          </div>`
+              : ''
+          }
 
           <!-- Activité sur la période & Meilleurs jours -->
-          <div class="lg:col-span-7 rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl space-y-4">
+          ${
+            openDetails.includes('period')
+              ? `<div class="lg:col-span-7 rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl space-y-4">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 class="text-sm font-bold text-white">
@@ -710,7 +752,13 @@ export function renderDashboardOverviewTab(
                 </h3>
                 <p class="text-xs text-zinc-400">${describePeriod(periodFilter)}</p>
               </div>
-            </div>
+              <button type="button" data-overview-detail="period" class="px-2.5 py-1 rounded-lg border border-zinc-600 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer">Masquer</button>
+            </div>`
+              : `<div class="lg:col-span-7">${renderClosedDetail('period', useMonthlyBars ? 'Évolution mensuelle sur la période' : 'Activité détaillée sur la période', describePeriod(periodFilter))}</div>`
+          }
+          ${
+            openDetails.includes('period')
+              ? `
 
             ${
               periodBars.length === 0
@@ -752,12 +800,24 @@ export function renderDashboardOverviewTab(
                      </div>`
               }
             </div>
-          </div>
+          </div>`
+              : ''
+          }
         </div>
 
         <!-- Propositions de statuts & leviers de croissance -->
-        <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
-          <div class="text-sm font-bold text-white mb-2">📈 Statuts recommandés pour faire grimper l'activité</div>
+        ${
+          openDetails.includes('status')
+            ? `<div class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+          <div class="flex items-center justify-between gap-2 mb-2">
+            <div class="text-sm font-bold text-white">📈 Statuts recommandés pour faire grimper l'activité</div>
+            <button type="button" data-overview-detail="status" class="px-2.5 py-1 rounded-lg border border-zinc-600 text-xs font-semibold text-zinc-300 hover:bg-white/10 cursor-pointer">Masquer</button>
+          </div>`
+            : renderClosedDetail('status', 'Statuts recommandés pour faire grimper l’activité', 'Cliquer pour voir les propositions')
+        }
+        ${
+          openDetails.includes('status')
+            ? `
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
             <div class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3">
               <div class="font-bold text-amber-300 mb-1">1. Relance « ENCAISSÉ » (${encaissePendingCount}) &amp; « EN COURS » (${enCoursCount})</div>
@@ -772,7 +832,9 @@ export function renderDashboardOverviewTab(
               <p class="text-zinc-400">Mettre en avant les virements B2B avec facture PDF brandée CHREOL EMPIRE et taux de vente ajusté pour attirer les commerçants.</p>
             </div>
           </div>
-        </div>
+        </div>`
+            : ''
+        }
       </div>
     </div>
   `;
