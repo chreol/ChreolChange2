@@ -396,7 +396,7 @@ export class TransactionPage {
                       Suivez votre commande en direct ou partagez-la sur WhatsApp.
                     </p>
                     <div class="flex flex-wrap gap-2">
-                      <a href="client.html?order=${encodeURIComponent(this.lastOrder.order_number)}" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-extrabold text-xs">
+                      <a href="commande.html?order=${encodeURIComponent(this.lastOrder.order_number)}" class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-extrabold text-xs">
                         🔍 Suivre ma commande
                       </a>
                       <button type="button" id="tx-wa-share" class="px-3 py-1.5 rounded-lg bg-[#25D366] text-slate-950 font-extrabold text-xs cursor-pointer">

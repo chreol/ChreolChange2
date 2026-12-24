@@ -705,7 +705,7 @@ export class AfricaPage {
     const bannerEl = this.container.querySelector('#africa-order-banner');
     if (orderResult.isOk()) {
       const order = orderResult.unwrap();
-      orderLine = `🧾 *N° Commande : ${order.order_number}*\n🔍 Suivi : client.html?order=${encodeURIComponent(order.order_number)}\n\n`;
+      orderLine = `🧾 *N° Commande : ${order.order_number}*\n🔍 Suivi : commande.html?order=${encodeURIComponent(order.order_number)}\n\n`;
       if (bannerEl) bannerEl.innerHTML = formatOrderCreatedBannerHtml(order);
     }
 

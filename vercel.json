@@ -5,6 +5,8 @@
     { "source": "/admin/", "destination": "/admin.html" },
     { "source": "/client", "destination": "/client.html" },
     { "source": "/client/", "destination": "/client.html" },
+    { "source": "/commande", "destination": "/commande.html" },
+    { "source": "/commande/", "destination": "/commande.html" },
     { "source": "/b2b", "destination": "/b2b.html" },
     { "source": "/b2b/", "destination": "/b2b.html" },
     { "source": "/mobile-money", "destination": "/mobile-money.html" },

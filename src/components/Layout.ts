@@ -1,7 +1,7 @@
 // src/components/Layout.ts
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
-export type ActivePage = 'home' | 'africa' | 'services' | 'b2b' | 'client' | 'transactions';
+export type ActivePage = 'home' | 'africa' | 'services' | 'b2b' | 'client' | 'commande' | 'transactions';
 
 const WA_PATH = `M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004c-1.775 0-3.548-.534-5.058-1.597l-.22-.155-2.33.61.62-2.27-.148-.236c-.99-1.577-1.514-3.397-1.514-5.268 0-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z`;
 
@@ -96,6 +96,9 @@ export class Layout {
             </div>
 
             <div class="flex items-center gap-2">
+              <a href="commande.html" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap rounded-lg px-3 py-2 border border-amber-400/45 text-amber-300 hover:bg-amber-400/15 transition-all">
+                🛒 Commander
+              </a>
               <a href="client.html" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap rounded-lg px-3 py-2 border border-amber-400/45 text-amber-300 hover:bg-amber-400/15 transition-all">
                 👤 Espace Client
               </a>
@@ -136,6 +139,7 @@ export class Layout {
               ${mlink('b2b.html', '🏢 B2B', 'b2b')}
               ${mlink('services.html', '🛎 Services', 'services')}
               <a href="services.html#tarifs" class="px-3.5 py-2 rounded-full text-sm text-blue-100/85 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
+              ${mlink('commande.html', '🛒 Commander', 'commande')}
               ${mlink('client.html', '👤 Espace Client', 'client')}
               ${mlink('africa.html', '🌍 Afrique (14 pays)', 'africa')}
               <div class="px-2 py-1.5">
@@ -315,7 +319,8 @@ export class Layout {
 
   static bindGlobalSearch(): void {
     const items = [
-      { title: '🛒 Passer une commande / Espace Client', keywords: 'commande commander client compte google suivi', url: 'client.html' },
+      { title: '🛒 Passer une commande', keywords: 'commande commander suivi', url: 'commande.html' },
+      { title: '👤 Espace Client', keywords: 'client compte google fidelite', url: 'client.html' },
       { title: '💱 Simulateur Envoi EUR → FCFA (1 € = 650 FCFA)', keywords: 'simuler envoi euro fcfa mobile money orange mtn wave', url: 'index.html#converter' },
       { title: '🌍 Retrait Mobile Money (660 FCFA = 1 €)', keywords: 'retrait cfa euro momo orange mtn', url: 'index.html#converter' },
       { title: '🇨🇲 Cameroun · Douala · Yaoundé', keywords: 'cameroun douala yaounde mtn orange', url: 'africa.html' },
@@ -342,7 +347,7 @@ export class Layout {
         const rowsHtml: string[] = [];
         if (isOrderQuery) {
           rowsHtml.push(
-            `<a href="client.html?order=${encodeURIComponent(input.value.trim().toUpperCase())}" class="block px-3.5 py-2.5 text-xs font-bold text-amber-300 hover:bg-white/10 border-b border-white/10">🔍 Suivre la commande "${input.value.trim().toUpperCase()}" →</a>`
+            `<a href="commande.html?order=${encodeURIComponent(input.value.trim().toUpperCase())}" class="block px-3.5 py-2.5 text-xs font-bold text-amber-300 hover:bg-white/10 border-b border-white/10">🔍 Suivre la commande "${input.value.trim().toUpperCase()}" →</a>`
           );
         }
         for (const m of matches.slice(0, 5)) {
@@ -352,7 +357,7 @@ export class Layout {
         }
         if (rowsHtml.length === 0) {
           rowsHtml.push(
-            `<a href="client.html?order=${encodeURIComponent(input.value.trim())}" class="block px-3.5 py-2.5 text-xs text-blue-200 hover:bg-white/10">Rechercher "${input.value.trim()}" dans l'Espace Client →</a>`
+            `<a href="commande.html?order=${encodeURIComponent(input.value.trim())}" class="block px-3.5 py-2.5 text-xs text-blue-200 hover:bg-white/10">Rechercher la commande "${input.value.trim()}" →</a>`
           );
         }
         box.innerHTML = rowsHtml.join('');
@@ -379,7 +384,7 @@ export class Layout {
         const q = mobInput.value.trim();
         if (!q) return;
         if (q.toUpperCase().startsWith('CMD-')) {
-          window.location.href = `client.html?order=${encodeURIComponent(q.toUpperCase())}`;
+          window.location.href = `commande.html?order=${encodeURIComponent(q.toUpperCase())}`;
         } else {
           window.location.href = 'client.html';
         }

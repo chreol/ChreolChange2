@@ -95,7 +95,7 @@ export class B2BPortal {
               </p>
             </div>
           </div>
-          <a href="client.html" class="px-4 py-2.5 rounded-xl border border-amber-400/50 text-amber-300 hover:bg-amber-400/10 text-xs font-extrabold text-center whitespace-nowrap">
+          <a href="commande.html" class="px-4 py-2.5 rounded-xl border border-amber-400/50 text-amber-300 hover:bg-amber-400/10 text-xs font-extrabold text-center whitespace-nowrap">
             🔍 Suivre mes commandes
           </a>
         </div>

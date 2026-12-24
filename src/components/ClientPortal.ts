@@ -109,7 +109,7 @@ export class ClientPortal {
   private virementPayout: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS';
   private virementAmount = 100;
 
-  constructor(root: HTMLElement) {
+  constructor(root: HTMLElement, private mode: 'account' | 'order' = 'account') {
     this.root = root;
     this.profile = getStoredClientProfile();
     this.ordWantsEmail = Boolean(this.profile?.wants_email_updates);
@@ -293,27 +293,31 @@ export class ClientPortal {
         <!-- En-tête Espace Client -->
         <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-6 shadow-2xl">
           <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold mb-2">
-            🚀 ESPACE CLIENT &amp; COMMANDES EN LIGNE
+            ${this.mode === 'order' ? '🛒 COMMANDE EN LIGNE' : '👤 ESPACE CLIENT'}
           </span>
           <h1 class="text-2xl sm:text-3xl font-extrabold text-white">
             ${
-              this.profile
-                ? `Bienvenue, <span class="text-amber-400">${esc(this.profile.full_name)}</span>`
-                : 'Commander &amp; Suivre votre transfert'
+              this.mode === 'order'
+                ? 'Passer &amp; suivre une commande'
+                : this.profile
+                  ? `Bienvenue, <span class="text-amber-400">${esc(this.profile.full_name)}</span>`
+                  : 'Votre espace client'
             }
           </h1>
           <p class="text-sm text-blue-100/80 mt-1">
-            Créez votre commande en 1 minute, recevez votre suivi par email et gardez tout votre historique.
+            ${
+              this.mode === 'order'
+                ? 'Créez votre commande en 1 minute et suivez son avancement. Le compte client reste dans <a href="client.html" class="text-amber-300 font-bold hover:underline">l’espace client</a>.'
+                : 'Compte, fidélité, historique et récupération. Pour commander, ouvrez <a href="commande.html" class="text-amber-300 font-bold hover:underline">la page commande</a>.'
+            }
           </p>
         </div>
 
-        ${this.renderClientTabs()}
-        ${this.clientTab === 'espace' ? '' : this.renderClientExtraTab()}
+        ${this.mode === 'account' ? this.renderClientTabs() : ''}
+        ${this.mode === 'account' && this.clientTab !== 'espace' ? this.renderClientExtraTab() : ''}
 
-        <!-- Ordre mobile : 1. Mon compte client | 2. Passer commande | 3. Suivre la commande -->
-        <div class="${this.clientTab === 'espace' ? '' : 'hidden'} grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          <!-- Suivre la commande (1er sur desktop, 3e sur mobile) -->
-          <section class="order-3 lg:order-1 lg:col-span-12 space-y-4">
+        <div class="${this.mode === 'account' && this.clientTab !== 'espace' ? 'hidden' : ''} grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          <section class="${this.mode === 'order' ? '' : 'hidden'} order-3 lg:order-1 lg:col-span-12 space-y-4">
             <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 class="text-base font-extrabold text-white">🔍 Suivre une commande</h2>
@@ -366,7 +370,7 @@ export class ClientPortal {
           </section>
 
           <!-- Passer une commande (2e sur desktop gauche, 2e sur mobile) -->
-          <section class="order-2 lg:order-2 lg:col-span-7 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
+          <section class="${this.mode === 'order' ? '' : 'hidden'} order-2 lg:order-2 lg:col-span-12 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
             <div class="border-b border-white/10 pb-3">
               <h2 class="text-lg font-extrabold text-white">🛒 Passer une commande</h2>
               <p class="text-xs text-blue-100/75">Renseignez votre email (optionnel) pour recevoir immédiatement le suivi automatique.</p>
@@ -788,7 +792,7 @@ export class ClientPortal {
           </section>
 
           <!-- Colonne Droite : Compte Client (1er sur mobile, droite sur desktop) -->
-          <section class="order-1 lg:order-3 lg:col-span-5 space-y-6">
+          <section class="${this.mode === 'account' ? '' : 'hidden'} order-1 lg:order-3 lg:col-span-12 space-y-6">
             ${
               !this.profile
                 ? `

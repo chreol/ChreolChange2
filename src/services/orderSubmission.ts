@@ -86,7 +86,7 @@ export async function submitOrderWithNumber(
  */
 export function formatOrderCreatedBannerHtml(order: ClientOrder): string {
   const safeNum = order.order_number.replace(/[<>&"]/g, '');
-  const trackUrl = `client.html?order=${encodeURIComponent(order.order_number)}`;
+  const trackUrl = `commande.html?order=${encodeURIComponent(order.order_number)}`;
   return `
     <div class="mt-4 rounded-2xl border border-emerald-400/50 bg-emerald-950/90 text-emerald-50 p-4 shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="space-y-0.5">

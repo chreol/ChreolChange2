@@ -5,6 +5,7 @@ export default {
     "./africa.html",
     "./services.html",
     "./client.html",
+    "./commande.html",
     "./admin.html",
     "./b2b.html",
     "./mobile-money.html",

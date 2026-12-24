@@ -28,6 +28,7 @@ build: {
       services: resolve(__dirname, 'services.html'),
       b2b: resolve(__dirname, 'b2b.html'),
       client: resolve(__dirname, 'client.html'),
+      commande: resolve(__dirname, 'commande.html'),
       mobileMoney: resolve(__dirname, 'mobile-money.html'),
       paypal: resolve(__dirname, 'paypal.html'),
       virement: resolve(__dirname, 'virement.html'),
@@ -47,6 +48,20 @@ build: {
     host: true, // Accessible sur le réseau local
   },
 
+  plugins: [
+    {
+      name: 'commande-route',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          if (req.url === '/commande' || req.url?.startsWith('/commande?')) {
+            req.url = req.url.replace('/commande', '/commande.html');
+          }
+          next();
+        });
+      },
+    },
+  ],
+
   preview: {
     port: 4173,
     open: true,
@@ -56,10 +71,4 @@ build: {
   optimizeDeps: {
     include: [], // Ajouter si tu utilises des libs externes
   },
-
-  // Plugins (à décommenter si tu en ajoutes)
-  plugins: [
-    // vue(), // Si tu utilises Vue
-    // react(), // Si tu utilises React
-  ],
 });

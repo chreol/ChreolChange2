@@ -42,7 +42,7 @@ export class ServicesPage {
               Transferts EUR ↔ FCFA (Mobile Money, PayPal, Virement Bancaire, B2B Corporate), dépôt à Athènes, design de flyers, CV bilingues et réservations — un accompagnement 7j/7.
             </p>
             <div class="flex flex-wrap justify-center gap-3 pt-2">
-              <a href="client.html" class="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:brightness-105 transition-all">
+              <a href="commande.html" class="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:brightness-105 transition-all">
                 🛒 Commander maintenant
               </a>
               <a href="b2b.html" class="px-6 py-3 rounded-xl border border-amber-400/45 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20 font-extrabold text-sm transition-all">
@@ -63,7 +63,7 @@ export class ServicesPage {
               <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Canaux officiels</span>
               <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Transferts &amp; Paiements Internationaux</h2>
             </div>
-            <a href="client.html" class="text-xs font-bold text-amber-300 hover:underline">Accéder aux formulaires →</a>
+            <a href="commande.html" class="text-xs font-bold text-amber-300 hover:underline">Accéder aux formulaires →</a>
           </div>
 
           <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -82,7 +82,7 @@ export class ServicesPage {
                   <img src="${mtnImg}" alt="MTN Money" class="w-8 h-8 rounded-lg object-contain bg-white p-1" />
                 </div>
               </div>
-              <a href="client.html" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs text-center hover:bg-amber-300 transition-colors">
+              <a href="commande.html" class="w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 font-extrabold text-xs text-center hover:bg-amber-300 transition-colors">
                 Envoyer via Mobile Money →
               </a>
             </div>
@@ -101,7 +101,7 @@ export class ServicesPage {
                   <img src="${paypalImg}" alt="PayPal" class="h-8 rounded-lg object-contain bg-white px-2 py-1" />
                 </div>
               </div>
-              <a href="client.html" class="w-full py-2.5 rounded-xl bg-white text-slate-950 font-extrabold text-xs text-center hover:bg-blue-50 transition-colors">
+              <a href="commande.html" class="w-full py-2.5 rounded-xl bg-white text-slate-950 font-extrabold text-xs text-center hover:bg-blue-50 transition-colors">
                 Envoyer via PayPal →
               </a>
             </div>
@@ -123,7 +123,7 @@ export class ServicesPage {
                   <img src="${piraeuImg}" alt="Piraeus" class="h-7 rounded-md object-contain bg-white px-1.5 py-0.5" />
                 </div>
               </div>
-              <a href="client.html" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs text-center hover:bg-emerald-300 transition-colors">
+              <a href="commande.html" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-xs text-center hover:bg-emerald-300 transition-colors">
                 Envoyer par Virement →
               </a>
             </div>
