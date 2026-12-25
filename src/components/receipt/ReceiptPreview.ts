@@ -16,6 +16,7 @@ export interface ReceiptPreviewProps {
   controlCode: string;
   issuedAt: Date;
   assets: ReceiptInlineAssets;
+  sortie?: boolean;
 }
 
 function escapeHtml(text: string): string {
@@ -135,9 +136,12 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
       ? `${breakdown.netAmountFcfa.toLocaleString('fr-FR')} FCFA`
       : fmtEur(breakdown.netAmountEur);
 
-  const commissionDisplay = breakdown.commissionManual
-    ? `${fmtEur(breakdown.appliedCommission)} (personnalisée)`
-    : `${breakdown.tranches} × ${breakdown.baseFeePerTranche} € = ${fmtEur(breakdown.appliedCommission)}`;
+  const sortie = Boolean(props.sortie);
+  const commissionDisplay = sortie
+    ? `${fmtEur(0)} · prélevé sur les commissions`
+    : breakdown.commissionManual
+      ? `${fmtEur(breakdown.appliedCommission)} (personnalisée)`
+      : `${breakdown.tranches} × ${breakdown.baseFeePerTranche} € = ${fmtEur(breakdown.appliedCommission)}`;
 
   const noteText = (form.operatorNote ?? '').trim();
 
@@ -171,10 +175,14 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
           />
           <div>
             <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;color:#92400E;line-height:1.15;">
-              ${escapeHtml((form.receiptHeaderTitle ?? '').trim() || 'CHREOL EMPIRE TRANSFERT')}
+              ${escapeHtml(
+                sortie && (!(form.receiptHeaderTitle ?? '').trim() || (form.receiptHeaderTitle ?? '').trim() === 'CHREOL EMPIRE TRANSFERT')
+                  ? 'SORTIES'
+                  : (form.receiptHeaderTitle ?? '').trim() || 'CHREOL EMPIRE TRANSFERT'
+              )}
             </div>
             <div style="font-size:10.5px;font-style:italic;color:#6B5E4F;margin-top:2px;">
-              L'euro part d'ici. Le CFA arrive là-bas.
+              ${sortie ? 'Bon de sortie prélevé sur les commissions.' : "L'euro part d'ici. Le CFA arrive là-bas."}
             </div>
           </div>
         </div>
@@ -217,7 +225,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
           <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
             ${renderLogoImg(channelLogo, channelLabel)}
             ${getChannelSvgIcon(form.channel)}
-            <span>${escapeHtml(channelLabel)}</span>
+            <span>${escapeHtml(sortie ? 'SORTIES' : channelLabel)}</span>
           </span>
         </div>
         ${renderRow('Opérateur', escapeHtml(form.operatorName.trim() || '—'))}
@@ -234,8 +242,8 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
 
         <div style="margin:8px 0;border-top:1px dashed #C59A4A;"></div>
 
-        ${renderRow('Montant total encaissé', fmtEur(breakdown.amountEur), true)}
-        ${renderRow('Tranches appliquées', `${breakdown.tranches} tranche(s) de 100 €`)}
+        ${renderRow(sortie ? 'Montant de la sortie' : 'Montant total encaissé', fmtEur(breakdown.amountEur), true)}
+        ${sortie ? '' : renderRow('Tranches appliquées', `${breakdown.tranches} tranche(s) de 100 €`)}
         ${renderRow('Commission appliquée', escapeHtml(commissionDisplay))}
         ${
           breakdown.commissionManual && breakdown.commissionReason.trim()
@@ -247,7 +255,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
 
         <div style="margin-top:8px;padding-top:8px;border-top:1.5px solid #C59A4A;display:flex;justify-content:space-between;align-items:baseline;">
           <span style="font-size:12px;font-weight:800;text-transform:uppercase;color:#171310;">
-            ${form.channel === 'virement' ? 'Montant Net Viré' : 'Montant Net à Envoyer'}
+            ${sortie ? 'Montant sorti' : form.channel === 'virement' ? 'Montant Net Viré' : 'Montant Net à Envoyer'}
           </span>
           <span style="font-size:20px;font-weight:900;color:#171310;letter-spacing:-0.01em;">
             ${escapeHtml(netPrimaryDisplay)}

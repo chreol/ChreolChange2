@@ -15,17 +15,21 @@ import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/compo
 import {
   clearChannelDraft,
   clearDraft,
+  clearSortiesDraft,
   generateLocalControlCode,
   getDateKey,
   loadActionFooterText,
   loadChannelDraft,
   loadDraft,
+  loadSortiesDraft,
   nextReceiptNumberFromSaved,
+  nextSortieNumberFromSaved,
   peekNextReceiptNumber,
   resetDailyCounter,
   saveActionFooterText,
   saveChannelDraft,
   saveDraft,
+  saveSortiesDraft,
 } from '@/services/receiptStorage';
 import {
   getRecipientDisplayName,
@@ -167,7 +171,7 @@ import {
   type ContactSender,
 } from '@/services/contactDirectory';
 
-type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'sorties' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -462,8 +466,21 @@ export class ReceiptAdminPage {
     }, 4500);
   }
 
+  private isSortiesMode(): boolean {
+    return this.activeTab === 'sorties' || this.receiptNumber.startsWith('SOR-');
+  }
+
+  private persistInvoiceDraft(): void {
+    if (this.isSortiesMode()) {
+      saveSortiesDraft(this.form);
+      return;
+    }
+    saveChannelDraft(this.form.channel, this.form);
+    saveDraft(this.form);
+  }
+
   private getBreakdown() {
-    return calculateCommission({
+    const breakdown = calculateCommission({
       amountEur: this.form.amountEur,
       channel: this.form.channel,
       commissionManual: this.form.commissionManual,
@@ -472,6 +489,19 @@ export class ReceiptAdminPage {
       exchangeRate: this.form.exchangeRate,
       feesIncludedMode: Boolean(this.form.feesIncludedMode),
     });
+    if (!this.isSortiesMode()) return breakdown;
+    const amountEur = breakdown.amountEur;
+    const rate = breakdown.exchangeRate;
+    return {
+      ...breakdown,
+      tranches: 0,
+      calculatedCommission: 0,
+      appliedCommission: 0,
+      commissionManual: false,
+      commissionReason: '',
+      netAmountEur: amountEur,
+      netAmountFcfa: this.form.channel === 'mobile_money' ? Math.round(amountEur * rate) : null,
+    };
   }
 
   private getControlCode(): string {
@@ -580,7 +610,12 @@ export class ReceiptAdminPage {
     if (!this.heatmapPopupDay) return '';
     const rows = this.receiptsForDay(this.heatmapPopupDay);
     const total = rows.reduce((sum, row) => sum + Number(row.amount_eur || 0), 0);
-    const commission = rows.reduce((sum, row) => sum + Number(row.commission || 0), 0);
+    const commission = rows.reduce((sum, row) => {
+      if (row.service_type === 'SORTIES' || row.receipt_number.startsWith('SOR-')) {
+        return sum - (Number(row.amount_eur) || 0);
+      }
+      return sum + Number(row.commission || 0);
+    }, 0);
     const label = new Date(`${this.heatmapPopupDay}T12:00:00`).toLocaleDateString('fr-FR', {
       weekday: 'long',
       day: 'numeric',
@@ -614,13 +649,15 @@ export class ReceiptAdminPage {
   }
 
   private syncReceiptNumberFromHistory(): void {
-    const next = nextReceiptNumberFromSaved(
-      this.history.map((row) => row.receipt_number),
-      this.issuedAt
-    );
     if (this.editingExisting) return;
+    const numbers = this.history.map((row) => row.receipt_number);
+    if (this.isSortiesMode()) {
+      this.receiptNumber = nextSortieNumberFromSaved(numbers, this.issuedAt);
+      return;
+    }
+    const next = nextReceiptNumberFromSaved(numbers, this.issuedAt);
     const alreadySaved = this.history.some((row) => row.receipt_number === this.receiptNumber);
-    if (alreadySaved) this.receiptNumber = next;
+    if (alreadySaved || this.receiptNumber.startsWith('SOR-')) this.receiptNumber = next;
   }
 
   private titleCaseName(value: string): string {
@@ -727,6 +764,7 @@ export class ReceiptAdminPage {
       senders: '📤',
       beneficiaries: '📥',
       facturier: '📝',
+      sorties: '🧾',
       withdrawal: '📲',
       b2b: '🏢',
       history: '📚',
@@ -741,6 +779,7 @@ export class ReceiptAdminPage {
       senders: 'Expéditeurs',
       beneficiaries: 'Bénéficiaires',
       facturier: 'Facturier Envoi',
+      sorties: 'SORTIES',
       withdrawal: 'Retrait Mobile Money',
       b2b: 'Facturier B2B',
       history: 'Historique',
@@ -772,6 +811,7 @@ export class ReceiptAdminPage {
       senders: `Expéditeurs (${this.contactSenders.length})`,
       beneficiaries: `Bénéficiaires (${this.contactBeneficiaries.length})`,
       facturier: 'Envois',
+      sorties: 'SORTIES',
       withdrawal: 'Retraits MM',
       b2b: 'B2B',
       history: `Historique (${this.history.length})`,
@@ -867,6 +907,10 @@ export class ReceiptAdminPage {
         title: 'Facturier Envoi (EUR → Afrique)',
         subtitle: 'Mobile Money, Virement Bancaire et PayPal avec aperçu 440px et export HD.',
       },
+      sorties: {
+        title: 'SORTIES',
+        subtitle: 'Bon de sortie au format facture d’envoi. Le montant est prélevé sur les commissions, sans commission ajoutée.',
+      },
       withdrawal: {
         title: 'Retrait Mobile Money (CFA → EUR)',
         subtitle: 'Logique page d’accueil : taux 660 FCFA = 1 €, commission 3 € / tranche de 100 €.',
@@ -891,7 +935,7 @@ export class ReceiptAdminPage {
     const currentMeta = sectionTitles[this.activeTab];
 
     const collapsed = this.sidebarCollapsed;
-    const invoiceTab = this.activeTab === 'facturier' || this.activeTab === 'withdrawal' || this.activeTab === 'b2b';
+    const invoiceTab = this.activeTab === 'facturier' || this.activeTab === 'sorties' || this.activeTab === 'withdrawal' || this.activeTab === 'b2b';
     this.root.innerHTML = `
       <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row ${collapsed ? 'admin-sidebar-collapsed' : ''}">
         <!-- Sidebar gauche : suit l'écran et se réduit d'un clic -->
@@ -1087,7 +1131,7 @@ export class ReceiptAdminPage {
           </section>
 
         <!-- Onglet 1 : Facturier -->
-        <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' ? viewAnimCls('facturier') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' || this.activeTab === 'sorties' ? viewAnimCls(this.activeTab) : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
           <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
             <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
@@ -1191,7 +1235,7 @@ export class ReceiptAdminPage {
                 </div>
                 <div class="sm:col-span-2">
                   <label for="field-amount" class="${labelCls}">
-                    Montant total reçu (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
+                    ${this.isSortiesMode() ? 'Montant de la sortie' : 'Montant total reçu'} (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
                   </label>
                   <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
                   <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
@@ -1320,10 +1364,14 @@ export class ReceiptAdminPage {
                   <input id="field-actual-cost" type="number" min="0" step="0.01" value="${this.form.actualCostEur !== null && this.form.actualCostEur !== undefined ? this.form.actualCostEur : ''}" placeholder="Ex: 92 (jamais sur le reçu)" class="${inputCls}" />
                 </div>
               </div>
-              <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+              ${
+                this.isSortiesMode()
+                  ? '<p class="text-xs text-[#E8D8B8]/80">Aucune commission sur une sortie. Le montant est prélevé sur le total des commissions, qui peut passer en négatif.</p>'
+                  : `<label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
                 <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
                 <span class="text-sm font-semibold text-[#E8D8B8]">Commission personnalisée (surcharge manuelle)</span>
-              </label>
+              </label>`
+              }
               <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
                 <div>
                   <label for="field-comm-value" class="${labelCls}">Commission (€) *</label>
@@ -1615,7 +1663,7 @@ export class ReceiptAdminPage {
     } catch (error) {
       this.contactError = directorySetupMessage(error);
     }
-    if (this.activeTab === 'senders' || this.activeTab === 'beneficiaries' || this.activeTab === 'facturier') {
+    if (this.activeTab === 'senders' || this.activeTab === 'beneficiaries' || this.activeTab === 'facturier' || this.activeTab === 'sorties') {
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -1723,8 +1771,8 @@ export class ReceiptAdminPage {
         const sender = this.contactSenders.find((row) => row.id === btn.dataset.senderInvoice);
         if (!sender) return;
         applySenderToForm(this.form, sender);
-        saveDraft(this.form);
-        this.activeTab = 'facturier';
+        this.persistInvoiceDraft();
+        this.activeTab = this.activeTab === 'sorties' ? 'sorties' : 'facturier';
         this.refreshAdminView();
         this.revealInvoiceContact('sender');
         this.showToast('Expéditeur chargé dans la facture.', 'info');
@@ -1792,8 +1840,8 @@ export class ReceiptAdminPage {
         const beneficiary = this.contactBeneficiaries.find((row) => row.id === btn.dataset.beneficiaryInvoice);
         if (!beneficiary) return;
         applyBeneficiaryToForm(this.form, beneficiary);
-        saveDraft(this.form);
-        this.activeTab = 'facturier';
+        this.persistInvoiceDraft();
+        this.activeTab = this.activeTab === 'sorties' ? 'sorties' : 'facturier';
         this.refreshAdminView();
         this.revealInvoiceContact('beneficiary');
         this.showToast('Bénéficiaire chargé dans la facture.', 'info');
@@ -1805,7 +1853,7 @@ export class ReceiptAdminPage {
       const sender = this.contactSenders.find((row) => row.id === id);
       if (!sender) return;
       applySenderToForm(this.form, sender);
-      saveDraft(this.form);
+      this.persistInvoiceDraft();
       this.refreshAdminView();
       this.revealInvoiceContact('sender');
     });
@@ -1814,7 +1862,7 @@ export class ReceiptAdminPage {
       const beneficiary = this.contactBeneficiaries.find((row) => row.id === id);
       if (!beneficiary) return;
       applyBeneficiaryToForm(this.form, beneficiary);
-      saveDraft(this.form);
+      this.persistInvoiceDraft();
       this.refreshAdminView();
       this.revealInvoiceContact('beneficiary');
     });
@@ -1911,7 +1959,20 @@ export class ReceiptAdminPage {
           : null;
         this.animateTabTransition = true;
         if (this.activeTab === 'fidelite' && tab !== 'fidelite') this.stopLoyaltyCamera();
+        if (this.activeTab === 'sorties' && tab !== 'sorties') {
+          saveSortiesDraft(this.form);
+          this.form = loadDraft();
+          this.editingExisting = false;
+          this.issuedAt = new Date();
+        }
+        if (tab === 'sorties' && this.activeTab !== 'sorties') {
+          saveDraft(this.form);
+          this.form = loadSortiesDraft();
+          this.editingExisting = false;
+          this.issuedAt = new Date();
+        }
         this.activeTab = tab;
+        if (tab === 'sorties' || tab === 'facturier') this.syncReceiptNumberFromHistory();
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -1926,11 +1987,17 @@ export class ReceiptAdminPage {
       btn.addEventListener('click', () => {
         const ch = btn.dataset.channel as ReceiptChannel | undefined;
         if (!ch || ch === this.form.channel) return;
-        saveChannelDraft(this.form.channel, this.form);
-        this.form = loadChannelDraft(ch);
-        this.form.channel = ch;
-        this.showErrors = false;
-        saveDraft(this.form);
+        if (this.isSortiesMode()) {
+          this.form.channel = ch;
+          this.showErrors = false;
+          this.persistInvoiceDraft();
+        } else {
+          saveChannelDraft(this.form.channel, this.form);
+          this.form = loadChannelDraft(ch);
+          this.form.channel = ch;
+          this.showErrors = false;
+          saveDraft(this.form);
+        }
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -1947,7 +2014,7 @@ export class ReceiptAdminPage {
       this.showErrors = false;
       this.hasUnsavedEdits = false;
       this.isCurrentReceiptSaved = false;
-      saveDraft(this.form);
+      this.persistInvoiceDraft();
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -1968,8 +2035,7 @@ export class ReceiptAdminPage {
         handler(el);
         this.hasUnsavedEdits = true;
         this.isCurrentReceiptSaved = false;
-        saveChannelDraft(this.form.channel, this.form);
-        saveDraft(this.form);
+        this.persistInvoiceDraft();
         this.updateLiveRegions();
       });
     };
@@ -2008,7 +2074,7 @@ export class ReceiptAdminPage {
       const amountEl = this.root.querySelector<HTMLInputElement>('#field-amount');
       const labelEl = this.root.querySelector<HTMLLabelElement>('label[for="field-amount"]');
       if (labelEl) {
-        labelEl.textContent = `Montant total reçu (${cur === 'FCFA' ? 'FCFA' : '€'}) *`;
+        labelEl.textContent = `${this.isSortiesMode() ? 'Montant de la sortie' : 'Montant total reçu'} (${cur === 'FCFA' ? 'FCFA' : '€'}) *`;
       }
       if (cur === 'FCFA') {
         const fcfa = Math.round(this.form.amountEur * rate);
@@ -2137,15 +2203,15 @@ export class ReceiptAdminPage {
       this.issuedAt = new Date();
       this.editingExisting = false;
       this.syncReceiptNumberFromHistory();
-      this.form = clearDraft();
+      const stayOnSorties = this.isSortiesMode();
+      this.form = stayOnSorties ? clearSortiesDraft() : clearDraft();
       this.form.operatorName = currentOp;
       this.form.executingService = currentService;
       this.showErrors = false;
       this.hasUnsavedEdits = false;
       this.isCurrentReceiptSaved = false;
-      this.activeTab = 'facturier';
-      saveChannelDraft(this.form.channel, this.form);
-      saveDraft(this.form);
+      this.activeTab = stayOnSorties ? 'sorties' : 'facturier';
+      this.persistInvoiceDraft();
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -2210,8 +2276,9 @@ export class ReceiptAdminPage {
         this.form = { ...this.form, ...parsed.form };
         if (parsed.receiptNumber) this.receiptNumber = parsed.receiptNumber;
         if (parsed.issuedAtIso) this.issuedAt = new Date(parsed.issuedAtIso);
+        if (this.receiptNumber.startsWith('SOR-')) this.activeTab = 'sorties';
         this.showErrors = false;
-        saveDraft(this.form);
+        this.persistInvoiceDraft();
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -3214,9 +3281,10 @@ export class ReceiptAdminPage {
         this.receiptNumber = row.receipt_number;
         this.editingExisting = true;
         this.issuedAt = new Date(row.created_at);
-        this.activeTab = 'facturier';
+        this.activeTab =
+          row.service_type === 'SORTIES' || row.receipt_number.startsWith('SOR-') ? 'sorties' : 'facturier';
         this.showErrors = false;
-        saveDraft(this.form);
+        this.persistInvoiceDraft();
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -3574,8 +3642,11 @@ export class ReceiptAdminPage {
           this.editingExisting = true;
           this.issuedAt = new Date(dup.existing.created_at);
           this.isSaving = false;
-          this.activeTab = 'facturier';
-          saveDraft(this.form);
+          this.activeTab =
+            dup.existing.service_type === 'SORTIES' || dup.existing.receipt_number.startsWith('SOR-')
+              ? 'sorties'
+              : 'facturier';
+          this.persistInvoiceDraft();
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
@@ -3587,13 +3658,13 @@ export class ReceiptAdminPage {
           );
           return;
         } else {
-          this.form = clearDraft();
+          this.form = this.isSortiesMode() ? clearSortiesDraft() : clearDraft();
           this.editingExisting = false;
           this.issuedAt = new Date();
           this.isSaving = false;
+          this.activeTab = this.isSortiesMode() ? 'sorties' : 'facturier';
           this.syncReceiptNumberFromHistory();
-          this.activeTab = 'facturier';
-          saveDraft(this.form);
+          this.persistInvoiceDraft();
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
@@ -3626,6 +3697,7 @@ export class ReceiptAdminPage {
           receiptNumber: this.receiptNumber,
           issuedAt: this.issuedAt,
           controlCode,
+          serviceType: this.isSortiesMode() ? 'SORTIES' : undefined,
           duplicateNote,
           form: this.form,
           breakdown,
@@ -3659,10 +3731,15 @@ export class ReceiptAdminPage {
 
       // 4. Rafraîchissement des compteurs COUNT, historique Supabase & numéro affiché
       await this.refreshSupabaseData();
-      this.receiptNumber = nextReceiptNumberFromSaved(
-        this.history.map((row) => row.receipt_number),
-        this.issuedAt
-      );
+      this.receiptNumber = this.isSortiesMode()
+        ? nextSortieNumberFromSaved(
+            this.history.map((row) => row.receipt_number),
+            this.issuedAt
+          )
+        : nextReceiptNumberFromSaved(
+            this.history.map((row) => row.receipt_number),
+            this.issuedAt
+          );
       const statsSlot = this.root.querySelector('#stats-bar-slot');
       if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
       const histTabBtn = this.root.querySelector('[data-admin-tab="history"]');
@@ -3812,7 +3889,7 @@ export class ReceiptAdminPage {
     const breakdown = this.getBreakdown();
     const cardSlot = this.root.querySelector('#commission-card-slot');
     if (cardSlot) {
-      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel, this.form.actualCostEur);
+      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel, this.form.actualCostEur, this.isSortiesMode());
     }
 
     const previewSlot = this.root.querySelector('#receipt-preview-slot');
@@ -3824,6 +3901,7 @@ export class ReceiptAdminPage {
         controlCode: this.getControlCode(),
         issuedAt: this.issuedAt,
         assets: this.assets,
+        sortie: this.isSortiesMode(),
       });
       this.applyResponsivePreviewScale();
     }

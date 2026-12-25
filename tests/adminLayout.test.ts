@@ -11,6 +11,7 @@ describe('admin layout', () => {
       'senders',
       'beneficiaries',
       'facturier',
+      'sorties',
       'withdrawal',
       'b2b',
       'history',

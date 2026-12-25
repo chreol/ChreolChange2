@@ -32,6 +32,10 @@ const SERVICE_BADGE: Record<ReceiptServiceType, { label: string; cls: string }> 
     label: 'Virement',
     cls: 'bg-blue-500/15 text-blue-300 border-blue-500/40',
   },
+  SORTIES: {
+    label: 'Sorties',
+    cls: 'bg-red-500/15 text-red-300 border-red-500/40',
+  },
 };
 
 function escapeHtml(text: string): string {
@@ -138,6 +142,7 @@ export function renderHistoryTab(
         ${servicePill('PAYPAL', 'PayPal')}
         ${servicePill('B2B', 'B2B')}
         ${servicePill('VIREMENT', 'Virement')}
+        ${servicePill('SORTIES', 'Sorties')}
       </div>
 
       <!-- Filtres recherche / date / état -->

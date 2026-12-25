@@ -26,7 +26,8 @@ function escapeHtml(text: string): string {
 export function renderCommissionCard(
   breakdown: CommissionBreakdown,
   channel: ReceiptChannel,
-  actualCostEur?: number | null
+  actualCostEur?: number | null,
+  sortie = false
 ): string {
   const diff = breakdown.appliedCommission - breakdown.calculatedCommission;
   const diffSign = diff >= 0 ? '+' : '';
@@ -52,7 +53,7 @@ export function renderCommissionCard(
 
       <dl class="space-y-2 text-sm">
         <div class="flex justify-between">
-          <dt class="text-[#E8D8B8]/75">Montant encaissé</dt>
+          <dt class="text-[#E8D8B8]/75">${sortie ? 'Montant de la sortie' : 'Montant encaissé'}</dt>
           <dd class="font-semibold text-white tabular-nums">${fmtEur(breakdown.amountEur)}</dd>
         </div>
 

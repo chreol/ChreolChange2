@@ -3,6 +3,7 @@ import { DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
 
 const COUNTER_PREFIX = 'chreol_receipt_counter_';
 const DRAFT_KEY = 'chreol_receipt_draft_v1';
+const SORTIES_DRAFT_KEY = 'chreol_receipt_draft_sorties_v1';
 const CHANNEL_DRAFT_PREFIX = 'chreol_receipt_draft_channel_v1_';
 const FOOTER_TEXT_PREFIX = 'chreol_footer_text_action_v1_';
 
@@ -56,6 +57,50 @@ export function peekNextReceiptNumber(date: Date = new Date()): string {
   const dateKey = getDateKey(date);
   const seq = getDailyCounter(date);
   return formatReceiptNumber(dateKey, seq);
+}
+
+/** Prochain numéro de bon de sortie SOR du jour. */
+export function nextSortieNumberFromSaved(receiptNumbers: string[], date: Date = new Date()): string {
+  const dateKey = getDateKey(date);
+  let maxSaved = 0;
+  const pattern = new RegExp(`^SOR-${dateKey}-(\\d+)$`);
+  for (const receiptNumber of receiptNumbers) {
+    const match = receiptNumber.match(pattern);
+    if (!match) continue;
+    const seq = Number.parseInt(match[1], 10);
+    if (Number.isFinite(seq)) maxSaved = Math.max(maxSaved, seq);
+  }
+  return `SOR-${dateKey}-${String(Math.max(1, maxSaved + 1)).padStart(4, '0')}`;
+}
+
+export function saveSortiesDraft(data: ReceiptFormData): void {
+  try {
+    localStorage.setItem(SORTIES_DRAFT_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadSortiesDraft(): ReceiptFormData {
+  const defaults = createDefaultFormData();
+  try {
+    const raw = localStorage.getItem(SORTIES_DRAFT_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<ReceiptFormData>;
+    return { ...defaults, ...parsed };
+  } catch {
+    return defaults;
+  }
+}
+
+export function clearSortiesDraft(): ReceiptFormData {
+  const defaults = createDefaultFormData();
+  try {
+    localStorage.removeItem(SORTIES_DRAFT_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+  return defaults;
 }
 
 /** Prochain numéro après la dernière facture CET du jour déjà enregistrée. */
