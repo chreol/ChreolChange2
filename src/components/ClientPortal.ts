@@ -22,9 +22,26 @@ import {
   type ClientOrderStatus,
   type ClientProfile,
 } from '@/services/clientOrders';
+import {
+  BAUME_ORDER_STATUS_LABEL,
+  fetchBaumeOrderByNumber,
+  uploadBaumeOrderPaymentProof,
+  type BaumeOrder,
+} from '@/services/baumeOrders';
+import {
+  isAcceptedPaymentMethod,
+  paymentMethodDetailsText,
+  paymentMethodLabel,
+  renderPaymentMethodDetailsHtml,
+  renderPaymentMethodOptions,
+  type AcceptedPaymentMethod,
+} from '@/components/PaymentMethods';
 import { directorySetupMessage, importVCards, upsertSender } from '@/services/contactDirectory';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
-import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
+import { applyNetworkToSelects, bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
+import { ClipboardService } from '@/services/clipboard';
+import { AfricaDestination } from '@/components/AfricaDestination';
+import { computeMomoSendPreview, type MomoSendAmountMode } from '@/services/calculator';
 import {
   applyLoyaltyReferral,
   attachLoyaltyOrder,
@@ -48,6 +65,13 @@ import {
   type LoyaltyBalance,
   type LoyaltyPublicCard,
 } from '@/services/loyalty';
+import mtnImg from '@/../assets/Mtn_Money.webp';
+import orangeImg from '@/../assets/oange_Money.webp';
+import paypalImg from '@/../assets/paypal.webp';
+import irisImg from '@/../assets/iris_payment.webp';
+import alphaImg from '@/../assets/alpha_bank.webp';
+import piraeuImg from '@/../assets/pireaus_bank.webp';
+import zenImg from '@/../assets/Zen_bank.webp';
 
 declare global {
   interface Window {
@@ -90,6 +114,7 @@ export class ClientPortal {
   private messages: ClientMessage[] = [];
   private exportPeriod: 'month' | 'quarter' | 'all' = 'month';
   private trackedOrder: ClientOrder | null = null;
+  private trackedBaumeOrder: BaumeOrder | null = null;
   private trackQuery = '';
   private authMode: 'login' | 'register' = 'login';
   private pendingGoogleToken: string | null = null;
@@ -112,6 +137,7 @@ export class ClientPortal {
   // État indépendant des 3 cadres (Envoi / Retrait)
   private momoDir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
   private momoAmount = 100;
+  private momoAmountMode: MomoSendAmountMode = 'send';
   private paypalDir: 'ENVOI' | 'RETRAIT' = 'ENVOI';
   private paypalCurrency: 'EUR' | 'FCFA' = 'EUR';
   private paypalPayout: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS';
@@ -120,6 +146,17 @@ export class ClientPortal {
   private virementCurrency: 'EUR' | 'FCFA' = 'EUR';
   private virementPayout: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS';
   private virementAmount = 100;
+  private orderCardOpen: Record<'MOMO' | 'PAYPAL' | 'VIREMENT', boolean> = {
+    MOMO: false,
+    PAYPAL: false,
+    VIREMENT: false,
+  };
+  private orderPayMethod: Record<'MOMO' | 'PAYPAL' | 'VIREMENT', AcceptedPaymentMethod> = {
+    MOMO: 'ESPECES',
+    PAYPAL: 'ESPECES',
+    VIREMENT: 'ESPECES',
+  };
+  private africaDestination: AfricaDestination | null = null;
 
   constructor(root: HTMLElement, private mode: 'account' | 'order' = 'account') {
     this.root = root;
@@ -135,6 +172,12 @@ export class ClientPortal {
     if (tab === 'fidelite' || tab === 'retrouver' || tab === 'creer') this.clientTab = tab;
     if (this.referralCode && !this.profile && this.clientTab === 'espace') this.clientTab = 'creer';
     this.applyHashSelection(false);
+    this.root.addEventListener('click', (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-order-pay] [data-copy]');
+      if (!button || !this.root.contains(button)) return;
+      event.preventDefault();
+      void ClipboardService.copyWithFeedback(button.dataset.copy ?? '', button);
+    });
   }
 
   private applyHashSelection(shouldScroll = true): void {
@@ -142,17 +185,33 @@ export class ClientPortal {
     if (h === 'form-retrait-momo') {
       this.momoDir = 'RETRAIT';
       this.momoAmount = 66000;
+      this.orderCardOpen.MOMO = true;
     } else if (h === 'form-envoi-momo') {
       this.momoDir = 'ENVOI';
       this.momoAmount = 100;
+      this.orderCardOpen.MOMO = true;
     } else if (h === 'form-retrait-paypal') {
       this.paypalDir = 'RETRAIT';
+      this.orderCardOpen.PAYPAL = true;
     } else if (h === 'form-envoi-paypal') {
       this.paypalDir = 'ENVOI';
+      this.orderCardOpen.PAYPAL = true;
     } else if (h === 'form-retrait-virement') {
       this.virementDir = 'RETRAIT';
+      this.orderCardOpen.VIREMENT = true;
     } else if (h === 'form-envoi-virement') {
       this.virementDir = 'ENVOI';
+      this.orderCardOpen.VIREMENT = true;
+    } else if (h.includes('momo')) {
+      this.orderCardOpen.MOMO = true;
+    } else if (h.includes('paypal')) {
+      this.orderCardOpen.PAYPAL = true;
+    } else if (h.includes('virement')) {
+      this.orderCardOpen.VIREMENT = true;
+    }
+    if (h === 'africa' || h === 'africa-simulator' || h === 'africa-simulator-form') {
+      this.africaDestination?.openFromHash(`#${h}`);
+      return;
     }
     if (shouldScroll && h) {
       window.setTimeout(() => {
@@ -179,6 +238,7 @@ export class ClientPortal {
     }
     if (this.trackQuery) {
       this.trackedOrder = await fetchOrderByNumber(this.trackQuery);
+      this.trackedBaumeOrder = this.trackedOrder ? null : await fetchBaumeOrderByNumber(this.trackQuery);
     }
     await this.refreshLoyalty();
     this.render();
@@ -216,7 +276,8 @@ export class ClientPortal {
     dir: 'ENVOI' | 'RETRAIT',
     amount: number,
     currency: 'EUR' | 'FCFA' = 'EUR',
-    payoutMode: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS'
+    payoutMode: 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO' = 'IRIS',
+    momoSendMode: MomoSendAmountMode = 'send'
   ): {
     amountSent: number;
     currencySent: string;
@@ -224,6 +285,8 @@ export class ClientPortal {
     commissionEur: number;
     netReceive: number;
     currencyReceive: string;
+    amountToSendEur?: number;
+    totalToPayEur?: number;
   } {
     const amt = Math.max(0, Number.isFinite(amount) ? amount : 0);
     const baseFee = channel === 'VIREMENT' ? 5 : channel === 'PAYPAL' ? 6 : 3;
@@ -244,16 +307,16 @@ export class ClientPortal {
     }
 
     if (channel === 'MOMO' && dir === 'ENVOI') {
-      const tranches = amt > 0 ? Math.ceil(amt / 100) : 0;
-      const commissionEur = tranches * baseFee;
-      const netEur = Math.max(0, Number((amt - commissionEur).toFixed(2)));
+      const preview = computeMomoSendPreview(amt, momoSendMode);
       return {
-        amountSent: amt,
+        amountSent: preview.totalToPayEur,
         currencySent: 'EUR',
-        tranches,
-        commissionEur,
-        netReceive: Math.round(netEur * 650),
+        tranches: preview.tranches,
+        commissionEur: preview.commissionEur,
+        netReceive: preview.netReceiveFcfa,
         currencyReceive: 'FCFA',
+        amountToSendEur: preview.amountToSendEur,
+        totalToPayEur: preview.totalToPayEur,
       };
     }
 
@@ -290,12 +353,193 @@ export class ClientPortal {
     };
   }
 
+  private renderFormPaymentMethods(
+    channel: 'MOMO' | 'PAYPAL' | 'VIREMENT',
+    inputCls: string,
+    labelCls: string
+  ): string {
+    const selected = this.orderPayMethod[channel];
+    return `
+      <div class="rounded-xl border border-amber-400/30 bg-[#081229] p-3 space-y-2" data-order-pay="${channel}">
+        <label class="${labelCls}">Mode de paiement *</label>
+        <p class="text-[11px] text-blue-100/70 -mt-1">Choisissez comment vous payez cette commande. Les coordonnées et le bouton Copier s’affichent ici.</p>
+        <select name="paymentMethod" required data-order-pay-select="${channel}" class="${inputCls}">
+          ${renderPaymentMethodOptions(selected)}
+        </select>
+        <div data-order-pay-details="${channel}" class="space-y-1.5">
+          ${renderPaymentMethodDetailsHtml(selected)}
+        </div>
+      </div>
+    `;
+  }
+
+  private openOrderChannel(card: 'MOMO' | 'PAYPAL' | 'VIREMENT', dir: 'ENVOI' | 'RETRAIT'): void {
+    this.orderCardOpen.MOMO = card === 'MOMO';
+    this.orderCardOpen.PAYPAL = card === 'PAYPAL';
+    this.orderCardOpen.VIREMENT = card === 'VIREMENT';
+    if (card === 'MOMO') {
+      this.momoDir = dir;
+      this.momoAmount = dir === 'RETRAIT' ? 66000 : 100;
+      this.momoAmountMode = 'send';
+    } else if (card === 'PAYPAL') {
+      this.paypalDir = dir;
+    } else {
+      this.virementDir = dir;
+    }
+    this.render();
+    this.bindEvents();
+    this.initGoogleButton();
+    const targetId = card === 'MOMO' ? 'card-momo' : card === 'PAYPAL' ? 'card-paypal' : 'card-virement';
+    window.setTimeout(() => {
+      document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
+  }
+
+  private renderOfficialChannels(): string {
+    const glassCard =
+      'rounded-3xl border border-amber-400/25 bg-[#081229]/85 backdrop-blur-xl shadow-2xl overflow-hidden';
+    const momoActive = this.orderCardOpen.MOMO;
+    const paypalActive = this.orderCardOpen.PAYPAL;
+    const virementActive = this.orderCardOpen.VIREMENT;
+    return `
+      <div class="space-y-5">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Canaux officiels</span>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Transferts &amp; Paiements Internationaux</h2>
+          </div>
+          <p class="text-xs font-bold text-amber-300">Choisissez Envoi ou Retrait →</p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="${glassCard} p-6 flex flex-col justify-between space-y-5 hover:border-amber-400/60 transition-all ${momoActive ? 'border-amber-400/70' : ''}">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-3xl">📱</span>
+                <span class="px-2.5 py-1 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-[11px] font-extrabold">3 € / 100 €</span>
+              </div>
+              <h3 class="text-xl font-extrabold text-white">Mobile Money</h3>
+              <p class="text-xs text-blue-100/75 leading-relaxed">
+                Envoi : taux garanti <strong>1 € = 650 FCFA</strong>. Retrait : <strong>660 FCFA = 1 €</strong>. Réception dès 5 minutes sur Orange Money, MTN, Wave, Moov ou Airtel.
+              </p>
+              <div class="flex items-center gap-2 pt-1">
+                <img src="${orangeImg}" alt="Orange Money" class="w-8 h-8 rounded-lg object-contain bg-white p-1" />
+                <img src="${mtnImg}" alt="MTN Money" class="w-8 h-8 rounded-lg object-contain bg-white p-1" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-open-order="MOMO:ENVOI" aria-expanded="${momoActive && this.momoDir === 'ENVOI' ? 'true' : 'false'}" class="py-2.5 rounded-xl font-extrabold text-xs text-center cursor-pointer transition-colors ${
+                momoActive && this.momoDir === 'ENVOI'
+                  ? 'bg-amber-300 text-slate-950 ring-2 ring-amber-200'
+                  : 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+              }">
+                📤 Envoi
+              </button>
+              <button type="button" data-open-order="MOMO:RETRAIT" aria-expanded="${momoActive && this.momoDir === 'RETRAIT' ? 'true' : 'false'}" class="py-2.5 rounded-xl border font-extrabold text-xs text-center cursor-pointer transition-colors ${
+                momoActive && this.momoDir === 'RETRAIT'
+                  ? 'border-amber-300 bg-amber-400/25 text-amber-100'
+                  : 'border-amber-400/50 text-amber-200 hover:bg-amber-400/15'
+              }">
+                📥 Retrait
+              </button>
+            </div>
+          </div>
+
+          <div class="${glassCard} p-6 flex flex-col justify-between space-y-5 hover:border-amber-400/60 transition-all ${paypalActive ? 'border-blue-400/70' : ''}">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-3xl">💳</span>
+                <span class="px-2.5 py-1 rounded-full bg-blue-400/15 border border-blue-400/40 text-blue-300 text-[11px] font-extrabold">6 € / 100 €</span>
+              </div>
+              <h3 class="text-xl font-extrabold text-white">PayPal</h3>
+              <p class="text-xs text-blue-100/75 leading-relaxed">
+                Envoi par email, téléphone, PayPal.me ou lien direct. Retrait PayPal vers IRIS, virement, espèces ou Mobile Money.
+              </p>
+              <div class="flex items-center gap-2 pt-1">
+                <img src="${paypalImg}" alt="PayPal" class="h-8 rounded-lg object-contain bg-white px-2 py-1" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-open-order="PAYPAL:ENVOI" aria-expanded="${paypalActive && this.paypalDir === 'ENVOI' ? 'true' : 'false'}" class="py-2.5 rounded-xl font-extrabold text-xs text-center cursor-pointer transition-colors ${
+                paypalActive && this.paypalDir === 'ENVOI'
+                  ? 'bg-blue-50 text-slate-950 ring-2 ring-blue-200'
+                  : 'bg-white text-slate-950 hover:bg-blue-50'
+              }">
+                📤 Envoi
+              </button>
+              <button type="button" data-open-order="PAYPAL:RETRAIT" aria-expanded="${paypalActive && this.paypalDir === 'RETRAIT' ? 'true' : 'false'}" class="py-2.5 rounded-xl border font-extrabold text-xs text-center cursor-pointer transition-colors ${
+                paypalActive && this.paypalDir === 'RETRAIT'
+                  ? 'border-blue-300 bg-blue-400/25 text-blue-100'
+                  : 'border-blue-400/50 text-blue-200 hover:bg-blue-400/15'
+              }">
+                📥 Retrait
+              </button>
+            </div>
+          </div>
+
+          <div class="${glassCard} p-6 flex flex-col justify-between space-y-5 hover:border-amber-400/60 transition-all ${virementActive ? 'border-emerald-400/70' : ''}">
+            <div class="space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="text-3xl">🏦</span>
+                <span class="px-2.5 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/40 text-emerald-300 text-[11px] font-extrabold">5 € / 100 €</span>
+              </div>
+              <h3 class="text-xl font-extrabold text-white">Virement Bancaire</h3>
+              <p class="text-xs text-blue-100/75 leading-relaxed">
+                Envoi SEPA / SWIFT vers IBAN &amp; BIC. Retrait d’un virement reçu vers IRIS, virement, espèces ou Mobile Money.
+              </p>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <img src="${zenImg}" alt="ZEN" class="h-7 rounded-md object-contain bg-white px-1.5 py-0.5" />
+                <img src="${irisImg}" alt="IRIS" class="h-7 rounded-md object-contain bg-white px-1.5 py-0.5" />
+                <img src="${alphaImg}" alt="Alpha Bank" class="h-7 rounded-md object-contain bg-white px-1.5 py-0.5" />
+                <img src="${piraeuImg}" alt="Piraeus" class="h-7 rounded-md object-contain bg-white px-1.5 py-0.5" />
+              </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-open-order="VIREMENT:ENVOI" aria-expanded="${virementActive && this.virementDir === 'ENVOI' ? 'true' : 'false'}" class="py-2.5 rounded-xl font-extrabold text-xs text-center cursor-pointer transition-colors ${
+                virementActive && this.virementDir === 'ENVOI'
+                  ? 'bg-emerald-300 text-slate-950 ring-2 ring-emerald-200'
+                  : 'bg-emerald-400 text-slate-950 hover:bg-emerald-300'
+              }">
+                📤 Envoi
+              </button>
+              <button type="button" data-open-order="VIREMENT:RETRAIT" aria-expanded="${virementActive && this.virementDir === 'RETRAIT' ? 'true' : 'false'}" class="py-2.5 rounded-xl border font-extrabold text-xs text-center cursor-pointer transition-colors ${
+                virementActive && this.virementDir === 'RETRAIT'
+                  ? 'border-emerald-300 bg-emerald-400/25 text-emerald-100'
+                  : 'border-emerald-400/50 text-emerald-200 hover:bg-emerald-400/15'
+              }">
+                📥 Retrait
+              </button>
+            </div>
+          </div>
+        </div>
+
+        ${this.mode === 'order' ? '<div id="africa-slot" class="w-full"></div>' : ''}
+      </div>
+    `;
+  }
+
+  private attachAfricaDestination(): void {
+    if (this.mode !== 'order') return;
+    const slot = this.root.querySelector<HTMLElement>('#africa-slot');
+    if (!slot) return;
+    if (!this.africaDestination) this.africaDestination = new AfricaDestination();
+    this.africaDestination.mount(slot);
+  }
+
   private render(): void {
+    this.africaDestination?.detach();
     this.stopLoyaltyCamera();
     const inputCls =
       'w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white placeholder-blue-200/40 focus:border-amber-400 focus:outline-none';
     const labelCls = 'block text-xs font-bold uppercase tracking-wider text-blue-100/80 mb-1';
-    const momoPrev = this.computeCardPreview('MOMO', this.momoDir, this.momoAmount, this.momoDir === 'RETRAIT' ? 'FCFA' : 'EUR');
+    const momoPrev = this.computeCardPreview(
+      'MOMO',
+      this.momoDir,
+      this.momoAmount,
+      this.momoDir === 'RETRAIT' ? 'FCFA' : 'EUR',
+      'IRIS',
+      this.momoAmountMode
+    );
     const paypalPrev = this.computeCardPreview('PAYPAL', this.paypalDir, this.paypalAmount, this.paypalCurrency, this.paypalPayout);
     const virementPrev = this.computeCardPreview('VIREMENT', this.virementDir, this.virementAmount, this.virementCurrency, this.virementPayout);
 
@@ -374,10 +618,59 @@ export class ClientPortal {
                           <div><span class="text-xs text-blue-200/60 block">Bénéficiaire</span><strong>${esc(this.trackedOrder.beneficiary_name || '—')}</strong></div>
                           <div><span class="text-xs text-blue-200/60 block">Envoyé / Déposé</span><strong>${Number(this.trackedOrder.amount_sent).toLocaleString('fr-FR')} ${esc(this.trackedOrder.currency_sent)}</strong></div>
                           <div><span class="text-xs text-blue-200/60 block">Net à recevoir</span><strong class="text-emerald-400">${Number(this.trackedOrder.net_receive).toLocaleString('fr-FR')} ${esc(this.trackedOrder.currency_receive)}</strong></div>
+                          ${
+                            this.trackedOrder.notes
+                              ? `<div class="sm:col-span-4"><span class="text-xs text-blue-200/60 block">Paiement / notes</span><strong>${esc(this.trackedOrder.notes)}</strong></div>`
+                              : ''
+                          }
                         </div>
                       </div>
                     `;
                   })()
+                : this.trackedBaumeOrder
+                  ? `
+                      <div class="rounded-2xl border border-emerald-400/40 bg-[#081229]/90 p-5 shadow-xl">
+                        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3 mb-3">
+                          <div>
+                            <div class="text-xs uppercase tracking-wider text-blue-200/70">Suivi commande baume</div>
+                            <div class="text-lg font-mono font-extrabold text-amber-300">${esc(this.trackedBaumeOrder.order_number)}</div>
+                          </div>
+                          <span class="px-3 py-1 rounded-full border text-xs font-extrabold bg-emerald-500/20 text-emerald-300 border-emerald-500/50">
+                            ${esc(BAUME_ORDER_STATUS_LABEL[this.trackedBaumeOrder.status])}
+                          </span>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-sm text-blue-100">
+                          <div><span class="text-xs text-blue-200/60 block">Produit</span><strong>${esc(this.trackedBaumeOrder.product_name)} × ${this.trackedBaumeOrder.quantity}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Réception</span><strong>${this.trackedBaumeOrder.fulfillment === 'LIVRAISON' ? 'Livraison · 5 km autour de Platia Amerikis' : 'Retrait Platia Amerikis'}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Adresse / retrait</span><strong>${esc(this.trackedBaumeOrder.delivery_address || this.trackedBaumeOrder.pickup_place || '—')}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Paiement</span><strong>${esc(paymentMethodLabel(this.trackedBaumeOrder.payment_method))}</strong></div>
+                          <div><span class="text-xs text-blue-200/60 block">Total</span><strong class="text-emerald-400">${Number(this.trackedBaumeOrder.total_eur).toFixed(2)} €</strong></div>
+                        </div>
+                        <div class="mt-4 rounded-xl border border-amber-400/30 bg-[#050d1f] p-3 space-y-2">
+                          <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">Preuve de paiement</div>
+                          <p class="text-xs text-blue-100/80">
+                            ${
+                              this.trackedBaumeOrder.payment_proof_path
+                                ? 'Une preuve est déjà jointe. Vous pouvez la consulter ou la remplacer.'
+                                : 'Si le paiement est déjà effectué, ajoutez la capture ou le PDF (PNG, JPG, WebP ou PDF, 5 Mo max).'
+                            }
+                          </p>
+                          <div class="flex flex-wrap items-center gap-2">
+                            ${
+                              this.trackedBaumeOrder.payment_proof_path
+                                ? `<button type="button" data-proof-open="${esc(this.trackedBaumeOrder.payment_proof_path)}" class="px-3 py-1.5 rounded-lg border border-amber-400/50 text-amber-300 font-bold text-xs cursor-pointer">
+                                     Voir la preuve
+                                   </button>`
+                                : ''
+                            }
+                            <label class="px-3 py-1.5 rounded-lg bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer">
+                              ${this.trackedBaumeOrder.payment_proof_path ? 'Remplacer la preuve' : 'Ajouter la preuve'}
+                              <input type="file" accept="image/png,image/jpeg,image/webp,application/pdf" data-baume-proof-upload="${esc(this.trackedBaumeOrder.order_number)}" class="hidden" />
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    `
                 : this.trackQuery
                   ? `<div class="rounded-xl border border-red-400/40 bg-red-950/50 p-4 text-sm text-red-200">
                        Aucune commande trouvée avec le numéro <strong>${esc(this.trackQuery)}</strong>.
@@ -425,8 +718,10 @@ export class ClientPortal {
             }
 
             <div class="space-y-6">
+              ${this.renderOfficialChannels()}
+
               <!-- CADRE 1 : 📱 Mobile Money (Envoi / Retrait) -->
-              <div id="card-momo" class="rounded-2xl border border-amber-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl scroll-mt-24">
+              <div id="card-momo" class="${this.orderCardOpen.MOMO ? '' : 'hidden'} rounded-2xl border border-amber-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl scroll-mt-24">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <h3 class="text-base font-extrabold text-white">
@@ -489,20 +784,74 @@ export class ClientPortal {
                     </div>
                     <div>
                       <label class="${labelCls}">${this.momoDir === 'ENVOI' ? 'Téléphone bénéficiaire *' : 'Compte réception (€ / WhatsApp) *'}</label>
-                      <input name="benPhone" type="text" ${this.momoDir === 'ENVOI' ? 'data-phone="1"' : ''} required placeholder="${this.momoDir === 'ENVOI' ? '690000000' : 'IBAN / PayPal / +33...'}" class="${inputCls}" />
+                      <input name="benPhone" type="${this.momoDir === 'ENVOI' ? 'tel' : 'text'}" ${this.momoDir === 'ENVOI' ? 'data-phone="1"' : ''} required placeholder="${this.momoDir === 'ENVOI' ? '690000000' : 'IBAN / PayPal / +33...'}" class="${inputCls}" />
+                      ${
+                        this.momoDir === 'ENVOI'
+                          ? '<p id="momo-phone-detect" class="hidden text-xs mt-1 font-semibold"></p>'
+                          : ''
+                      }
                     </div>
                   </div>
 
+                  ${
+                    this.momoDir === 'ENVOI'
+                      ? `<div class="space-y-2">
+                    <p class="${labelCls}">Le montant saisi correspond à</p>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button type="button" data-momo-amount-mode="send" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                        this.momoAmountMode === 'send'
+                          ? 'bg-amber-400 text-slate-950 border-amber-400'
+                          : 'border-amber-400/35 text-blue-100/85 hover:text-white'
+                      }">Montant à envoyer</button>
+                      <button type="button" data-momo-amount-mode="feesIncluded" class="px-3 py-2 rounded-xl text-xs font-extrabold cursor-pointer border ${
+                        this.momoAmountMode === 'feesIncluded'
+                          ? 'bg-amber-400 text-slate-950 border-amber-400'
+                          : 'border-amber-400/35 text-blue-100/85 hover:text-white'
+                      }">Montant total frais compris / frais déduits</button>
+                    </div>
+                    <p class="text-[11px] text-blue-100/70">
+                      ${
+                        this.momoAmountMode === 'send'
+                          ? 'Exemple : 1 000 € à envoyer → commission 30 € → total à payer 1 030 €.'
+                          : 'Exemple : 1 030 € frais déduits → commission 30 € → 1 000 € envoyés (650 000 FCFA).'
+                      }
+                    </p>
+                  </div>`
+                      : ''
+                  }
+
                   <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                     <div>
-                      <label class="${labelCls}">${this.momoDir === 'ENVOI' ? 'Montant encaissé (€) *' : 'Montant déposé (FCFA) *'}</label>
+                      <label class="${labelCls}">${
+                        this.momoDir === 'ENVOI'
+                          ? this.momoAmountMode === 'send'
+                            ? 'Montant à envoyer (€) *'
+                            : 'Montant total frais compris (€) *'
+                          : 'Montant déposé (FCFA) *'
+                      }</label>
                       <input id="momo-amount-input" name="amount" type="number" min="1" step="any" required value="${this.momoAmount}" class="${inputCls} font-bold text-base" />
                     </div>
                     <div class="rounded-xl border border-amber-400/35 bg-[#081229] p-3 text-xs space-y-1">
+                      ${
+                        this.momoDir === 'ENVOI'
+                          ? `<div class="flex justify-between text-blue-100/80">
+                        <span>Montant à envoyer</span>
+                        <strong class="text-white" id="momo-preview-send">${(momoPrev.amountToSendEur ?? 0).toFixed(2)} €</strong>
+                      </div>`
+                          : ''
+                      }
                       <div class="flex justify-between text-blue-100/80">
                         <span>Commission (3 € / tr.)</span>
                         <strong class="text-amber-300" id="momo-preview-comm">${momoPrev.commissionEur.toFixed(2)} €</strong>
                       </div>
+                      ${
+                        this.momoDir === 'ENVOI'
+                          ? `<div class="flex justify-between text-blue-100/80">
+                        <span>Total à payer</span>
+                        <strong class="text-white" id="momo-preview-total">${(momoPrev.totalToPayEur ?? momoPrev.amountSent).toFixed(2)} €</strong>
+                      </div>`
+                          : ''
+                      }
                       <div class="flex justify-between text-sm font-extrabold text-white">
                         <span>Net à recevoir</span>
                         <span class="text-emerald-400" id="momo-preview-net">${momoPrev.netReceive.toLocaleString('fr-FR')} ${momoPrev.currencyReceive}</span>
@@ -521,6 +870,8 @@ export class ClientPortal {
                     </div>
                   </div>
 
+                  ${this.renderFormPaymentMethods('MOMO', inputCls, labelCls)}
+
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
                   ${this.loyaltyOrderFields(inputCls, labelCls)}
 
@@ -531,7 +882,7 @@ export class ClientPortal {
               </div>
 
               <!-- CADRE 2 : 💳 PayPal (Envoi / Retrait · EUR / CFA) -->
-              <div id="card-paypal" class="rounded-2xl border border-blue-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl scroll-mt-24">
+              <div id="card-paypal" class="${this.orderCardOpen.PAYPAL ? '' : 'hidden'} rounded-2xl border border-blue-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl scroll-mt-24">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <h3 class="text-base font-extrabold text-white">
@@ -659,6 +1010,8 @@ export class ClientPortal {
                     </div>
                   </div>
 
+                  ${this.renderFormPaymentMethods('PAYPAL', inputCls, labelCls)}
+
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
                   ${this.loyaltyOrderFields(inputCls, labelCls)}
 
@@ -669,7 +1022,7 @@ export class ClientPortal {
               </div>
 
               <!-- CADRE 3 : 🏦 Virement Bancaire (Envoi / Retrait · EUR / CFA) -->
-              <div id="card-virement" class="rounded-2xl border border-emerald-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl scroll-mt-24">
+              <div id="card-virement" class="${this.orderCardOpen.VIREMENT ? '' : 'hidden'} rounded-2xl border border-emerald-400/40 bg-[#050d1f]/90 p-5 space-y-4 shadow-xl scroll-mt-24">
                 <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                   <div>
                     <h3 class="text-base font-extrabold text-white">
@@ -796,6 +1149,8 @@ export class ClientPortal {
                       <input name="proofFile" type="file" accept="image/*,application/pdf" class="w-full text-xs text-blue-100 file:mr-2 file:py-2 file:px-3 file:rounded-lg file:border-0 file:bg-emerald-400/20 file:text-emerald-300 file:font-bold cursor-pointer" />
                     </div>
                   </div>
+
+                  ${this.renderFormPaymentMethods('VIREMENT', inputCls, labelCls)}
 
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
                   ${this.loyaltyOrderFields(inputCls, labelCls)}
@@ -1127,6 +1482,7 @@ export class ClientPortal {
       </div>
       <div id="client-toast" class="hidden"></div>
     `;
+    this.attachAfricaDestination();
   }
 
   private setGoogleError(msg: string): void {
@@ -1417,6 +1773,7 @@ export class ClientPortal {
       const q = this.root.querySelector<HTMLInputElement>('#track-order-input')?.value.trim() ?? '';
       this.trackQuery = q;
       this.trackedOrder = q ? await fetchOrderByNumber(q) : null;
+      this.trackedBaumeOrder = q && !this.trackedOrder ? await fetchBaumeOrderByNumber(q) : null;
       this.render();
       this.bindEvents();
       this.initGoogleButton();
@@ -1431,6 +1788,7 @@ export class ClientPortal {
         if (card === 'MOMO') {
           this.momoDir = dir;
           this.momoAmount = dir === 'RETRAIT' ? 66000 : 100;
+          this.momoAmountMode = 'send';
         } else if (card === 'PAYPAL') {
           this.paypalDir = dir;
         } else if (card === 'VIREMENT') {
@@ -1498,11 +1856,24 @@ export class ClientPortal {
           curr = dir === 'RETRAIT' ? 'EUR' : this.virementCurrency;
           payout = this.virementPayout;
         }
-        const p = this.computeCardPreview(channel, dir, val, curr, payout);
+        const p = this.computeCardPreview(
+          channel,
+          dir,
+          val,
+          curr,
+          payout,
+          channel === 'MOMO' ? this.momoAmountMode : 'send'
+        );
         const commEl = this.root.querySelector(commSel);
         const netEl = this.root.querySelector(netSel);
         if (commEl) commEl.textContent = `${p.commissionEur.toFixed(2)} €`;
         if (netEl) netEl.textContent = `${p.netReceive.toLocaleString('fr-FR')} ${p.currencyReceive}`;
+        if (channel === 'MOMO' && dir === 'ENVOI') {
+          const sendEl = this.root.querySelector('#momo-preview-send');
+          const totalEl = this.root.querySelector('#momo-preview-total');
+          if (sendEl) sendEl.textContent = `${(p.amountToSendEur ?? 0).toFixed(2)} €`;
+          if (totalEl) totalEl.textContent = `${(p.totalToPayEur ?? p.amountSent).toFixed(2)} €`;
+        }
       });
     };
 
@@ -1521,11 +1892,18 @@ export class ClientPortal {
       const amount = Number.parseFloat(String(fd.get('amount') ?? '0')) || 0;
       const notes = String(fd.get('notes') ?? '').trim();
       const proofFile = form.querySelector<HTMLInputElement>('input[name="proofFile"]')?.files?.[0] ?? null;
+      const paymentRaw = String(fd.get('paymentMethod') ?? this.orderPayMethod[channel]).trim();
 
       if (!senderPhone || amount <= 0) {
         this.showToast('Veuillez renseigner votre WhatsApp et un montant valide.', 'error');
         return;
       }
+      if (!isAcceptedPaymentMethod(paymentRaw)) {
+        this.showToast('Choisissez un mode de paiement dans le formulaire.', 'error');
+        return;
+      }
+      this.orderPayMethod[channel] = paymentRaw;
+      const paymentNote = `Paiement : ${paymentMethodDetailsText(paymentRaw)}`;
 
       const dir =
         channel === 'MOMO'
@@ -1545,7 +1923,14 @@ export class ClientPortal {
               : this.virementCurrency;
 
       const payout = channel === 'PAYPAL' ? this.paypalPayout : this.virementPayout;
-      const p = this.computeCardPreview(channel, dir, amount, curr, payout);
+      const p = this.computeCardPreview(
+        channel,
+        dir,
+        amount,
+        curr,
+        payout,
+        channel === 'MOMO' ? this.momoAmountMode : 'send'
+      );
       let serviceType: ClientOrderService = 'MM_ENVOI';
       let country = 'International';
       let operatorName = '';
@@ -1559,6 +1944,13 @@ export class ClientPortal {
         operatorName = String(fd.get('mmOperator') ?? 'Orange Money');
         beneficiaryName = String(fd.get('benName') ?? '').trim();
         beneficiaryContact = String(fd.get('benPhone') ?? '').trim();
+        if (dir === 'ENVOI') {
+          const modeNote =
+            this.momoAmountMode === 'feesIncluded'
+              ? `Montant saisi frais déduits : ${amount} € · à envoyer ${(p.amountToSendEur ?? 0).toFixed(2)} € · total ${(p.totalToPayEur ?? p.amountSent).toFixed(2)} €`
+              : `Montant à envoyer : ${amount} € · total à payer ${(p.totalToPayEur ?? p.amountSent).toFixed(2)} €`;
+          extraNotes = [modeNote, extraNotes].filter(Boolean).join(' | ');
+        }
       } else if (channel === 'PAYPAL') {
         serviceType = 'PAYPAL';
         if (dir === 'RETRAIT') {
@@ -1604,6 +1996,8 @@ export class ClientPortal {
             .join(' | ');
         }
       }
+
+      extraNotes = [paymentNote, extraNotes].filter(Boolean).join(' | ');
 
       try {
         const order = await createClientOrder({
@@ -1869,6 +2263,27 @@ export class ClientPortal {
       });
     });
 
+    this.root.querySelectorAll<HTMLInputElement>('[data-baume-proof-upload]').forEach((input) => {
+      input.addEventListener('change', async () => {
+        const orderNumber = input.dataset.baumeProofUpload;
+        const file = input.files?.[0];
+        if (!orderNumber || !file) return;
+        try {
+          this.showToast('Envoi de la preuve en cours...', 'info');
+          const updated = await uploadBaumeOrderPaymentProof(orderNumber, file);
+          if (this.trackedBaumeOrder?.order_number === updated.order_number) {
+            this.trackedBaumeOrder = updated;
+          }
+          this.render();
+          this.bindEvents();
+          this.initGoogleButton();
+          this.showToast(`Preuve ajoutée sur ${orderNumber} !`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur upload preuve', 'error');
+        }
+      });
+    });
+
     // Upload preuve sur une commande existante
     this.root.querySelectorAll<HTMLInputElement>('[data-proof-upload]').forEach((input) => {
       input.addEventListener('change', async () => {
@@ -1909,6 +2324,7 @@ export class ClientPortal {
           `Service : ${order.service_type}`,
           `Bénéficiaire : ${order.beneficiary_name || '—'} (${order.beneficiary_contact || '—'})`,
           `Montant : ${Number(order.amount_sent).toLocaleString('fr-FR')} ${order.currency_sent} → ${Number(order.net_receive).toLocaleString('fr-FR')} ${order.currency_receive}`,
+          order.notes ? `Notes : ${order.notes}` : '',
           proofNote,
         ]
           .filter(Boolean)
@@ -1965,10 +2381,58 @@ export class ClientPortal {
       }
     });
 
+    this.root.querySelectorAll<HTMLButtonElement>('[data-momo-amount-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.momoAmountMode;
+        if (mode !== 'send' && mode !== 'feesIncluded') return;
+        if (mode === this.momoAmountMode) return;
+        const current = computeMomoSendPreview(this.momoAmount, this.momoAmountMode);
+        this.momoAmountMode = mode;
+        this.momoAmount = mode === 'feesIncluded' ? current.totalToPayEur : current.amountToSendEur;
+        this.render();
+        this.bindEvents();
+        this.initGoogleButton();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-open-order]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.openOrder;
+        if (!raw) return;
+        const [card, dir] = raw.split(':') as ['MOMO' | 'PAYPAL' | 'VIREMENT', 'ENVOI' | 'RETRAIT'];
+        if (card !== 'MOMO' && card !== 'PAYPAL' && card !== 'VIREMENT') return;
+        if (dir !== 'ENVOI' && dir !== 'RETRAIT') return;
+        this.openOrderChannel(card, dir);
+      });
+    });
+
+    this.root.querySelectorAll<HTMLSelectElement>('[data-order-pay-select]').forEach((select) => {
+      select.addEventListener('change', () => {
+        const channel = select.dataset.orderPaySelect;
+        if (channel !== 'MOMO' && channel !== 'PAYPAL' && channel !== 'VIREMENT') return;
+        const value = select.value;
+        if (!isAcceptedPaymentMethod(value)) return;
+        this.orderPayMethod[channel] = value;
+        const details = this.root.querySelector(`[data-order-pay-details="${channel}"]`);
+        if (details) details.innerHTML = renderPaymentMethodDetailsHtml(value);
+      });
+    });
+
     enhancePhoneInputs(this.root);
     if (this.momoDir === 'ENVOI') {
       const form = this.root.querySelector<HTMLFormElement>('#form-envoi-momo');
-      if (form) bindMobileMoneyAgreement(form, 'input[name="benPhone"]', 'select[name="mmCountry"]', 'select[name="mmOperator"]');
+      if (form) {
+        bindMobileMoneyAgreement(form, 'input[name="benPhone"]', 'select[name="mmCountry"]', 'select[name="mmOperator"]');
+        const phone = form.querySelector<HTMLInputElement>('input[name="benPhone"]');
+        const country = form.querySelector<HTMLSelectElement>('select[name="mmCountry"]');
+        const operator = form.querySelector<HTMLSelectElement>('select[name="mmOperator"]');
+        const hint = form.querySelector<HTMLElement>('#momo-phone-detect');
+        const syncHint = () => {
+          if (phone) applyNetworkToSelects(phone.value, country, operator, hint, 'mm');
+        };
+        phone?.addEventListener('input', syncHint);
+        if (phone?.value) syncHint();
+      }
     }
   }
 

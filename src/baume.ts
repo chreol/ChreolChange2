@@ -20,7 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   const whatsappFloat = new FloatingWhatsApp({
     phone: '306973598677',
-    defaultText: '🧴 Bonjour, je souhaite commander le Baume Francois et Leon à 5 €.',
+    defaultText: '🧴 Bonjour, je souhaite commander un baume à 5 € : Baume François ou Baume Leon.',
   });
   whatsappFloat.mount();
 });

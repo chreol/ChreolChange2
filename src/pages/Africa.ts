@@ -5,6 +5,7 @@ import { WhatsAppService } from '@/services/whatsapp';
 import { copyUSSD } from '@/services/ussd';
 import { detectNetwork, isCompletePhone } from '@/services/phone';
 import { enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
+import { flagImg } from '@/utils/flags';
 import {
   formatOrderCreatedBannerHtml,
   mapPaymentToServiceType,
@@ -97,6 +98,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 // ─────────────────────────────────────────────
 export class AfricaPage {
   private container: HTMLElement;
+  private embed: boolean;
   private selectedCountry: Country | null = null;
   private amountEUR = 0;
   private commission = 0;
@@ -104,34 +106,25 @@ export class AfricaPage {
   private selectedNetwork: string | null = null;
   private selectedPayment: string | null = null;
 
-  constructor(container: HTMLElement) {
+  constructor(container: HTMLElement, options?: { embed?: boolean }) {
     this.container = container;
+    this.embed = options?.embed === true;
     this.render();
-    Layout.bindMobileMenu();
+    if (!this.embed) Layout.bindMobileMenu();
   }
 
-  private render(): void {
-    this.container.innerHTML = `
-      ${Layout.getMarquee()}
-      ${Layout.getHeader('africa')}
+  selectCountry(code: string): void {
+    this.applyCountrySelection(code);
+  }
 
-      <main>
-        <!-- Hero -->
-        <section class="hero-premium">
-          <div class="max-w-3xl mx-auto px-4 text-center">
-            <span class="summary-badge">🌍 14 PAYS DESSERVIS · XOF & XAF</span>
-            <h1 class="text-3xl md:text-5xl font-extrabold mb-3 tracking-tight">Un envoi.<br/><span class="text-amber-400">Quatorze pays à l'arrivée.</span></h1>
-            <p class="text-blue-100/90 text-sm md:text-base mb-6">Pays, réseau, montant : cinq étapes, puis le message part sur WhatsApp.</p>
-            <div class="flex flex-wrap justify-center gap-3 text-sm">
-              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">💶 1 EUR = 650 FCFA</span>
-              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">⚡ dès 5 min</span>
-              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">🔒 Sécurisé</span>
-            </div>
-          </div>
-        </section>
+  private getFormHtml(): string {
+    const sectionClass = this.embed
+      ? 'africa-embed pt-6 pb-8 md:pt-8 md:pb-10'
+      : 'py-12 md:py-16 bg-gradient-to-b from-white/95 via-slate-50/95 to-white/95';
 
+    return `
         <!-- Formulaire multi-étapes -->
-        <section class="py-12 md:py-16 bg-gradient-to-b from-white/95 via-slate-50/95 to-white/95">
+        <section id="africa-simulator-form" class="${sectionClass}">
           <div class="section-head">
             <span class="section-badge badge-gold">FORMULAIRE GUIDÉ · 5 ÉTAPES</span>
             <h2 class="section-title">Votre transfert <em>pas à pas</em></h2>
@@ -168,7 +161,7 @@ export class AfricaPage {
                     <button data-country="${c.code}"
                             class="country-btn flex flex-col items-center gap-1 p-2 rounded-xl border-2 border-slate-200 bg-white
                                    hover:border-amber-400 hover:bg-amber-50 transition-all text-center">
-                      <span class="text-2xl">${c.flag}</span>
+                      ${flagImg(c.code, c.name, 'md')}
                       <span class="text-xs font-medium text-gray-700 leading-tight">${c.name}</span>
                       <span class="text-xs text-gray-400">${c.currencyLabel.replace(' (XOF)', '').replace(' (XAF)', '')}</span>
                     </button>`).join('')}
@@ -303,6 +296,33 @@ export class AfricaPage {
 
           </div>
         </section>
+    `;
+  }
+
+  private render(): void {
+    const form = this.getFormHtml();
+    this.container.innerHTML = this.embed
+      ? `${form}<style>details>summary{outline:none}details>summary::-webkit-details-marker{display:none}</style>`
+      : `
+      ${Layout.getMarquee()}
+      ${Layout.getHeader('africa')}
+
+      <main>
+        <!-- Hero -->
+        <section class="hero-premium">
+          <div class="max-w-3xl mx-auto px-4 text-center">
+            <span class="summary-badge">🌍 14 PAYS DESSERVIS · XOF & XAF</span>
+            <h1 class="text-3xl md:text-5xl font-extrabold mb-3 tracking-tight">Un envoi.<br/><span class="text-amber-400">Quatorze pays à l'arrivée.</span></h1>
+            <p class="text-blue-100/90 text-sm md:text-base mb-6">Pays, réseau, montant : cinq étapes, puis le message part sur WhatsApp.</p>
+            <div class="flex flex-wrap justify-center gap-3 text-sm">
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">💶 1 EUR = 650 FCFA</span>
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">⚡ dès 5 min</span>
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">🔒 Sécurisé</span>
+            </div>
+          </div>
+        </section>
+
+        ${form}
       </main>
 
       ${Layout.getFooter()}
@@ -317,33 +337,7 @@ export class AfricaPage {
     this.container.querySelectorAll('.country-btn').forEach(btn => {
       btn.addEventListener('click', (e) => {
         const code = (e.currentTarget as HTMLElement).dataset.country;
-        const country = COUNTRIES.find(c => c.code === code);
-        if (!country) return;
-        this.selectedCountry = country;
-        this.selectedNetwork = null;
-
-        this.container.querySelectorAll('.country-btn').forEach(b =>
-          b.classList.remove('border-amber-500', 'bg-amber-50', 'scale-105'));
-        (e.currentTarget as HTMLElement).classList.add('border-amber-500', 'bg-amber-50', 'scale-105');
-
-        const badge = this.container.querySelector('#country-badge') as HTMLElement;
-        if (badge) { badge.textContent = `${country.flag} ${country.name}`; badge.classList.remove('hidden'); }
-
-        const rTitle = this.container.querySelector('#r-title') as HTMLElement;
-        if (rTitle) rTitle.textContent = `Votre envoi vers ${country.flag} ${country.name}`;
-
-        const step2 = this.container.querySelector('#step2') as HTMLElement;
-        step2?.classList.remove('hidden');
-        step2?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-
-        // Reset steps below
-        ['#step3', '#step4', '#step5'].forEach(s =>
-          this.container.querySelector(s)?.classList.add('hidden'));
-        this.container.querySelector('#calc-result')?.classList.add('hidden');
-        (this.container.querySelector('#eur-input') as HTMLInputElement).value = '';
-
-        this.buildNetworkButtons(country.operators);
-        setPhoneDial(this.container.querySelector('#benef-phone'), country.name);
+        if (code) this.applyCountrySelection(code);
       });
     });
 
@@ -422,9 +416,45 @@ export class AfricaPage {
     phoneInput?.addEventListener('input', () => this.syncBeneficiaryFromPhone());
 
     const pays = new URLSearchParams(window.location.search).get('pays');
-    if (pays) {
-      const btn = this.container.querySelector(`[data-country="${pays}"]`) as HTMLButtonElement | null;
-      btn?.click();
+    if (pays) this.applyCountrySelection(pays);
+  }
+
+  private applyCountrySelection(code: string): void {
+    const country = COUNTRIES.find(c => c.code === code);
+    if (!country) return;
+    this.selectedCountry = country;
+    this.selectedNetwork = null;
+
+    this.container.querySelectorAll('.country-btn').forEach(b =>
+      b.classList.remove('border-amber-500', 'bg-amber-50', 'bg-amber-400/15', 'scale-105'));
+    const selectedBtn = this.container.querySelector<HTMLElement>(`[data-country="${code}"]`);
+    selectedBtn?.classList.add('border-amber-500', this.embed ? 'bg-amber-400/15' : 'bg-amber-50', 'scale-105');
+
+    const badge = this.container.querySelector('#country-badge') as HTMLElement;
+    if (badge) {
+      badge.innerHTML = `${flagImg(country.code, country.name)}<span>${country.name}</span>`;
+      badge.classList.remove('hidden');
+      badge.classList.add('inline-flex', 'items-center', 'gap-1.5');
+    }
+
+    const rTitle = this.container.querySelector('#r-title') as HTMLElement;
+    if (rTitle) rTitle.textContent = `Votre envoi vers ${country.name}`;
+
+    const step2 = this.container.querySelector('#step2') as HTMLElement;
+    step2?.classList.remove('hidden');
+    if (!this.embed) step2?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+    ['#step3', '#step4', '#step5'].forEach(s =>
+      this.container.querySelector(s)?.classList.add('hidden'));
+    this.container.querySelector('#calc-result')?.classList.add('hidden');
+    const eurInput = this.container.querySelector('#eur-input') as HTMLInputElement | null;
+    if (eurInput) eurInput.value = '';
+
+    this.buildNetworkButtons(country.operators);
+    setPhoneDial(this.container.querySelector('#benef-phone'), country.name);
+
+    if (this.embed) {
+      this.container.querySelector('#step1-content')?.classList.add('hidden');
     }
   }
 
@@ -449,8 +479,7 @@ export class AfricaPage {
     const wantedName = this.africaCountryName(hit.country);
     const country = COUNTRIES.find((c) => c.name === wantedName);
     if (country && this.selectedCountry?.code !== country.code) {
-      const btn = this.container.querySelector<HTMLButtonElement>(`[data-country="${country.code}"]`);
-      btn?.click();
+      this.applyCountrySelection(country.code);
     }
 
     hint.classList.remove('hidden');

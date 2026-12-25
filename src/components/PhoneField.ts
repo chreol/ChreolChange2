@@ -177,7 +177,7 @@ export function applyNetworkToSelects(
     const option = [...countrySelect.options].find((o) => o.value === hit.country);
     if (option) countrySelect.value = hit.country;
   }
-  const wanted = mode === 'mm' ? hit.mmName : hit.operator;
+  const wanted = mode === 'mm' ? hit.mmName || (hit.operator ? 'Autre' : '') : hit.operator;
   if (operatorSelect && wanted) {
     const option = [...operatorSelect.options].find((o) => o.value === wanted);
     if (option) operatorSelect.value = wanted;

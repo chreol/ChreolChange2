@@ -113,6 +113,13 @@ import {
   type ClientOrderStatus,
   type ClientProfile,
 } from '@/services/clientOrders';
+import {
+  fetchAllBaumeOrders,
+  updateBaumeOrderStatus,
+  type BaumeOrder,
+  type BaumeOrderStatus,
+} from '@/services/baumeOrders';
+import { linkPublicOrderToReceipt } from '@/services/orderInvoice';
 import { renderAdminOrdersTab, type OrdersFilter } from '@/components/receipt/AdminOrdersTab';
 import { renderAdminClientsTab, type ClientsTabFilter } from '@/components/receipt/AdminClientsTab';
 import { renderAdminLoyaltyTab } from '@/components/receipt/AdminLoyaltyTab';
@@ -221,6 +228,7 @@ export class ReceiptAdminPage {
   private stats: ReceiptStats = createEmptyStats();
   private history: SupabaseReceiptRow[] = [];
   private clientOrders: ClientOrder[] = [];
+  private baumeOrders: BaumeOrder[] = [];
   private clientProfiles: ClientProfile[] = [];
   private clientMessages: ClientMessage[] = [];
   private selectedThreadKey: string | null = null;
@@ -280,6 +288,8 @@ export class ReceiptAdminPage {
   private toastTimer: number | null = null;
   private b2bController: B2BInvoiceController | null = null;
   private baumeController: BaumeSaleController | null = null;
+  private pendingBaumeInvoiceOrder: BaumeOrder | null = null;
+  private pendingWithdrawalOrder: ClientOrder | null = null;
   private withdrawalController: MobileMoneyWithdrawalController | null = null;
 
   constructor(root: HTMLElement) {
@@ -318,6 +328,7 @@ export class ReceiptAdminPage {
   private noticeEntries(): Array<{ key: string; kind: AdminNoticeKind }> {
     return [
       ...this.clientOrders.map((order) => ({ key: `order:${order.id}`, kind: 'order' as const })),
+      ...this.baumeOrders.map((order) => ({ key: `baume:${order.id}`, kind: 'order' as const })),
       ...this.clientMessages
         .filter((message) => message.sender_role === 'client')
         .map((message) => ({ key: `message:${message.id}`, kind: 'message' as const })),
@@ -352,6 +363,10 @@ export class ReceiptAdminPage {
       const order = this.clientOrders.find((row) => row.id === id);
       return order ? `Commande ${order.order_number}` : 'Nouvelle commande';
     }
+    if (key.startsWith('baume:')) {
+      const order = this.baumeOrders.find((row) => row.id === id);
+      return order ? `Commande ${order.order_number}` : 'Nouvelle commande baume';
+    }
     if (key.startsWith('message:')) {
       const message = this.clientMessages.find((row) => row.id === id);
       return message ? `Message de ${message.sender_name}` : 'Nouveau message';
@@ -377,7 +392,7 @@ export class ReceiptAdminPage {
   private refreshSidebarBadges(): void {
     const unread = countUnreadMessages(this.clientMessages);
     const values: Record<string, string> = {
-      orders: String(this.clientOrders.length),
+      orders: String(this.clientOrders.length + this.baumeOrders.length),
       clients: String(this.clientProfiles.length),
       senders: String(this.contactSenders.length),
       beneficiaries: String(this.contactBeneficiaries.length),
@@ -424,21 +439,33 @@ export class ReceiptAdminPage {
       return;
     }
     try {
-      const [rows, stats, orders, profiles, messages] = await Promise.all([
+      const [rows, stats, orders, baumeOrders, profiles, messages] = await Promise.allSettled([
         fetchReceiptsFromSupabase(this.settings),
         fetchStatsFromSupabase(this.settings),
         fetchAllClientOrders(),
+        fetchAllBaumeOrders(),
         fetchAllClientProfiles(),
         fetchAllClientMessages(),
       ]);
-      this.history = rows;
-      this.stats = stats;
-      this.clientOrders = orders;
-      this.clientProfiles = profiles;
-      this.clientMessages = messages;
+      const loadErrors: string[] = [];
+      if (rows.status === 'fulfilled') this.history = rows.value;
+      else loadErrors.push(rows.reason instanceof Error ? rows.reason.message : 'Historique indisponible');
+      if (stats.status === 'fulfilled') this.stats = stats.value;
+      else loadErrors.push(stats.reason instanceof Error ? stats.reason.message : 'Stats indisponibles');
+      if (orders.status === 'fulfilled') this.clientOrders = orders.value;
+      else loadErrors.push(orders.reason instanceof Error ? orders.reason.message : 'Commandes clients indisponibles');
+      if (baumeOrders.status === 'fulfilled') this.baumeOrders = baumeOrders.value;
+      else loadErrors.push(baumeOrders.reason instanceof Error ? baumeOrders.reason.message : 'Commandes baume indisponibles');
+      if (profiles.status === 'fulfilled') this.clientProfiles = profiles.value;
+      else loadErrors.push(profiles.reason instanceof Error ? profiles.reason.message : 'Clients indisponibles');
+      if (messages.status === 'fulfilled') this.clientMessages = messages.value;
+      else loadErrors.push(messages.reason instanceof Error ? messages.reason.message : 'Messages indisponibles');
       this.syncReceiptNumberFromHistory();
       if (this.noticesPrimed) this.announceNewNotices();
       this.refreshSidebarBadges();
+      if (loadErrors.length > 0) {
+        this.showToast(loadErrors.join(' · '), 'error');
+      }
     } catch (err) {
       this.showToast(
         err instanceof Error ? err.message : 'Erreur chargement Supabase',
@@ -795,7 +822,7 @@ export class ReceiptAdminPage {
       fidelite: 'Fidélité',
     };
     const badges: Partial<Record<AdminTab, string>> = {
-      orders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold" data-side-badge="orders">${this.clientOrders.length}</span>`,
+      orders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold" data-side-badge="orders">${this.clientOrders.length + this.baumeOrders.length}</span>`,
       clients: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="clients">${this.clientProfiles.length}</span>`,
       senders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="senders">${this.contactSenders.length}</span>`,
       beneficiaries: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="beneficiaries">${this.contactBeneficiaries.length}</span>`,
@@ -813,7 +840,7 @@ export class ReceiptAdminPage {
     const unread = countUnreadMessages(this.clientMessages);
     const labels: Record<AdminTab, string> = {
       overview: "Vue d'ensemble",
-      orders: `Commandes (${this.clientOrders.length})`,
+      orders: `Commandes (${this.clientOrders.length + this.baumeOrders.length})`,
       clients: `Inscrits (${this.clientProfiles.length})`,
       senders: `Expéditeurs (${this.contactSenders.length})`,
       beneficiaries: `Bénéficiaires (${this.contactBeneficiaries.length})`,
@@ -935,7 +962,7 @@ export class ReceiptAdminPage {
     const sectionTitles: Record<AdminTab, { title: string; subtitle: string }> = {
       overview: {
         title: 'PANNEAU D’ADMINISTRATION GLOBALE',
-        subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) · ${this.clientOrders.length} commande(s) client.`,
+        subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) · ${this.clientOrders.length} commande(s) transfert · ${this.baumeOrders.length} commande(s) baume.`,
       },
       orders: {
         title: 'Commandes Clients (Plateforme)',
@@ -966,8 +993,8 @@ export class ReceiptAdminPage {
         subtitle: 'Bon de sortie au format facture d’envoi. Le montant est prélevé sur les commissions, sans commission ajoutée.',
       },
       baume: {
-        title: 'Baume Francois et Leon',
-        subtitle: 'Vente à 5 € sans commission. Chaque vente s’ajoute au total des commissions.',
+        title: 'Baumes',
+        subtitle: 'Choix entre Baume François et Baume Leon à 5 € sans commission. Chaque vente s’ajoute au total des commissions.',
       },
       withdrawal: {
         title: 'Retrait Mobile Money (CFA → EUR)',
@@ -1127,7 +1154,7 @@ export class ReceiptAdminPage {
           <!-- Onglet Commandes Clients -->
           <section data-admin-panel="orders" class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="orders-tab-slot" class="${this.animateTabTransition && this.activeTab === 'orders' ? 'admin-stagger' : ''}">
-              ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter)}
+              ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history)}
             </div>
           </section>
 
@@ -1946,6 +1973,10 @@ export class ReceiptAdminPage {
       const order = this.clientOrders.find((row) => row.id === id);
       this.ordersFilter = { query: order?.order_number ?? '', status: 'ALL' };
       this.activeTab = 'orders';
+    } else if (key.startsWith('baume:')) {
+      const order = this.baumeOrders.find((row) => row.id === id);
+      this.ordersFilter = { query: order?.order_number ?? '', status: 'ALL' };
+      this.activeTab = 'orders';
     } else if (key.startsWith('message:')) {
       const message = this.clientMessages.find((row) => row.id === id);
       this.selectedThreadKey = message ? message.client_id || `phone:${message.sender_phone}` : null;
@@ -1966,6 +1997,9 @@ export class ReceiptAdminPage {
     this.updateLiveRegions();
     if (key.startsWith('order:')) {
       this.root.querySelector(`[data-order-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (key.startsWith('baume:')) {
+      this.root.querySelector(`[data-baume-order-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
     if (this.activeTab === 'fidelite') void this.refreshLoyaltyAdmin();
   }
@@ -2393,9 +2427,13 @@ export class ReceiptAdminPage {
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
-        }
+        },
+        this.baumeOrders
       );
       this.baumeController.render();
+      if (this.pendingBaumeInvoiceOrder) {
+        this.baumeController.loadFromPublicOrder(this.pendingBaumeInvoiceOrder);
+      }
     }
 
     const b2bSlot = this.root.querySelector<HTMLElement>('#b2b-tab-slot');
@@ -2423,6 +2461,9 @@ export class ReceiptAdminPage {
         }
       );
       this.withdrawalController.render();
+      if (this.pendingWithdrawalOrder) {
+        this.withdrawalController.loadFromClientOrder(this.pendingWithdrawalOrder);
+      }
     }
 
     enhancePhoneInputs(this.root);
@@ -2434,7 +2475,7 @@ export class ReceiptAdminPage {
     const refreshOrdersView = () => {
       const slot = this.root.querySelector('#orders-tab-slot');
       if (slot) {
-        slot.innerHTML = renderAdminOrdersTab(this.clientOrders, this.ordersFilter);
+        slot.innerHTML = renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history);
         this.bindOrdersEvents();
       }
     };
@@ -2477,6 +2518,23 @@ export class ReceiptAdminPage {
       });
     });
 
+    this.root.querySelectorAll<HTMLSelectElement>('[data-baume-order-status]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const orderId = sel.dataset.baumeOrderStatus;
+        if (!orderId) return;
+        try {
+          await updateBaumeOrderStatus(orderId, sel.value as BaumeOrderStatus);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast('Statut de commande baume mis à jour.');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur statut baume', 'error');
+        }
+      });
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-order-to-invoice]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const orderId = btn.dataset.orderToInvoice;
@@ -2484,11 +2542,13 @@ export class ReceiptAdminPage {
         if (!order) return;
 
         if (order.service_type === 'MM_RETRAIT') {
+          this.pendingWithdrawalOrder = order;
           this.activeTab = 'withdrawal';
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
-          this.showToast(`Commande ${order.order_number} ouverte dans Retrait MM !`, 'info');
+          this.pendingWithdrawalOrder = null;
+          this.showToast(`Commande ${order.order_number} chargée dans Retrait MM pour émettre la facture.`, 'info');
           return;
         }
 
@@ -2523,6 +2583,21 @@ export class ReceiptAdminPage {
         this.bindEvents();
         this.updateLiveRegions();
         this.showToast(`Commande ${order.order_number} chargée dans le facturier !`, 'info');
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('#orders-tab-slot [data-baume-order-to-invoice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const orderId = btn.dataset.baumeOrderToInvoice;
+        const order = this.baumeOrders.find((row) => row.id === orderId);
+        if (!order) return;
+        this.pendingBaumeInvoiceOrder = order;
+        this.activeTab = 'baume';
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+        this.pendingBaumeInvoiceOrder = null;
+        this.showToast(`Commande ${order.order_number} chargée pour émettre la facture baume.`, 'info');
       });
     });
 
@@ -3800,6 +3875,11 @@ export class ReceiptAdminPage {
       );
 
       await rememberInvoiceContacts(this.form).catch(() => undefined);
+      if (this.form.transactionNumber?.trim()) {
+        await linkPublicOrderToReceipt(this.form.transactionNumber, this.receiptNumber).catch(
+          () => undefined
+        );
+      }
 
       // 2. Appel Edge Function (Brevo + Telegram) si demandé
       const channels: Array<'email' | 'telegram'> = [];

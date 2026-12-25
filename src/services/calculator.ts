@@ -19,6 +19,53 @@ export function getCommission(amountInEUR: number): number {
   return brackets * COMMISSION_BASE;
 }
 
+/** Envoi MoMo : le montant saisi est soit le net à envoyer, soit le total frais compris. */
+export type MomoSendAmountMode = 'send' | 'feesIncluded';
+
+export interface MomoSendPreview {
+  amountToSendEur: number;
+  totalToPayEur: number;
+  commissionEur: number;
+  netReceiveFcfa: number;
+  tranches: number;
+}
+
+/**
+ * Envoi Mobile Money.
+ * — `send` : le client saisit le montant à envoyer ; commission 3 € / 100 € ajoutée.
+ * — `feesIncluded` : le client saisit le total frais compris (103 € → 3 €, 1030 € → 30 €).
+ */
+export function computeMomoSendPreview(
+  amount: number,
+  mode: MomoSendAmountMode
+): MomoSendPreview {
+  const amt = Math.max(0, Number.isFinite(amount) ? amount : 0);
+
+  if (mode === 'feesIncluded') {
+    const trancheStep = BRACKET_SIZE + COMMISSION_BASE;
+    const tranches = amt > 0 ? Math.ceil(amt / trancheStep) : 0;
+    const commissionEur = tranches * COMMISSION_BASE;
+    const amountToSendEur = Math.max(0, Number((amt - commissionEur).toFixed(2)));
+    return {
+      amountToSendEur,
+      totalToPayEur: amt,
+      commissionEur,
+      netReceiveFcfa: Math.round(amountToSendEur * RATES.EUR_TO_CFA),
+      tranches,
+    };
+  }
+
+  const tranches = amt > 0 ? Math.ceil(amt / BRACKET_SIZE) : 0;
+  const commissionEur = tranches * COMMISSION_BASE;
+  return {
+    amountToSendEur: amt,
+    totalToPayEur: Number((amt + commissionEur).toFixed(2)),
+    commissionEur,
+    netReceiveFcfa: Math.round(amt * RATES.EUR_TO_CFA),
+    tranches,
+  };
+}
+
 export class Calculator {
   static calculate({
     amount,

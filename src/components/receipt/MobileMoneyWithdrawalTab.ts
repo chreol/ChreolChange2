@@ -23,6 +23,8 @@ import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/compo
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
 import { deleteReceiptFromSupabase, saveReceiptToSupabase } from '@/services/receiptSupabase';
+import { linkPublicOrderToReceipt } from '@/services/orderInvoice';
+import type { ClientOrder } from '@/services/clientOrders';
 import {
   findRecentDuplicate,
   promptDuplicateJustification,
@@ -633,6 +635,36 @@ export class MobileMoneyWithdrawalController {
   public setAssets(assets: ReceiptInlineAssets): void {
     this.assets = assets;
     this.updatePreview();
+  }
+
+  public loadFromClientOrder(order: ClientOrder): void {
+    const operator = MM_OPERATORS.includes(order.operator_name as MobileMoneyOperator)
+      ? (order.operator_name as MobileMoneyOperator)
+      : this.data.mmOperator;
+    const currency = (order.currency_sent || '').toUpperCase();
+    const amount = Number(order.amount_sent) || 0;
+    const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+    this.data = {
+      ...createDefaultWithdrawalData(),
+      operatorName: this.data.operatorName,
+      executingService: this.data.executingService,
+      withdrawalSource: 'mobile_money',
+      clientName: order.client_name,
+      whatsappPhone: order.client_phone,
+      mmPhone: order.beneficiary_contact || order.client_phone,
+      transactionRef: order.order_number,
+      country: order.country || 'Cameroun',
+      mmOperator: operator,
+      note: order.notes ?? '',
+      commissionManual: Number(order.commission_eur) > 0,
+      manualCommissionEur: Number(order.commission_eur) || 0,
+      commissionReason: Number(order.commission_eur) > 0 ? `Commande ${order.order_number}` : '',
+      mmInputCurrency: currency === 'EUR' ? 'EUR' : 'FCFA',
+      amountInputEur: currency === 'EUR' ? amount : Number((amount / rate).toFixed(2)),
+      amountWithdrawnFcfa: currency === 'EUR' ? Math.round(amount * rate) : amount,
+    };
+    saveWithdrawalDraft(this.data);
+    this.render();
   }
 
   public render(): void {
@@ -1299,6 +1331,12 @@ export class MobileMoneyWithdrawalController {
           },
           settings
         );
+
+        if (this.data.transactionRef.trim()) {
+          await linkPublicOrderToReceipt(this.data.transactionRef, this.receiptNumber).catch(
+            () => undefined
+          );
+        }
 
         if (notify) {
           this.onToast(`Retrait ${this.receiptNumber} sauvegardé dans Supabase !`);

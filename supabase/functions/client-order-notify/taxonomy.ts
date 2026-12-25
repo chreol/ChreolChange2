@@ -44,6 +44,7 @@ export interface OrderInput {
   net_receive: number;
   currency_receive: string;
   status: string;
+  notes?: string | null;
 }
 
 export interface OrderContext {
@@ -67,6 +68,7 @@ export interface OrderContext {
   net_recevoir_lib: string;
   tracking_url: string;
   coherence_warning: string | null;
+  notes: string;
 }
 
 export const SERVICE_CATALOG: Record<Exclude<ServiceKey, 'AUTRE'>, ServiceInfo> = {
@@ -394,5 +396,6 @@ export function buildOrderContext(order: OrderInput): OrderContext {
     net_recevoir_lib: netRecevoirLib,
     tracking_url: buildTrackingUrl(order.order_number),
     coherence_warning: coherenceWarning,
+    notes: order.notes?.trim() || '',
   };
 }

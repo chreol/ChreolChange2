@@ -77,7 +77,7 @@ const SERVICE_META: Array<{
   },
   {
     type: 'BAUME',
-    label: 'G. Baume Francois et Leon',
+    label: 'G. Baumes',
     shortLabel: 'Baume',
     color: '#34D399',
   },

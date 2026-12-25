@@ -34,6 +34,7 @@ build: {
       virement: resolve(__dirname, 'virement.html'),
       admin: resolve(__dirname, 'admin.html'),
       baume: resolve(__dirname, 'baume.html'),
+      baumes: resolve(__dirname, 'baumes.html'),
     },
     output: {
       entryFileNames: 'assets/[name]-[hash].js',
@@ -56,6 +57,12 @@ build: {
         server.middlewares.use((req, _res, next) => {
           if (req.url === '/commande' || req.url?.startsWith('/commande?')) {
             req.url = req.url.replace('/commande', '/commande.html');
+          }
+          if (req.url === '/baumes' || req.url?.startsWith('/baumes?')) {
+            req.url = req.url.replace('/baumes', '/baumes.html');
+          }
+          if (req.url === '/baume' || req.url?.startsWith('/baume?')) {
+            req.url = req.url.replace('/baume', '/baumes.html');
           }
           next();
         });

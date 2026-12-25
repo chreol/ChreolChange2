@@ -3,6 +3,14 @@ import {
   type ClientOrder,
   type ClientOrderStatus,
 } from '@/services/clientOrders';
+import {
+  BAUME_ORDER_STATUS_LABEL,
+  type BaumeOrder,
+  type BaumeOrderStatus,
+} from '@/services/baumeOrders';
+import { paymentMethodLabel } from '@/components/PaymentMethods';
+import { resolveLinkedReceiptNumber } from '@/services/orderInvoice';
+import type { SupabaseReceiptRow } from '@/types/receipt';
 
 export interface OrdersFilter {
   query: string;
@@ -32,14 +40,34 @@ export function filterClientOrders(orders: ClientOrder[], filter: OrdersFilter):
   return orders.filter((o) => {
     if (filter.status !== 'ALL' && o.status !== filter.status) return false;
     if (q) {
-      const hay = `${o.order_number} ${o.client_name} ${o.client_phone} ${o.client_email ?? ''} ${o.beneficiary_name ?? ''} ${o.beneficiary_contact ?? ''} ${o.service_type}`.toLowerCase();
+      const hay = `${o.order_number} ${o.client_name} ${o.client_phone} ${o.client_email ?? ''} ${o.beneficiary_name ?? ''} ${o.beneficiary_contact ?? ''} ${o.service_type} ${o.linked_receipt_number ?? ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
   });
 }
 
-export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter): string {
+export function filterBaumeOrders(orders: BaumeOrder[], filter: OrdersFilter): BaumeOrder[] {
+  const q = filter.query.trim().toLowerCase();
+  return orders.filter((order) => {
+    if (filter.status !== 'ALL') {
+      if (filter.status === 'ENCAISSE') return false;
+      if (order.status !== filter.status) return false;
+    }
+    if (q) {
+      const hay = `${order.order_number} ${order.client_name} ${order.client_phone} ${order.client_email ?? ''} ${order.product_name} ${order.payment_method} ${order.linked_receipt_number ?? ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+export function renderAdminOrdersTab(
+  orders: ClientOrder[],
+  filter: OrdersFilter,
+  baumeOrders: BaumeOrder[] = [],
+  history: SupabaseReceiptRow[] = []
+): string {
   const filtered = filterClientOrders(orders, filter);
   const statusOptions: ClientOrderStatus[] = [
     'EN_ATTENTE',
@@ -56,7 +84,7 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
         <div>
           <h2 class="text-base font-extrabold text-white">🛒 Commandes clients (plateforme en ligne)</h2>
           <p class="text-xs text-zinc-400">
-            ${filtered.length} commande(s) affichée(s) sur ${orders.length} · Le changement de statut notifie le client par email s'il en a fourni un.
+            ${filtered.length} commande(s) transfert affichée(s) sur ${orders.length} · ${baumeOrders.length} commande(s) baume · Le changement de statut notifie le client par email s'il en a fourni un.
           </p>
         </div>
         <button type="button" id="btn-refresh-orders" class="px-3 py-1.5 rounded-lg bg-[#C59A4A]/20 border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/30 cursor-pointer">
@@ -102,6 +130,11 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                    const marginInfo = hasDisbursed
                      ? computeOrderMarginAndGain(o, Number(o.actual_cost_eur))
                      : null;
+                   const linkedReceipt = resolveLinkedReceiptNumber(
+                     o.order_number,
+                     o.linked_receipt_number,
+                     history
+                   );
                    return `
                      <div data-order-id="${esc(o.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                        <div class="space-y-1">
@@ -110,6 +143,11 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                            <span class="px-2 py-0.5 rounded-full border text-[11px] font-bold ${st.cls}">${st.label}</span>
                            <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(o.service_type)}</span>
                            <span class="text-xs text-zinc-500">${new Date(o.created_at).toLocaleString('fr-FR')}</span>
+                           ${
+                             linkedReceipt
+                               ? `<span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
+                               : ''
+                           }
                          </div>
                          <div class="text-sm font-semibold text-white">
                            Client : ${esc(o.client_name)} (${esc(o.client_phone)})
@@ -173,7 +211,7 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                              .join('')}
                          </select>
                          <button type="button" data-order-to-invoice="${esc(o.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
-                           ⚡ Créer la facture
+                           ⚡ ${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}
                          </button>
                        </div>
                      </div>
@@ -181,6 +219,73 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                  })
                  .join('')}
              </div>`
+      }
+    </div>
+    ${renderBaumeOrdersPanel(filterBaumeOrders(baumeOrders, filter), history)}
+  `;
+}
+
+function renderBaumeOrdersPanel(baumeOrders: BaumeOrder[], history: SupabaseReceiptRow[]): string {
+  const statuses: BaumeOrderStatus[] = ['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
+  return `
+    <div class="bg-[#141418] border border-[#27272A] rounded-2xl p-5 space-y-4 shadow-xl mt-5">
+      <div>
+        <h2 class="text-base font-extrabold text-white">🧴 Commandes baumes</h2>
+        <p class="text-xs text-zinc-400">${baumeOrders.length} commande(s) publique(s) · livraison 2 € dans un rayon de 5 km autour de Platia Amerikis, ou retrait sur place.</p>
+      </div>
+      ${
+        baumeOrders.length === 0
+          ? `<div class="py-8 text-center text-sm text-zinc-500 border border-dashed border-[#27272A] rounded-xl">Aucune commande baume enregistrée.</div>`
+          : `<div class="space-y-3 max-h-[520px] overflow-y-auto pr-1">
+              ${baumeOrders
+                .map((order) => {
+                  const linkedReceipt = resolveLinkedReceiptNumber(
+                    order.order_number,
+                    order.linked_receipt_number,
+                    history
+                  );
+                  return `
+                    <div data-baume-order-id="${esc(order.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div class="space-y-1">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(order.order_number)}</span>
+                          <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span>
+                          <span class="text-xs text-zinc-500">${new Date(order.created_at).toLocaleString('fr-FR')}</span>
+                          ${
+                            linkedReceipt
+                              ? `<span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
+                              : ''
+                          }
+                        </div>
+                        <div class="text-sm font-semibold text-white">${esc(order.client_name)} (${esc(order.client_phone)})${order.client_email ? ` · 📧 ${esc(order.client_email)}` : ''}</div>
+                        <div class="text-xs text-zinc-300">${esc(order.product_name)} × ${order.quantity} · ${Number(order.total_eur).toFixed(2)} € · ${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address)}` : `Retrait : ${esc(order.pickup_place || 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
+                        <div class="text-[11px] ${order.payment_proof_path ? 'text-amber-300' : 'text-zinc-500'}">${order.payment_proof_path ? 'Preuve de paiement jointe' : 'Aucune preuve de paiement'}</div>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-2">
+                        ${
+                          order.payment_proof_path
+                            ? `<button type="button" data-order-open-proof="${esc(order.payment_proof_path)}" class="px-2.5 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 text-amber-300 text-xs font-bold hover:bg-amber-500/20 cursor-pointer">
+                                 📄 Preuve
+                               </button>`
+                            : ''
+                        }
+                        <select data-baume-order-status="${esc(order.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#C59A4A] focus:outline-none">
+                          ${statuses
+                            .map(
+                              (status) =>
+                                `<option value="${status}" ${order.status === status ? 'selected' : ''}>${BAUME_ORDER_STATUS_LABEL[status]}</option>`
+                            )
+                            .join('')}
+                        </select>
+                        <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
+                          ⚡ ${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}
+                        </button>
+                      </div>
+                    </div>
+                  `;
+                })
+                .join('')}
+            </div>`
       }
     </div>
   `;
