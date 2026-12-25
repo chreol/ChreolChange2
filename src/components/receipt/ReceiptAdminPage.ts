@@ -252,6 +252,9 @@ export class ReceiptAdminPage {
   private noticeKeys = new Set<string>();
   private noticesPrimed = false;
   private noticePollTimer: number | null = null;
+  private heatmapEndOffset = 0;
+  private heatmapPopupDay: string | null = null;
+  private heatmapDragged = false;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -469,21 +472,84 @@ export class ReceiptAdminPage {
     `;
   }
 
-  private renderSidebarHeatmap(): string {
-    const daySet = new Set(this.history.map((r) => r.created_at.slice(0, 10)));
-    const cells: string[] = [];
-    for (let i = 13; i >= 0; i -= 1) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
-      const active = daySet.has(key);
-      cells.push(
-        `<span class="w-3.5 h-3.5 rounded-[3px] ${
-          active ? 'bg-[#C59A4A]' : 'bg-[#27272A]'
-        }" title="${key}"></span>`
-      );
+  private localDayKey(value: Date): string {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  private heatmapWindow(): { start: Date; end: Date; keys: string[] } {
+    const end = new Date();
+    end.setHours(12, 0, 0, 0);
+    end.setDate(end.getDate() - this.heatmapEndOffset);
+    const keys: string[] = [];
+    for (let i = 14; i >= 0; i -= 1) {
+      const day = new Date(end);
+      day.setDate(end.getDate() - i);
+      keys.push(this.localDayKey(day));
     }
-    return cells.join('');
+    const start = new Date(end);
+    start.setDate(end.getDate() - 14);
+    return { start, end, keys };
+  }
+
+  private receiptsForDay(dayKey: string): SupabaseReceiptRow[] {
+    return this.history.filter((row) => this.localDayKey(new Date(row.created_at)) === dayKey);
+  }
+
+  private renderSidebarHeatmap(): string {
+    const counts = new Map<string, number>();
+    for (const row of this.history) {
+      const key = this.localDayKey(new Date(row.created_at));
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return this.heatmapWindow()
+      .keys.map((key) => {
+        const count = counts.get(key) ?? 0;
+        const dayNumber = key.slice(8);
+        return `<button type="button" data-heatmap-day="${key}" title="${key} · ${count} opération(s)" class="w-7 h-7 rounded-[4px] text-[10px] font-bold cursor-pointer ${
+          count > 0 ? 'bg-[#C59A4A] text-[#171310]' : 'bg-[#27272A] text-zinc-400'
+        }">${dayNumber}</button>`;
+      })
+      .join('');
+  }
+
+  private renderHeatmapPopup(): string {
+    if (!this.heatmapPopupDay) return '';
+    const rows = this.receiptsForDay(this.heatmapPopupDay);
+    const total = rows.reduce((sum, row) => sum + Number(row.amount_eur || 0), 0);
+    const commission = rows.reduce((sum, row) => sum + Number(row.commission || 0), 0);
+    const label = new Date(`${this.heatmapPopupDay}T12:00:00`).toLocaleDateString('fr-FR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    return `
+      <div id="heatmap-day-popup" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div class="w-full max-w-lg rounded-2xl border border-[#C59A4A]/40 bg-[#171310] p-5 space-y-3 shadow-2xl">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="text-base font-extrabold text-white">${label}</h2>
+              <p class="text-xs text-[#E8D8B8]/75">${rows.length} opération(s) · ${total.toFixed(2)} € · commissions ${commission.toFixed(2)} €</p>
+            </div>
+            <button type="button" id="heatmap-day-close" class="px-2.5 py-1 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer">Fermer</button>
+          </div>
+          ${
+            rows.length === 0
+              ? '<p class="text-sm text-zinc-400">Aucune opération enregistrée ce jour.</p>'
+              : `<div class="max-h-72 overflow-y-auto space-y-2">${rows
+                  .map(
+                    (row) => `<div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-xs text-zinc-200">
+                      <div class="flex justify-between gap-2"><strong>${row.receipt_number}</strong><span>${Number(row.amount_eur || 0).toFixed(2)} €</span></div>
+                      <div class="text-zinc-400">${row.sender_name || 'Sans nom'} · ${row.sender_phone || '—'} · ${row.status}</div>
+                    </div>`
+                  )
+                  .join('')}</div>`
+          }
+        </div>
+      </div>`;
   }
 
   private syncReceiptNumberFromHistory(): void {
@@ -805,11 +871,12 @@ export class ReceiptAdminPage {
           <div class="hidden lg:flex flex-col gap-3 pt-4 border-t border-[#27272A]">
             <div class="admin-side-activity space-y-2">
               <div class="text-[11px] text-zinc-500">
-                Activité 14 derniers jours
+                ${this.heatmapEndOffset === 0 ? 'Activité des 15 derniers jours' : `Activité · ${this.heatmapWindow().keys[0]} → ${this.heatmapWindow().keys[14]}`}
               </div>
-              <div class="grid grid-cols-7 gap-1.5 w-fit">
+              <div id="sidebar-heatmap" class="grid grid-cols-7 gap-1.5 w-fit touch-pan-y">
                 ${this.renderSidebarHeatmap()}
               </div>
+              <p class="text-[10px] text-zinc-500">Glissez le calendrier pour changer de jours.</p>
             </div>
 
             <div class="space-y-1 pt-2 border-t border-[#27272A]">
@@ -1351,6 +1418,7 @@ export class ReceiptAdminPage {
         </div>
 
         <div id="admin-toast" class="hidden"></div>
+        ${this.renderHeatmapPopup()}
         ${
           invoiceTab
             ? `<div id="invoice-progress-dock" class="fixed bottom-0 inset-x-0 z-40 border-t border-[#27272A] bg-[#0B0B0D]/95 backdrop-blur px-3 py-2">
@@ -2067,6 +2135,7 @@ export class ReceiptAdminPage {
     this.bindPeriodAndReportEvents();
     this.bindSettingsEvents();
     this.bindDatePickers();
+    this.bindHeatmapEvents();
 
     const stdVp = this.root.querySelector<HTMLElement>('#receipt-responsive-viewport');
     if (stdVp && typeof ResizeObserver !== 'undefined') {
@@ -2765,6 +2834,57 @@ export class ReceiptAdminPage {
         }
         window.open(url, '_blank', 'noopener,noreferrer');
       });
+    });
+  }
+
+  private shiftHeatmap(days: number): void {
+    const next = Math.max(0, this.heatmapEndOffset + days);
+    if (next === this.heatmapEndOffset) return;
+    this.heatmapEndOffset = next;
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
+  }
+
+  private bindHeatmapEvents(): void {
+    const grid = this.root.querySelector<HTMLElement>('#sidebar-heatmap');
+    grid?.querySelectorAll<HTMLButtonElement>('[data-heatmap-day]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (this.heatmapDragged) return;
+        this.heatmapPopupDay = button.dataset.heatmapDay ?? null;
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+      });
+    });
+    grid?.addEventListener('pointerdown', (event) => {
+      const startX = event.clientX;
+      this.heatmapDragged = false;
+      const move = (moveEvent: PointerEvent) => {
+        if (Math.abs(moveEvent.clientX - startX) > 18) this.heatmapDragged = true;
+      };
+      const up = (upEvent: PointerEvent) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        const delta = upEvent.clientX - startX;
+        if (Math.abs(delta) < 28) return;
+        this.shiftHeatmap(delta > 0 ? 7 : -7);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+    this.root.querySelector('#heatmap-day-close')?.addEventListener('click', () => {
+      this.heatmapPopupDay = null;
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.root.querySelector('#heatmap-day-popup')?.addEventListener('click', (event) => {
+      if (event.target !== event.currentTarget) return;
+      this.heatmapPopupDay = null;
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
     });
   }
 
