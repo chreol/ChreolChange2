@@ -132,8 +132,29 @@ import {
   countUnreadMessages,
   renderAdminMessagingTab,
 } from '@/components/receipt/AdminMessagingTab';
+import { renderAdminContactsTab } from '@/components/receipt/AdminContactsTab';
+import {
+  applyBeneficiaryToForm,
+  applySenderToForm,
+  backfillContactDirectory,
+  contactDigits,
+  deleteBeneficiary,
+  deleteSender,
+  directorySetupMessage,
+  importVCards,
+  linkSenderBeneficiary,
+  loadContactDirectory,
+  rememberInvoiceContacts,
+  updateBeneficiary,
+  updateSender,
+  upsertBeneficiary,
+  upsertSender,
+  type ContactBeneficiary,
+  type ContactLink,
+  type ContactSender,
+} from '@/services/contactDirectory';
 
-type AdminTab = 'overview' | 'orders' | 'clients' | 'fidelite' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -202,6 +223,15 @@ export class ReceiptAdminPage {
   private loyaltyLoading = false;
   private loyaltyScanMessage = '';
   private loyaltyCamera: MediaStream | null = null;
+  private contactSenders: ContactSender[] = [];
+  private contactBeneficiaries: ContactBeneficiary[] = [];
+  private contactLinks: ContactLink[] = [];
+  private contactQuery = '';
+  private contactError = '';
+  private editingSenderId: string | null = null;
+  private editingBeneficiaryId: string | null = null;
+  private selectedContactSenderId: string | null = null;
+  private contactsBackfilled = false;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -236,6 +266,7 @@ export class ReceiptAdminPage {
   public async mount(): Promise<void> {
     this.assets = await loadReceiptInlineAssets();
     await this.refreshSupabaseData();
+    await this.loadContactDirectory();
     await this.loadLoyaltyCardCount();
     this.syncReceiptNumberFromHistory();
     this.renderShell();
@@ -522,6 +553,14 @@ export class ReceiptAdminPage {
         title: 'FIDELITE',
         subtitle: 'Cartes, comptes, points, bonus, scan QR, rattachement, modification et suppression.',
       },
+      senders: {
+        title: 'Expéditeurs',
+        subtitle: 'Carnet des expéditeurs, bénéficiaires rattachés, import vCard et reprise en facture.',
+      },
+      beneficiaries: {
+        title: 'Bénéficiaires',
+        subtitle: 'Carnet des bénéficiaires, rattachement à un expéditeur et reprise en facture.',
+      },
       facturier: {
         title: 'Facturier Envoi (EUR → Afrique)',
         subtitle: 'Mobile Money, Virement Bancaire et PayPal avec aperçu 440px et export HD.',
@@ -581,6 +620,14 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="clients" class="${sideItemCls('clients')}">
                 <span>👥 Inscrits</span>
                 <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>
+              </button>
+              <button type="button" data-admin-tab="senders" class="${sideItemCls('senders')}">
+                <span>📤 Expéditeurs</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactSenders.length}</span>
+              </button>
+              <button type="button" data-admin-tab="beneficiaries" class="${sideItemCls('beneficiaries')}">
+                <span>📥 Bénéficiaires</span>
+                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactBeneficiaries.length}</span>
               </button>
               <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
                 <span>📝 Facturier Envoi</span>
@@ -684,6 +731,8 @@ export class ReceiptAdminPage {
               <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
               <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
               <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
+              <button type="button" data-admin-tab="senders" class="${topTabCls('senders')}">Expéditeurs (${this.contactSenders.length})</button>
+              <button type="button" data-admin-tab="beneficiaries" class="${topTabCls('beneficiaries')}">Bénéficiaires (${this.contactBeneficiaries.length})</button>
               <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
               <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
               <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
@@ -716,6 +765,34 @@ export class ReceiptAdminPage {
             <div id="clients-tab-slot" class="${this.animateTabTransition && this.activeTab === 'clients' ? 'admin-stagger' : ''}">
               ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
             </div>
+          </section>
+
+          <section class="${this.activeTab === 'senders' ? viewAnimCls('senders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            ${renderAdminContactsTab({
+              mode: 'senders',
+              query: this.contactQuery,
+              senders: this.contactSenders,
+              beneficiaries: this.contactBeneficiaries,
+              links: this.contactLinks,
+              editingSenderId: this.editingSenderId,
+              editingBeneficiaryId: this.editingBeneficiaryId,
+              selectedSenderId: this.selectedContactSenderId,
+              error: this.contactError,
+            })}
+          </section>
+
+          <section class="${this.activeTab === 'beneficiaries' ? viewAnimCls('beneficiaries') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            ${renderAdminContactsTab({
+              mode: 'beneficiaries',
+              query: this.contactQuery,
+              senders: this.contactSenders,
+              beneficiaries: this.contactBeneficiaries,
+              links: this.contactLinks,
+              editingSenderId: this.editingSenderId,
+              editingBeneficiaryId: this.editingBeneficiaryId,
+              selectedSenderId: this.selectedContactSenderId,
+              error: this.contactError,
+            })}
           </section>
 
           <!-- Onglet FIDELITE -->
@@ -784,6 +861,18 @@ export class ReceiptAdminPage {
             <details class="fact-acc" data-fact-acc="sender" ${this.factAccOpenAttr('sender')}>
             <summary class="fact-acc-summary">2. Expéditeur</summary>
             <div class="fact-acc-body space-y-3.5">
+              <div>
+                <label for="field-sender-pick" class="${labelCls}">Choisir un expéditeur enregistré</label>
+                <select id="field-sender-pick" class="${inputCls}">
+                  <option value="">Saisie manuelle ou recherche ci-dessous</option>
+                  ${this.contactSenders
+                    .map(
+                      (sender) =>
+                        `<option value="${escapeAttr(sender.id)}" ${contactDigits(this.form.senderPhone) === sender.phone_digits ? 'selected' : ''}>${escapeAttr(sender.full_name || 'Sans nom')} · ${escapeAttr(sender.phone)}</option>`
+                    )
+                    .join('')}
+                </select>
+              </div>
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-executing-service" class="${labelCls}">Canal / Service exécutant *</label>
@@ -850,6 +939,18 @@ export class ReceiptAdminPage {
 
             <details class="fact-acc" id="acc-beneficiary" data-fact-acc="beneficiary" ${this.factAccOpenAttr('beneficiary')}>
             <summary class="fact-acc-summary">4. Bénéficiaire</summary>
+            <div class="fact-acc-body space-y-2">
+              <label for="field-beneficiary-pick" class="${labelCls}">Choisir un bénéficiaire enregistré</label>
+              <select id="field-beneficiary-pick" class="${inputCls}">
+                <option value="">Saisie manuelle</option>
+                ${this.invoiceBeneficiaryChoices()
+                  .map((beneficiary) => {
+                    const selected = this.invoiceBeneficiarySelected(beneficiary) ? 'selected' : '';
+                    return `<option value="${escapeAttr(beneficiary.id)}" ${selected}>${escapeAttr(beneficiary.full_name || 'Sans nom')} · ${escapeAttr(beneficiary.phone || beneficiary.iban || beneficiary.paypal_value || '')}</option>`;
+                  })
+                  .join('')}
+              </select>
+            </div>
             <div id="fields-mobile_money" class="fact-acc-body space-y-3.5">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1192,7 +1293,265 @@ export class ReceiptAdminPage {
     this.prevTopTabRect = null;
   }
 
+  private invoiceBeneficiaryChoices(): ContactBeneficiary[] {
+    const digits = contactDigits(this.form.senderPhone);
+    const sender = this.contactSenders.find((row) => row.phone_digits === digits);
+    if (!sender) return this.contactBeneficiaries;
+    const linkedIds = new Set(
+      this.contactLinks.filter((link) => link.sender_id === sender.id).map((link) => link.beneficiary_id)
+    );
+    const linked = this.contactBeneficiaries.filter((row) => linkedIds.has(row.id));
+    return linked.length > 0 ? linked : this.contactBeneficiaries;
+  }
+
+  private invoiceBeneficiarySelected(beneficiary: ContactBeneficiary): boolean {
+    if (beneficiary.channel === 'virement') {
+      return this.form.channel === 'virement' && this.form.virIban.trim().toUpperCase() === (beneficiary.iban ?? '').trim().toUpperCase();
+    }
+    if (beneficiary.channel === 'paypal') {
+      return this.form.channel === 'paypal' && this.form.ppIdentifierValue.trim() === (beneficiary.paypal_value ?? beneficiary.email ?? '').trim();
+    }
+    return this.form.channel === 'mobile_money' && contactDigits(this.form.mmRecipientPhone) === contactDigits(beneficiary.phone ?? '');
+  }
+
+  private revealInvoiceContact(section: 'sender' | 'beneficiary'): void {
+    this.factAccOpen.add(section);
+    const details = this.root.querySelector<HTMLDetailsElement>(`details[data-fact-acc="${section}"]`);
+    if (details) details.open = true;
+  }
+
+  private async loadContactDirectory(): Promise<void> {
+    try {
+      let directory = await loadContactDirectory();
+      if (!this.contactsBackfilled && directory.senders.length === 0) {
+        const client = getSupabaseClient(this.settings);
+        let receipts = this.history;
+        if (client) {
+          const { data } = await client.from('receipts').select('*').order('created_at', { ascending: false }).limit(1000);
+          if (data) receipts = data as typeof this.history;
+        }
+        await backfillContactDirectory({
+          receipts,
+          profiles: this.clientProfiles,
+          orders: this.clientOrders,
+        });
+        directory = await loadContactDirectory();
+      }
+      this.contactsBackfilled = true;
+      this.contactSenders = directory.senders;
+      this.contactBeneficiaries = directory.beneficiaries;
+      this.contactLinks = directory.links;
+      this.contactError = '';
+    } catch (error) {
+      this.contactError = directorySetupMessage(error);
+    }
+    if (this.activeTab === 'senders' || this.activeTab === 'beneficiaries' || this.activeTab === 'facturier') {
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    }
+  }
+
+  private refreshAdminView(): void {
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
+  }
+
+  private bindContactEvents(): void {
+    const searchId = this.activeTab === 'beneficiaries' ? 'contacts-search-beneficiaries' : 'contacts-search-senders';
+    const search = this.root.querySelector<HTMLInputElement>(`#${searchId}`);
+    search?.addEventListener('input', () => {
+      this.contactQuery = search.value;
+      const cursor = search.selectionStart;
+      this.refreshAdminView();
+      const next = this.root.querySelector<HTMLInputElement>(`#${searchId}`);
+      next?.focus();
+      if (next && cursor != null) next.setSelectionRange(cursor, cursor);
+    });
+
+    const readFile = async (file: File | undefined, target: 'senders' | 'beneficiaries', senderId?: string | null) => {
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const count = await importVCards({ text, target, senderId });
+        this.contactsBackfilled = true;
+        await this.loadContactDirectory();
+        this.showToast(`${count} contact(s) importé(s).`, 'success');
+      } catch (error) {
+        this.showToast(directorySetupMessage(error), 'error');
+      }
+    };
+
+    this.root.querySelector<HTMLInputElement>('#contacts-vcard-senders')?.addEventListener('change', (event) => {
+      const input = event.currentTarget as HTMLInputElement;
+      void readFile(input.files?.[0], 'senders');
+    });
+    this.root.querySelector<HTMLInputElement>('#contacts-vcard-beneficiaries')?.addEventListener('change', (event) => {
+      const input = event.currentTarget as HTMLInputElement;
+      void readFile(input.files?.[0], 'beneficiaries', this.selectedContactSenderId);
+    });
+    this.root.querySelectorAll<HTMLInputElement>('[data-sender-vcard]').forEach((input) => {
+      input.addEventListener('change', () => {
+        void readFile(input.files?.[0], 'beneficiaries', input.dataset.senderVcard);
+      });
+    });
+
+    this.root.querySelector<HTMLFormElement>('#sender-manual-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const payload = {
+        fullName: String(data.get('fullName') ?? ''),
+        phone: String(data.get('phone') ?? ''),
+        email: String(data.get('email') ?? ''),
+      };
+      void (async () => {
+        try {
+          if (this.editingSenderId) await updateSender(this.editingSenderId, payload);
+          else await upsertSender({ ...payload, source: 'manual' });
+          this.editingSenderId = null;
+          await this.loadContactDirectory();
+          this.showToast('Expéditeur enregistré.', 'success');
+        } catch (error) {
+          this.showToast(directorySetupMessage(error), 'error');
+        }
+      })();
+    });
+
+    this.root.querySelector('#sender-edit-cancel')?.addEventListener('click', () => {
+      this.editingSenderId = null;
+      this.refreshAdminView();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sender-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingSenderId = btn.dataset.senderEdit ?? null;
+        this.refreshAdminView();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sender-open]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.senderOpen ?? null;
+        this.selectedContactSenderId = this.selectedContactSenderId === id ? null : id;
+        this.refreshAdminView();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sender-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.senderDelete;
+        const sender = this.contactSenders.find((row) => row.id === id);
+        if (!id || !sender || !window.confirm(`Supprimer l’expéditeur ${sender.full_name || sender.phone} ?`)) return;
+        void deleteSender(id)
+          .then(() => this.loadContactDirectory())
+          .then(() => this.showToast('Expéditeur supprimé.', 'success'))
+          .catch((error) => this.showToast(directorySetupMessage(error), 'error'));
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sender-invoice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const sender = this.contactSenders.find((row) => row.id === btn.dataset.senderInvoice);
+        if (!sender) return;
+        applySenderToForm(this.form, sender);
+        saveDraft(this.form);
+        this.activeTab = 'facturier';
+        this.refreshAdminView();
+        this.revealInvoiceContact('sender');
+        this.showToast('Expéditeur chargé dans la facture.', 'info');
+      });
+    });
+
+    this.root.querySelector<HTMLFormElement>('#beneficiary-manual-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const data = new FormData(form);
+      const channel = String(data.get('channel') ?? 'mobile_money') as ContactBeneficiary['channel'];
+      const editing = this.contactBeneficiaries.find((row) => row.id === this.editingBeneficiaryId);
+      const paypalValue = String(data.get('paypalValue') ?? '');
+      const payload = {
+        fullName: String(data.get('fullName') ?? ''),
+        channel,
+        country: String(data.get('country') ?? ''),
+        operatorName: String(data.get('operatorName') ?? ''),
+        phone: String(data.get('phone') ?? ''),
+        iban: String(data.get('iban') ?? ''),
+        bic: String(data.get('bic') ?? ''),
+        bankName: String(data.get('bankName') ?? ''),
+        paypalValue,
+        paypalType: channel === 'paypal' ? editing?.paypal_type || 'email' : editing?.paypal_type,
+        email: channel === 'paypal' || channel === 'contact' ? paypalValue : editing?.email ?? '',
+      };
+      const senderId = String(data.get('senderId') ?? '');
+      void (async () => {
+        try {
+          const saved = this.editingBeneficiaryId
+            ? await updateBeneficiary(this.editingBeneficiaryId, payload)
+            : await upsertBeneficiary({ ...payload, source: 'manual' });
+          if (senderId) await linkSenderBeneficiary(senderId, saved.id);
+          this.editingBeneficiaryId = null;
+          await this.loadContactDirectory();
+          this.showToast('Bénéficiaire enregistré.', 'success');
+        } catch (error) {
+          this.showToast(directorySetupMessage(error), 'error');
+        }
+      })();
+    });
+    this.root.querySelector('#beneficiary-edit-cancel')?.addEventListener('click', () => {
+      this.editingBeneficiaryId = null;
+      this.refreshAdminView();
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-beneficiary-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingBeneficiaryId = btn.dataset.beneficiaryEdit ?? null;
+        this.refreshAdminView();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-beneficiary-delete]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.beneficiaryDelete;
+        const beneficiary = this.contactBeneficiaries.find((row) => row.id === id);
+        if (!id || !beneficiary || !window.confirm(`Supprimer le bénéficiaire ${beneficiary.full_name} ?`)) return;
+        void deleteBeneficiary(id)
+          .then(() => this.loadContactDirectory())
+          .then(() => this.showToast('Bénéficiaire supprimé.', 'success'))
+          .catch((error) => this.showToast(directorySetupMessage(error), 'error'));
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-beneficiary-invoice]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const beneficiary = this.contactBeneficiaries.find((row) => row.id === btn.dataset.beneficiaryInvoice);
+        if (!beneficiary) return;
+        applyBeneficiaryToForm(this.form, beneficiary);
+        saveDraft(this.form);
+        this.activeTab = 'facturier';
+        this.refreshAdminView();
+        this.revealInvoiceContact('beneficiary');
+        this.showToast('Bénéficiaire chargé dans la facture.', 'info');
+      });
+    });
+
+    this.root.querySelector<HTMLSelectElement>('#field-sender-pick')?.addEventListener('change', (event) => {
+      const id = (event.currentTarget as HTMLSelectElement).value;
+      const sender = this.contactSenders.find((row) => row.id === id);
+      if (!sender) return;
+      applySenderToForm(this.form, sender);
+      saveDraft(this.form);
+      this.refreshAdminView();
+      this.revealInvoiceContact('sender');
+    });
+    this.root.querySelector<HTMLSelectElement>('#field-beneficiary-pick')?.addEventListener('change', (event) => {
+      const id = (event.currentTarget as HTMLSelectElement).value;
+      const beneficiary = this.contactBeneficiaries.find((row) => row.id === id);
+      if (!beneficiary) return;
+      applyBeneficiaryToForm(this.form, beneficiary);
+      saveDraft(this.form);
+      this.refreshAdminView();
+      this.revealInvoiceContact('beneficiary');
+    });
+  }
+
   private bindEvents(): void {
+    this.bindContactEvents();
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       try {
@@ -1230,6 +1589,7 @@ export class ReceiptAdminPage {
         this.bindEvents();
         this.updateLiveRegions();
         if (tab === 'fidelite') void this.refreshLoyaltyAdmin();
+        if (tab === 'senders' || tab === 'beneficiaries') void this.loadContactDirectory();
       });
     });
 
@@ -2860,6 +3220,8 @@ export class ReceiptAdminPage {
         },
         this.settings
       );
+
+      await rememberInvoiceContacts(this.form).catch(() => undefined);
 
       // 2. Appel Edge Function (Brevo + Telegram) si demandé
       const channels: Array<'email' | 'telegram'> = [];

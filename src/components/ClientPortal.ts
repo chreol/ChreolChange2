@@ -22,6 +22,7 @@ import {
   type ClientOrderStatus,
   type ClientProfile,
 } from '@/services/clientOrders';
+import { directorySetupMessage, importVCards, upsertSender } from '@/services/contactDirectory';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 import {
@@ -978,6 +979,10 @@ export class ClientPortal {
                              </button>`
                           : ''
                       }
+                      <label class="w-full py-2.5 px-3 rounded-xl border border-amber-400/50 text-amber-300 hover:bg-amber-400/10 text-xs font-extrabold cursor-pointer text-center">
+                        Transférer mes contacts
+                        <input id="client-vcard-input" type="file" accept=".vcf,.vcard,text/vcard,text/x-vcard" class="hidden" />
+                      </label>
                       <button type="button" id="client-toggle-msg-btn" class="w-full py-2.5 px-3 rounded-xl border border-blue-400/50 text-blue-300 hover:bg-blue-400/10 text-xs font-extrabold cursor-pointer">
                         ✉️ Messagerie ${this.messages.some((m) => m.sender_role === 'admin' && m.message_type === 'PROOF_REQUEST') ? '🔴' : ''}
                       </button>
@@ -1920,6 +1925,33 @@ export class ClientPortal {
       this.render();
       this.bindEvents();
       this.initGoogleButton();
+    });
+
+    this.root.querySelector<HTMLInputElement>('#client-vcard-input')?.addEventListener('change', (event) => {
+      const input = event.currentTarget as HTMLInputElement;
+      const file = input.files?.[0];
+      if (!file || !this.profile) return;
+      void (async () => {
+        try {
+          const sender = await upsertSender({
+            fullName: this.profile?.full_name ?? '',
+            phone: this.profile?.phone ?? '',
+            email: this.profile?.email,
+            source: 'client',
+            clientId: this.profile?.id,
+          });
+          const count = await importVCards({
+            text: await file.text(),
+            target: 'beneficiaries',
+            senderId: sender.id,
+            clientId: this.profile?.id,
+          });
+          this.showToast(`${count} contact(s) transféré(s).`);
+          input.value = '';
+        } catch (err) {
+          this.showToast(directorySetupMessage(err), 'error');
+        }
+      })();
     });
 
     // Récapitulatif email
