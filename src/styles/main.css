@@ -878,8 +878,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   padding-right: 0.4rem;
 }
 .admin-sidebar-collapsed .admin-side-text,
-.admin-sidebar-collapsed .admin-side-label,
-.admin-sidebar-collapsed .admin-side-activity { display: none !important; }
+.admin-sidebar-collapsed .admin-side-label { display: none !important; }
+.heatmap-today-only { display: none; }
+.admin-sidebar-collapsed .admin-side-activity { display: block !important; }
+.admin-sidebar-collapsed .heatmap-full,
+.admin-sidebar-collapsed .heatmap-range,
+.admin-sidebar-collapsed .heatmap-hint { display: none !important; }
+.admin-sidebar-collapsed .heatmap-today-only { display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 1023px) {
+  .heatmap-full,
+  .heatmap-range,
+  .heatmap-hint { display: none !important; }
+  .heatmap-today-only { display: inline-flex; align-items: center; justify-content: center; }
+}
 .admin-sidebar-collapsed aside nav button,
 .admin-sidebar-collapsed #btn-admin-logout,
 .admin-sidebar-collapsed aside .admin-side-settings {

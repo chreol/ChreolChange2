@@ -484,13 +484,13 @@ export class ReceiptAdminPage {
     end.setHours(12, 0, 0, 0);
     end.setDate(end.getDate() - this.heatmapEndOffset);
     const keys: string[] = [];
-    for (let i = 14; i >= 0; i -= 1) {
+    for (let i = 20; i >= 0; i -= 1) {
       const day = new Date(end);
       day.setDate(end.getDate() - i);
       keys.push(this.localDayKey(day));
     }
     const start = new Date(end);
-    start.setDate(end.getDate() - 14);
+    start.setDate(end.getDate() - 20);
     return { start, end, keys };
   }
 
@@ -498,21 +498,33 @@ export class ReceiptAdminPage {
     return this.history.filter((row) => this.localDayKey(new Date(row.created_at)) === dayKey);
   }
 
-  private renderSidebarHeatmap(): string {
+  private heatmapCounts(): Map<string, number> {
     const counts = new Map<string, number>();
     for (const row of this.history) {
       const key = this.localDayKey(new Date(row.created_at));
       counts.set(key, (counts.get(key) ?? 0) + 1);
     }
+    return counts;
+  }
+
+  private renderHeatmapDayButton(key: string, counts: Map<string, number>, extraClass = ''): string {
+    const count = counts.get(key) ?? 0;
+    const dayNumber = key.slice(8);
+    return `<button type="button" data-heatmap-day="${key}" title="${key} · ${count} opération(s)" class="w-7 h-7 rounded-[4px] text-[10px] font-bold cursor-pointer ${extraClass} ${
+      count > 0 ? 'bg-[#C59A4A] text-[#171310]' : 'bg-[#27272A] text-zinc-400'
+    }">${dayNumber}</button>`;
+  }
+
+  private renderSidebarHeatmap(): string {
+    const counts = this.heatmapCounts();
     return this.heatmapWindow()
-      .keys.map((key) => {
-        const count = counts.get(key) ?? 0;
-        const dayNumber = key.slice(8);
-        return `<button type="button" data-heatmap-day="${key}" title="${key} · ${count} opération(s)" class="w-7 h-7 rounded-[4px] text-[10px] font-bold cursor-pointer ${
-          count > 0 ? 'bg-[#C59A4A] text-[#171310]' : 'bg-[#27272A] text-zinc-400'
-        }">${dayNumber}</button>`;
-      })
+      .keys.map((key) => this.renderHeatmapDayButton(key, counts))
       .join('');
+  }
+
+  private renderHeatmapTodayOnly(): string {
+    const today = this.localDayKey(new Date());
+    return this.renderHeatmapDayButton(today, this.heatmapCounts(), 'heatmap-today-only');
   }
 
   private renderHeatmapPopup(): string {
@@ -868,18 +880,19 @@ export class ReceiptAdminPage {
           </div>
 
           <!-- Widget activité + Paramètres & Déconnexion (desktop) -->
-          <div class="hidden lg:flex flex-col gap-3 pt-4 border-t border-[#27272A]">
+          <div class="flex flex-col gap-3 pt-3 lg:pt-4 lg:border-t lg:border-[#27272A]">
             <div class="admin-side-activity space-y-2">
-              <div class="text-[11px] text-zinc-500">
-                ${this.heatmapEndOffset === 0 ? 'Activité des 15 derniers jours' : `Activité · ${this.heatmapWindow().keys[0]} → ${this.heatmapWindow().keys[14]}`}
+              <div class="heatmap-range text-[11px] text-zinc-500">
+                ${this.heatmapEndOffset === 0 ? 'Activité des 21 derniers jours' : `Activité · ${this.heatmapWindow().keys[0]} → ${this.heatmapWindow().keys[20]}`}
               </div>
-              <div id="sidebar-heatmap" class="grid grid-cols-7 gap-1.5 w-fit touch-pan-y">
+              <div id="sidebar-heatmap" class="heatmap-full grid grid-cols-7 gap-1.5 w-fit touch-pan-y">
                 ${this.renderSidebarHeatmap()}
               </div>
-              <p class="text-[10px] text-zinc-500">Glissez le calendrier pour changer de jours.</p>
+              ${this.renderHeatmapTodayOnly()}
+              <p class="heatmap-hint text-[10px] text-zinc-500">Glissez le calendrier pour changer de jours.</p>
             </div>
 
-            <div class="space-y-1 pt-2 border-t border-[#27272A]">
+            <div class="hidden lg:block space-y-1 pt-2 border-t border-[#27272A]">
               <button type="button" data-admin-tab="settings" class="admin-side-settings ${sideItemCls('settings')}" title="Paramètres">
                 <span class="admin-side-icon">⚙️</span>
                 <span class="admin-side-text">Paramètres</span>
@@ -2846,9 +2859,14 @@ export class ReceiptAdminPage {
     this.updateLiveRegions();
   }
 
+  private heatmapIsCompact(): boolean {
+    return this.sidebarCollapsed || window.matchMedia('(max-width: 1023px)').matches;
+  }
+
   private bindHeatmapEvents(): void {
     const grid = this.root.querySelector<HTMLElement>('#sidebar-heatmap');
-    grid?.querySelectorAll<HTMLButtonElement>('[data-heatmap-day]').forEach((button) => {
+    const activity = this.root.querySelector<HTMLElement>('.admin-side-activity');
+    activity?.querySelectorAll<HTMLButtonElement>('[data-heatmap-day]').forEach((button) => {
       button.addEventListener('click', () => {
         if (this.heatmapDragged) return;
         this.heatmapPopupDay = button.dataset.heatmapDay ?? null;
@@ -2858,6 +2876,7 @@ export class ReceiptAdminPage {
       });
     });
     grid?.addEventListener('pointerdown', (event) => {
+      if (this.heatmapIsCompact()) return;
       const startX = event.clientX;
       this.heatmapDragged = false;
       const move = (moveEvent: PointerEvent) => {
