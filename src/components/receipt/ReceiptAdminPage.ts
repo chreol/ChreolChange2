@@ -224,6 +224,9 @@ export class ReceiptAdminPage {
   private hasUnsavedEdits = false;
   private overviewAcctFilter: 'ALL' | 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS' = 'ALL';
   private overviewOpenDetails = new Set<OverviewDetailKey>();
+  private overviewPeriodOpen = false;
+  private historyPeriodOpen = false;
+  private freshNotices: Array<{ key: string; kind: AdminNoticeKind; label: string }> = [];
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
   private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
   private editingClientId: string | null = null;
@@ -327,7 +330,42 @@ export class ReceiptAdminPage {
     }
     const fresh = entries.filter((entry) => !this.noticeKeys.has(entry.key));
     for (const entry of entries) this.noticeKeys.add(entry.key);
-    if (fresh.length > 0) void playAdminNoticeSounds(fresh.map((entry) => entry.kind));
+    if (fresh.length === 0) return;
+    for (const entry of fresh) {
+      if (this.freshNotices.some((notice) => notice.key === entry.key)) continue;
+      this.freshNotices.push({ key: entry.key, kind: entry.kind, label: this.noticeLabel(entry.key) });
+    }
+    this.freshNotices = this.freshNotices.slice(-12);
+    void playAdminNoticeSounds(fresh.map((entry) => entry.kind));
+    this.refreshStatsBar();
+  }
+
+  private noticeLabel(key: string): string {
+    const id = key.slice(key.indexOf(':') + 1);
+    if (key.startsWith('order:')) {
+      const order = this.clientOrders.find((row) => row.id === id);
+      return order ? `Commande ${order.order_number}` : 'Nouvelle commande';
+    }
+    if (key.startsWith('message:')) {
+      const message = this.clientMessages.find((row) => row.id === id);
+      return message ? `Message de ${message.sender_name}` : 'Nouveau message';
+    }
+    if (key.startsWith('client:')) {
+      const profile = this.clientProfiles.find((row) => row.id === id);
+      return profile ? `Inscrit ${profile.full_name}` : 'Nouvel inscrit';
+    }
+    if (key.startsWith('receipt:')) {
+      const receipt = this.history.find((row) => row.id === id);
+      return receipt ? `Facture ${receipt.receipt_number}` : 'Nouvelle facture';
+    }
+    return 'Nouvelle carte fidélité';
+  }
+
+  private refreshStatsBar(): void {
+    const slot = this.root.querySelector('#stats-bar-slot');
+    if (!slot) return;
+    slot.innerHTML = this.renderStatsBar();
+    this.bindNoticeBubbles();
   }
 
   private refreshSidebarBadges(): void {
@@ -353,6 +391,7 @@ export class ReceiptAdminPage {
     await this.loadLoyaltyCardCount();
     if (this.noticesPrimed) this.announceNewNotices();
     this.refreshSidebarBadges();
+    this.refreshStatsBar();
   }
 
   private applyResponsivePreviewScale(): void {
@@ -468,6 +507,16 @@ export class ReceiptAdminPage {
             <div class="text-lg font-extrabold text-sky-300 tabular-nums">${this.stats.totalTelegramEnvoyes}</div>
           </div>
         </div>
+        ${
+          this.freshNotices.length === 0
+            ? ''
+            : `<div class="mt-2 flex flex-wrap gap-2">${this.freshNotices
+                .map(
+                  (notice) =>
+                    `<button type="button" data-notice-open="${notice.key}" class="inline-flex items-center gap-1.5 rounded-full border border-[#C59A4A]/60 bg-[#C59A4A]/15 px-2.5 py-1 text-[11px] font-bold text-[#E8D8B8] cursor-pointer hover:bg-[#C59A4A]/30"><span class="w-2 h-2 rounded-full bg-[#C59A4A]"></span>${notice.label}</button>`
+                )
+                .join('')}</div>`
+        }
       </div>
     `;
   }
@@ -791,7 +840,7 @@ export class ReceiptAdminPage {
 
     const sectionTitles: Record<AdminTab, { title: string; subtitle: string }> = {
       overview: {
-        title: 'chreol-empire-admin',
+        title: 'PANNEAU D’ADMINISTRATION GLOBALE',
         subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) · ${this.clientOrders.length} commande(s) client.`,
       },
       orders: {
@@ -851,10 +900,13 @@ export class ReceiptAdminPage {
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#171310] border border-[#C59A4A]/50 p-0.5 shrink-0" />
-                <span class="admin-side-label text-base font-extrabold tracking-tight text-white">chreol<span class="text-[#C59A4A]">.</span></span>
+                <span class="admin-side-label text-sm sm:text-base font-extrabold tracking-tight text-white">
+                  <span class="hidden lg:inline">CHREOL EMPIRE TRANSFERT</span>
+                  <span class="lg:hidden">CHREOL</span>
+                </span>
               </div>
               <div class="flex items-center gap-1">
-                <button type="button" id="btn-collapse-sidebar" class="text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-300 hover:text-white cursor-pointer" title="Réduire le menu">${collapsed ? '»' : '«'}</button>
+                <button type="button" id="btn-collapse-sidebar" class="admin-collapse-btn min-w-9 h-9 px-2.5 rounded-lg border-2 border-[#C59A4A] bg-[#C59A4A] text-[#171310] text-base font-extrabold hover:bg-[#d8ad5d] cursor-pointer" title="Réduire le menu" aria-label="Réduire le menu">${collapsed ? '»' : '«'}</button>
                 <a href="index.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors">
                   Site ↗
                 </a>
@@ -912,7 +964,11 @@ export class ReceiptAdminPage {
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div class="admin-title-mask">
-                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-white tracking-tight">${currentMeta.title}</h1>
+                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-white tracking-tight">${
+                    this.activeTab === 'overview'
+                      ? '<span class="hidden lg:inline">PANNEAU D’ADMINISTRATION GLOBALE</span><span class="lg:hidden">PANNEAU</span>'
+                      : currentMeta.title
+                  }</h1>
                 </div>
                 <p class="text-xs text-zinc-400">${currentMeta.subtitle}</p>
               </div>
@@ -963,7 +1019,7 @@ export class ReceiptAdminPage {
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" data-admin-panel="overview" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails])}
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails], this.overviewPeriodOpen)}
           </section>
 
           <!-- Onglet Commandes Clients -->
@@ -1418,7 +1474,7 @@ export class ReceiptAdminPage {
         <!-- Onglet 3 : Historique Supabase -->
         <section data-admin-panel="history" class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
-            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter)}
+            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter, this.historyPeriodOpen)}
           </div>
         </section>
 
@@ -1764,8 +1820,49 @@ export class ReceiptAdminPage {
     });
   }
 
+  private bindNoticeBubbles(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-notice-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.noticeOpen;
+        if (key) this.openFreshNotice(key);
+      });
+    });
+  }
+
+  private openFreshNotice(key: string): void {
+    const id = key.slice(key.indexOf(':') + 1);
+    this.freshNotices = this.freshNotices.filter((notice) => notice.key !== key);
+    if (key.startsWith('order:')) {
+      const order = this.clientOrders.find((row) => row.id === id);
+      this.ordersFilter = { query: order?.order_number ?? '', status: 'ALL' };
+      this.activeTab = 'orders';
+    } else if (key.startsWith('message:')) {
+      const message = this.clientMessages.find((row) => row.id === id);
+      this.selectedThreadKey = message ? message.client_id || `phone:${message.sender_phone}` : null;
+      this.activeTab = 'messages';
+    } else if (key.startsWith('client:')) {
+      const profile = this.clientProfiles.find((row) => row.id === id);
+      this.clientsFilter = { ...this.clientsFilter, search: profile?.full_name || profile?.phone || '' };
+      this.activeTab = 'clients';
+    } else if (key.startsWith('receipt:')) {
+      const receipt = this.history.find((row) => row.id === id);
+      this.historyFilters = { ...this.historyFilters, query: receipt?.receipt_number ?? '' };
+      this.activeTab = 'history';
+    } else {
+      this.activeTab = 'fidelite';
+    }
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
+    if (key.startsWith('order:')) {
+      this.root.querySelector(`[data-order-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (this.activeTab === 'fidelite') void this.refreshLoyaltyAdmin();
+  }
+
   private bindEvents(): void {
     this.bindContactEvents();
+    this.bindNoticeBubbles();
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       try {
@@ -2930,7 +3027,8 @@ export class ReceiptAdminPage {
           this.stats,
           this.periodFilter,
           this.overviewAcctFilter,
-          [...this.overviewOpenDetails]
+          [...this.overviewOpenDetails],
+          this.overviewPeriodOpen
         );
       }
       const histSlot = this.root.querySelector('#history-tab-slot');
@@ -2939,7 +3037,8 @@ export class ReceiptAdminPage {
           this.history,
           this.historyFilters,
           Boolean(getSupabaseClient(this.settings)),
-          this.periodFilter
+          this.periodFilter,
+          this.historyPeriodOpen
         );
         this.bindHistoryEvents();
       }
@@ -2962,6 +3061,15 @@ export class ReceiptAdminPage {
         if (key === 'MARGINS') {
           this.root.querySelector('#margin-graph-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-period-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.periodToggle;
+        if (scope === 'ov') this.overviewPeriodOpen = !this.overviewPeriodOpen;
+        if (scope === 'hist') this.historyPeriodOpen = !this.historyPeriodOpen;
+        rerenderPeriodViews();
       });
     });
 
@@ -3038,7 +3146,8 @@ export class ReceiptAdminPage {
           this.history,
           this.historyFilters,
           Boolean(getSupabaseClient(this.settings)),
-          this.periodFilter
+          this.periodFilter,
+          this.historyPeriodOpen
         );
         this.bindHistoryEvents();
         this.bindPeriodAndReportEvents();

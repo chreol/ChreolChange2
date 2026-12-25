@@ -896,8 +896,21 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .admin-sidebar-collapsed aside .admin-side-settings {
   justify-content: center;
   position: relative;
-  padding-left: 0.35rem;
-  padding-right: 0.35rem;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.2rem;
+}
+.admin-sidebar-collapsed #admin-side-nav {
+  justify-content: flex-start;
+}
+.admin-sidebar-collapsed .admin-side-icon {
+  font-size: 1.15rem;
+}
+.admin-collapse-btn {
+  box-shadow: 0 0 0 2px rgba(197, 154, 74, 0.35);
+}
+.admin-sidebar-collapsed .admin-collapse-btn {
+  margin-inline: auto;
 }
 .admin-sidebar-collapsed .admin-side-badge {
   position: absolute;

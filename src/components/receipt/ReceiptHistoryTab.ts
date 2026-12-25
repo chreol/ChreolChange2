@@ -92,7 +92,8 @@ export function renderHistoryTab(
   rows: SupabaseReceiptRow[],
   filters: HistoryFilters,
   supabaseConfigured: boolean,
-  periodFilter: PeriodFilter
+  periodFilter: PeriodFilter,
+  periodOpen = false
 ): string {
   const filtered = filterSupabaseReceipts(rows, filters, periodFilter);
 
@@ -127,7 +128,7 @@ export function renderHistoryTab(
       </div>
 
       <!-- Filtre de période + Exports multi-format -->
-      ${renderPeriodSelectorBar(periodFilter, 'hist')}
+      ${renderPeriodSelectorBar(periodFilter, 'hist', periodOpen)}
 
       <!-- Filtres rapides par service -->
       <div class="flex flex-wrap gap-2">
