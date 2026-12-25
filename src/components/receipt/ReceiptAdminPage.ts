@@ -142,6 +142,11 @@ import {
   type AdminLayoutState,
 } from '@/services/adminLayout';
 import {
+  playAdminNoticeSounds,
+  unlockAdminNoticeAudio,
+  type AdminNoticeKind,
+} from '@/services/adminNoticeSound';
+import {
   applyBeneficiaryToForm,
   applySenderToForm,
   backfillContactDirectory,
@@ -244,6 +249,9 @@ export class ReceiptAdminPage {
   private layoutObserver: MutationObserver | null = null;
   private layoutApplying = false;
   private layoutApplyTimer: number | null = null;
+  private noticeKeys = new Set<string>();
+  private noticesPrimed = false;
+  private noticePollTimer: number | null = null;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -269,9 +277,10 @@ export class ReceiptAdminPage {
     this.receiptNumber = peekNextReceiptNumber(this.issuedAt);
     this.settings = loadDispatchSettings();
     try {
-      this.sidebarCollapsed = localStorage.getItem('chreol_admin_sidebar_collapsed') === '1';
+      const savedSidebar = localStorage.getItem('chreol_admin_sidebar_collapsed');
+      this.sidebarCollapsed = savedSidebar !== '0';
     } catch {
-      this.sidebarCollapsed = false;
+      this.sidebarCollapsed = true;
     }
     this.adminLayout = loadAdminLayout();
   }
@@ -281,12 +290,66 @@ export class ReceiptAdminPage {
     await this.refreshSupabaseData();
     await this.loadContactDirectory();
     await this.loadLoyaltyCardCount();
+    this.announceNewNotices();
     this.syncReceiptNumberFromHistory();
     this.renderShell();
     this.bindEvents();
     this.updateLiveRegions();
     window.addEventListener('resize', () => this.applyResponsivePreviewScale());
     this.watchAdminLayout();
+    this.root.addEventListener('pointerdown', () => unlockAdminNoticeAudio(), { once: true });
+    this.noticePollTimer = window.setInterval(() => {
+      void this.pollAdminNotices();
+    }, 20000);
+  }
+
+  private noticeEntries(): Array<{ key: string; kind: AdminNoticeKind }> {
+    return [
+      ...this.clientOrders.map((order) => ({ key: `order:${order.id}`, kind: 'order' as const })),
+      ...this.clientMessages
+        .filter((message) => message.sender_role === 'client')
+        .map((message) => ({ key: `message:${message.id}`, kind: 'message' as const })),
+      ...this.clientProfiles.map((profile) => ({ key: `client:${profile.id}`, kind: 'client' as const })),
+      ...this.history.map((receipt) => ({ key: `receipt:${receipt.id}`, kind: 'receipt' as const })),
+      ...this.loyaltyCards.map((card) => ({ key: `loyalty:${card.id}`, kind: 'loyalty' as const })),
+    ];
+  }
+
+  private announceNewNotices(): void {
+    const entries = this.noticeEntries();
+    if (!this.noticesPrimed) {
+      for (const entry of entries) this.noticeKeys.add(entry.key);
+      this.noticesPrimed = true;
+      return;
+    }
+    const fresh = entries.filter((entry) => !this.noticeKeys.has(entry.key));
+    for (const entry of entries) this.noticeKeys.add(entry.key);
+    if (fresh.length > 0) void playAdminNoticeSounds(fresh.map((entry) => entry.kind));
+  }
+
+  private refreshSidebarBadges(): void {
+    const unread = countUnreadMessages(this.clientMessages);
+    const values: Record<string, string> = {
+      orders: String(this.clientOrders.length),
+      clients: String(this.clientProfiles.length),
+      senders: String(this.contactSenders.length),
+      beneficiaries: String(this.contactBeneficiaries.length),
+      history: String(this.history.length),
+      messages: String(unread),
+      fidelite: String(this.loyaltyCardCount),
+    };
+    for (const [key, value] of Object.entries(values)) {
+      this.root.querySelectorAll<HTMLElement>(`[data-side-badge="${key}"]`).forEach((badge) => {
+        badge.textContent = value;
+      });
+    }
+  }
+
+  private async pollAdminNotices(): Promise<void> {
+    await this.refreshSupabaseData();
+    await this.loadLoyaltyCardCount();
+    if (this.noticesPrimed) this.announceNewNotices();
+    this.refreshSidebarBadges();
   }
 
   private applyResponsivePreviewScale(): void {
@@ -326,6 +389,8 @@ export class ReceiptAdminPage {
       this.clientProfiles = profiles;
       this.clientMessages = messages;
       this.syncReceiptNumberFromHistory();
+      if (this.noticesPrimed) this.announceNewNotices();
+      this.refreshSidebarBadges();
     } catch (err) {
       this.showToast(
         err instanceof Error ? err.message : 'Erreur chargement Supabase',
@@ -528,33 +593,47 @@ export class ReceiptAdminPage {
 
   private renderSideTab(tab: AdminTab, sideItemCls: (tab: AdminTab) => string): string {
     const unread = countUnreadMessages(this.clientMessages);
+    const icons: Record<AdminTab, string> = {
+      overview: '📊',
+      orders: '🛒',
+      clients: '👥',
+      senders: '📤',
+      beneficiaries: '📥',
+      facturier: '📝',
+      withdrawal: '📲',
+      b2b: '🏢',
+      history: '📚',
+      messages: '💬',
+      settings: '⚙️',
+      fidelite: '🎁',
+    };
     const labels: Record<AdminTab, string> = {
-      overview: '📊 Tableau de bord',
-      orders: '🛒 Commandes',
-      clients: '👥 Inscrits',
-      senders: '📤 Expéditeurs',
-      beneficiaries: '📥 Bénéficiaires',
-      facturier: '📝 Facturier Envoi',
-      withdrawal: '📲 Retrait Mobile Money',
-      b2b: '🏢 Facturier B2B',
-      history: '📚 Historique',
-      messages: '💬 Messagerie',
-      settings: '⚙️ Paramètres',
-      fidelite: '🎁 Fidélité',
+      overview: 'Tableau de bord',
+      orders: 'Commandes',
+      clients: 'Inscrits',
+      senders: 'Expéditeurs',
+      beneficiaries: 'Bénéficiaires',
+      facturier: 'Facturier Envoi',
+      withdrawal: 'Retrait Mobile Money',
+      b2b: 'Facturier B2B',
+      history: 'Historique',
+      messages: 'Messagerie',
+      settings: 'Paramètres',
+      fidelite: 'Fidélité',
     };
     const badges: Partial<Record<AdminTab, string>> = {
-      orders: `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">${this.clientOrders.length}</span>`,
-      clients: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>`,
-      senders: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactSenders.length}</span>`,
-      beneficiaries: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactBeneficiaries.length}</span>`,
-      history: `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold">${this.history.length}</span>`,
+      orders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold" data-side-badge="orders">${this.clientOrders.length}</span>`,
+      clients: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="clients">${this.clientProfiles.length}</span>`,
+      senders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="senders">${this.contactSenders.length}</span>`,
+      beneficiaries: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="beneficiaries">${this.contactBeneficiaries.length}</span>`,
+      history: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold" data-side-badge="history">${this.history.length}</span>`,
       messages:
         unread > 0
-          ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow">${unread}</span>`
-          : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold">0</span>`,
-      fidelite: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCardCount}</span>`,
+          ? `<span class="admin-side-badge px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow" data-side-badge="messages">${unread}</span>`
+          : `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold" data-side-badge="messages">0</span>`,
+      fidelite: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="fidelite">${this.loyaltyCardCount}</span>`,
     };
-    return `<button type="button" data-admin-tab="${tab}" class="${sideItemCls(tab)}"><span>${labels[tab]}</span>${badges[tab] ?? ''}</button>`;
+    return `<button type="button" data-admin-tab="${tab}" class="${sideItemCls(tab)}" title="${labels[tab]}"><span class="admin-side-icon">${icons[tab]}</span><span class="admin-side-text">${labels[tab]}</span>${badges[tab] ?? ''}</button>`;
   }
 
   private renderTopTab(tab: AdminTab, topTabCls: (tab: AdminTab) => string): string {
@@ -689,7 +768,7 @@ export class ReceiptAdminPage {
     this.root.innerHTML = `
       <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row ${collapsed ? 'admin-sidebar-collapsed' : ''}">
         <!-- Sidebar gauche : suit l'écran et se réduit d'un clic -->
-        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[4.4rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
+        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[3.6rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
           <div class="space-y-5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
@@ -724,7 +803,7 @@ export class ReceiptAdminPage {
 
           <!-- Widget activité + Paramètres & Déconnexion (desktop) -->
           <div class="hidden lg:flex flex-col gap-3 pt-4 border-t border-[#27272A]">
-            <div class="space-y-2">
+            <div class="admin-side-activity space-y-2">
               <div class="text-[11px] text-zinc-500">
                 Activité 14 derniers jours
               </div>
@@ -734,11 +813,13 @@ export class ReceiptAdminPage {
             </div>
 
             <div class="space-y-1 pt-2 border-t border-[#27272A]">
-              <button type="button" data-admin-tab="settings" class="${sideItemCls('settings')}">
-                <span>⚙️ Paramètres</span>
+              <button type="button" data-admin-tab="settings" class="admin-side-settings ${sideItemCls('settings')}" title="Paramètres">
+                <span class="admin-side-icon">⚙️</span>
+                <span class="admin-side-text">Paramètres</span>
               </button>
-              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer">
-                <span>🚪 Se déconnecter</span>
+              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer" title="Se déconnecter">
+                <span class="admin-side-icon">🚪</span>
+                <span class="admin-side-text">Se déconnecter</span>
               </button>
             </div>
           </div>

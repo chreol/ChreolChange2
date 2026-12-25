@@ -859,13 +859,35 @@ header {
     padding-bottom: 0.4rem;
   }
 }
-.admin-sidebar-collapsed aside nav button > span:first-child {
-  width: 1.5rem;
-  overflow: hidden;
-  display: inline-block;
-  white-space: nowrap;
+.admin-side-icon {
+  width: 1.35rem;
+  text-align: center;
+  flex: 0 0 auto;
 }
-.admin-sidebar-collapsed .admin-side-label { display: none !important; }
+.admin-sidebar-collapsed .admin-sidebar {
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+.admin-sidebar-collapsed .admin-side-text,
+.admin-sidebar-collapsed .admin-side-label,
+.admin-sidebar-collapsed .admin-side-activity { display: none !important; }
+.admin-sidebar-collapsed aside nav button,
+.admin-sidebar-collapsed #btn-admin-logout,
+.admin-sidebar-collapsed aside .admin-side-settings {
+  justify-content: center;
+  position: relative;
+  padding-left: 0.35rem;
+  padding-right: 0.35rem;
+}
+.admin-sidebar-collapsed .admin-side-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 0.95rem;
+  padding: 0 0.2rem;
+  line-height: 0.95rem;
+  text-align: center;
+}
 #invoice-progress-dock .invoice-progress-compact ul {
   max-height: 2.4rem;
   overflow: auto;
