@@ -338,7 +338,7 @@ export class BaumeSaleController {
           brandName: 'CHREOL EMPIRE TRANSFERT',
           bleedTop: 14,
           bleedX: 22,
-          bleedBottom: 6,
+          bleedBottom: 4,
         })}
         <div style="font-size:13px;font-weight:900;color:#92400E;margin-bottom:2px;">${baumeProductName(this.productId)}</div>
         <div style="font-size:11px;color:#6B5E4F;margin-bottom:6px;">Vente sans commission · ajoutée aux commissions</div>

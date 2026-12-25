@@ -238,6 +238,7 @@ export function createDefaultFormData(channel: ReceiptChannel = 'mobile_money'):
 
     operatorNote: '',
     customFooterText: loadActionFooterText(channel),
+    showSignaturesAndStamp: true,
     actualCostEur: null,
     adjustmentType: 'NONE',
     adjustmentAmountEur: 0,

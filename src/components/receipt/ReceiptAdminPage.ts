@@ -1529,6 +1529,10 @@ export class ReceiptAdminPage {
                   <input id="field-custom-footer" type="text" value="${escapeAttr(this.form.customFooterText ?? loadActionFooterText(this.form.channel))}" placeholder="Mentions légales personnalisées..." class="${inputCls}" />
                 </div>
               </div>
+              <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+                <input id="field-show-signatures" type="checkbox" ${this.form.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
+                <span class="text-sm font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+              </label>
             </div>
             </details>
 
@@ -1625,6 +1629,10 @@ export class ReceiptAdminPage {
               <div class="text-xs font-semibold uppercase tracking-widest text-[#E8D8B8]/70 mb-2.5">
                 Aperçu officiel en direct
               </div>
+              <label class="inline-flex items-center gap-2 mb-2.5 cursor-pointer select-none">
+                <input id="field-show-signatures-preview" type="checkbox" ${this.form.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
+                <span class="text-xs font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+              </label>
               <div id="receipt-responsive-viewport" class="w-full flex justify-center overflow-hidden pb-4">
                 <div id="receipt-scale-wrapper" style="transform-origin: top center;">
                   <div id="receipt-preview-slot"></div>
@@ -2315,6 +2323,19 @@ export class ReceiptAdminPage {
     bindInput('#field-custom-footer', (el) => {
       this.form.customFooterText = el.value;
       saveActionFooterText(`envoi_${this.form.channel}`, el.value);
+    });
+    const applySignaturesToggle = (checked: boolean) => {
+      this.form.showSignaturesAndStamp = checked;
+      const sectionCb = this.root.querySelector<HTMLInputElement>('#field-show-signatures');
+      const previewCb = this.root.querySelector<HTMLInputElement>('#field-show-signatures-preview');
+      if (sectionCb) sectionCb.checked = checked;
+      if (previewCb) previewCb.checked = checked;
+    };
+    bindInput('#field-show-signatures', (el) => {
+      applySignaturesToggle((el as HTMLInputElement).checked);
+    });
+    bindInput('#field-show-signatures-preview', (el) => {
+      applySignaturesToggle((el as HTMLInputElement).checked);
     });
     bindInput('#field-adj-type', (el) => {
       this.form.adjustmentType = el.value as ReceiptFormData['adjustmentType'];

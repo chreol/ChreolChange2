@@ -65,6 +65,8 @@ export interface WithdrawalFormData {
   payoutCurrency: WithdrawalPayoutCurrency;
   exchangeRate: number;
   note: string;
+  /** false : masquer signature opérateur et cachet. Absent / true : affichage actuel. */
+  showSignaturesAndStamp?: boolean;
   actualCostEur?: number;
   adjustmentType?: AccountingAdjustmentType;
   adjustmentAmountEur?: number;
@@ -122,6 +124,7 @@ export function createDefaultWithdrawalData(): WithdrawalFormData {
     payoutCurrency: 'EUR',
     exchangeRate: 660,
     note: '',
+    showSignaturesAndStamp: true,
     adjustmentType: 'NONE',
   };
 }
@@ -287,16 +290,16 @@ function renderBarcodeSvg(seed: string): string {
     const code = seed.charCodeAt(i);
     const w = (code % 3) + 1;
     const gap = ((code >> 2) % 2) + 1;
-    bars.push(`<rect x="${x}" y="0" width="${w}" height="24" fill="#171310" />`);
+    bars.push(`<rect x="${x}" y="0" width="${w}" height="20" fill="#171310" />`);
     x += w + gap;
   }
   const totalWidth = Math.max(80, x);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="110" height="24" viewBox="0 0 ${totalWidth} 24" preserveAspectRatio="none" style="display:block;flex-shrink:0;">${bars.join('')}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="104" height="20" viewBox="0 0 ${totalWidth} 20" preserveAspectRatio="none" style="display:block;flex-shrink:0;">${bars.join('')}</svg>`;
 }
 
 function renderRow(label: string, value: string, bold = false): string {
   return `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:3px;font-size:12px;line-height:1.28;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:2px;font-size:11.5px;line-height:1.22;">
       <span style="color:#6B5E4F;flex-shrink:0;">${escapeHtml(label)}</span>
       <span style="color:#171310;text-align:right;font-weight:${bold ? '700' : '600'};word-break:break-word;">${value}</span>
     </div>
@@ -345,7 +348,7 @@ export function renderWithdrawalPreview(
         color: #171310;
         border: 2px solid #C59A4A;
         border-radius: 12px;
-        padding: 14px 22px 12px 22px;
+        padding: 10px 18px 8px 18px;
         font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         box-sizing: border-box;
         overflow: hidden;
@@ -356,45 +359,45 @@ export function renderWithdrawalPreview(
         documentTitle: 'Reçu de caisse',
         reference: receiptNumber,
         brandName: 'CHREOL EMPIRE TRANSFERT',
-        bleedTop: 14,
-        bleedX: 22,
-        bleedBottom: 6,
+        bleedTop: 10,
+        bleedX: 18,
+        bleedBottom: 3,
         certifiedStrip: {
           left: isPaypal ? 'CHREOL EMPIRE · RETRAIT PAYPAL' : 'CHREOL EMPIRE · RETRAIT MOBILE MONEY',
           right: 'REÇU DE CAISSE',
         },
       })}
 
-      <div style="margin-bottom:4px;">
+      <div style="margin-bottom:2px;">
         ${renderReceiptStatusBadge(data.status)}
       </div>
-      <div style="font-size:10.5px;font-style:italic;color:#6B5E4F;margin-bottom:0;">
+      <div style="font-size:10px;font-style:italic;color:#6B5E4F;margin-bottom:0;line-height:1.25;">
         ${isPaypal ? 'Justificatif de retrait PayPal' : 'Justificatif de retrait Mobile Money'}
       </div>
 
       <!-- Numéro & Date -->
-      <div style="margin-top:6px;padding-top:6px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="margin-top:4px;padding-top:4px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <div>
-          <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:#6B5E4F;font-weight:700;">
+          <div style="font-size:9.5px;text-transform:uppercase;letter-spacing:0.08em;color:#6B5E4F;font-weight:700;">
             Reçu Retrait N°
           </div>
-          <div style="font-size:14px;font-weight:800;color:#171310;letter-spacing:0.03em;">
+          <div style="font-size:13px;font-weight:800;color:#171310;letter-spacing:0.03em;line-height:1.2;">
             ${escapeHtml(receiptNumber)}
           </div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:#6B5E4F;font-weight:700;">
+          <div style="font-size:9.5px;text-transform:uppercase;letter-spacing:0.08em;color:#6B5E4F;font-weight:700;">
             Date d'opération
           </div>
-          <div style="font-size:11px;font-weight:600;color:#171310;">
+          <div style="font-size:10.5px;font-weight:600;color:#171310;line-height:1.2;">
             ${escapeHtml(`${formattedDate} à ${formattedTime} (WAT)`)}
           </div>
         </div>
       </div>
 
       <!-- Bloc Opération Retrait -->
-      <div style="margin-top:6px;padding:7px 10px;background-color:#F3EBDC;border:1px solid #D9C398;border-radius:8px;">
-        <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:4px;">
+      <div style="margin-top:4px;padding:5px 8px;background-color:#F3EBDC;border:1px solid #D9C398;border-radius:7px;">
+        <div style="font-size:9.5px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:2px;">
           Détails du retrait
         </div>
         ${renderRow('Service exécutant', escapeHtml(data.executingService.trim() || (isPaypal ? 'Chreol Empire · Retrait PayPal' : 'Chreol Empire · Retrait Mobile Money')), true)}
@@ -406,10 +409,10 @@ export function renderWithdrawalPreview(
           ${
             data.paypalPayoutMethod === 'MOBILE_MONEY'
               ? `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;font-size:12px;line-height:1.28;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:2px;font-size:11.5px;line-height:1.22;">
               <span style="color:#6B5E4F;flex-shrink:0;">Opérateur Mobile</span>
-              <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
-                <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:18px;height:18px;object-fit:contain;border-radius:4px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
+              <span style="display:inline-flex;align-items:center;gap:5px;color:#171310;font-weight:700;">
+                <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:16px;height:16px;object-fit:contain;border-radius:3px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
                 <span>${escapeHtml(data.mmOperator)}</span>
               </span>
             </div>
@@ -419,10 +422,10 @@ export function renderWithdrawalPreview(
           }
         `
             : `
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;font-size:12px;line-height:1.28;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:2px;font-size:11.5px;line-height:1.22;">
             <span style="color:#6B5E4F;flex-shrink:0;">Opérateur Mobile</span>
-            <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
-              <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:18px;height:18px;object-fit:contain;border-radius:4px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
+            <span style="display:inline-flex;align-items:center;gap:5px;color:#171310;font-weight:700;">
+              <img src="${opLogo}" alt="${escapeHtml(data.mmOperator)}" style="width:16px;height:16px;object-fit:contain;border-radius:3px;border:1px solid #D9C398;background-color:#FFFFFF;padding:1px;flex-shrink:0;" />
               <span>${escapeHtml(data.mmOperator)}</span>
             </span>
           </div>
@@ -434,8 +437,8 @@ export function renderWithdrawalPreview(
       </div>
 
       <!-- Bloc Client & Montants -->
-      <div style="margin-top:6px;padding:7px 10px;background-color:#FFFFFF;border:1px solid #D9C398;border-radius:8px;">
-        <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:4px;">
+      <div style="margin-top:4px;padding:5px 8px;background-color:#FFFFFF;border:1px solid #D9C398;border-radius:7px;">
+        <div style="font-size:9.5px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:2px;">
           Titulaire &amp; Montant du retrait
         </div>
         ${renderRow('Client / Titulaire', escapeHtml(data.clientName.trim() || '—'), true)}
@@ -460,7 +463,7 @@ export function renderWithdrawalPreview(
         }
         ${data.whatsappPhone.trim() ? renderRow('WhatsApp client', escapeHtml(data.whatsappPhone.trim())) : ''}
 
-        <div style="margin:5px 0;border-top:1px dashed #C59A4A;"></div>
+        <div style="margin:3px 0;border-top:1px dashed #C59A4A;"></div>
 
         ${
           isPaypal
@@ -499,17 +502,17 @@ export function renderWithdrawalPreview(
         }
         ${
           data.commissionManual && data.commissionReason.trim()
-            ? `<div style="font-size:10.5px;color:#92400E;background-color:#FEF3C7;padding:4px 7px;border-radius:5px;margin-bottom:6px;">
+            ? `<div style="font-size:10px;color:#92400E;background-color:#FEF3C7;padding:3px 6px;border-radius:4px;margin-bottom:3px;">
                  Motif surcharge : ${escapeHtml(data.commissionReason.trim())}
                </div>`
             : ''
         }
 
-        <div style="margin-top:5px;padding-top:5px;border-top:1.5px solid #C59A4A;display:flex;justify-content:space-between;align-items:baseline;">
-          <span style="font-size:12px;font-weight:800;text-transform:uppercase;color:#171310;">
+        <div style="margin-top:3px;padding-top:3px;border-top:1.5px solid #C59A4A;display:flex;justify-content:space-between;align-items:baseline;">
+          <span style="font-size:11.5px;font-weight:800;text-transform:uppercase;color:#171310;">
             Montant Net Remis
           </span>
-          <span style="font-size:20px;font-weight:900;color:#171310;letter-spacing:-0.01em;">
+          <span style="font-size:18px;font-weight:900;color:#171310;letter-spacing:-0.01em;line-height:1.1;">
             ${escapeHtml(netPrimary)}
           </span>
         </div>
@@ -517,22 +520,22 @@ export function renderWithdrawalPreview(
 
       ${
         noteTrimmed
-          ? `<div style="margin-top:8px;padding:7px 10px;background-color:#FFFBEB;border:1px solid #C59A4A;border-radius:7px;font-size:11px;color:#171310;">
+          ? `<div style="margin-top:4px;padding:4px 7px;background-color:#FFFBEB;border:1px solid #C59A4A;border-radius:6px;font-size:10.5px;color:#171310;">
                <strong style="color:#92400E;">Note :</strong> ${escapeHtml(noteTrimmed)}
              </div>`
           : ''
       }
 
       <!-- Code de contrôle + Code-barres SVG -->
-      <div style="margin-top:6px;padding:6px 10px;background-color:#F3EBDC;border:1px dashed #C59A4A;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+      <div style="margin-top:4px;padding:4px 8px;background-color:#F3EBDC;border:1px dashed #C59A4A;border-radius:7px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <div>
-          <div style="font-size:10px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;color:#6B5E4F;">
+          <div style="font-size:9.5px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;color:#6B5E4F;">
             🔒 Code de contrôle
           </div>
-          <div style="font-size:12.5px;font-weight:800;color:#171310;letter-spacing:0.06em;margin-top:1px;">
+          <div style="font-size:12px;font-weight:800;color:#171310;letter-spacing:0.06em;margin-top:1px;">
             ${escapeHtml(controlCode)}
           </div>
-          <div style="font-size:9.5px;color:#6B5E4F;margin-top:1px;">
+          <div style="font-size:9px;color:#6B5E4F;margin-top:1px;">
             send.chreolempire.com
           </div>
         </div>
@@ -541,16 +544,18 @@ export function renderWithdrawalPreview(
         </div>
       </div>
 
-      <!-- Signature & Cachet -->
-      <div style="margin-top:6px;padding-top:6px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
+      ${
+        data.showSignaturesAndStamp !== false
+          ? `<!-- Signature & Cachet -->
+      <div style="margin-top:4px;padding-top:4px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:flex-end;gap:10px;">
         <div style="text-align:left;">
-          <div style="font-size:9.5px;text-transform:uppercase;letter-spacing:0.07em;color:#6B5E4F;margin-bottom:2px;">
+          <div style="font-size:9px;text-transform:uppercase;letter-spacing:0.07em;color:#6B5E4F;margin-bottom:1px;">
             Signature opérateur
           </div>
           <img
             src="${assets.signatureDataUrl}"
             alt="Signature Chreol Empire"
-            style="height:32px;width:auto;object-fit:contain;"
+            style="height:28px;width:auto;object-fit:contain;"
           />
         </div>
 
@@ -558,17 +563,19 @@ export function renderWithdrawalPreview(
           <img
             src="${assets.cachetDataUrl}"
             alt="Cachet officiel Chreol Empire"
-            style="height:54px;width:54px;object-fit:contain;margin-left:auto;"
+            style="height:46px;width:46px;object-fit:contain;margin-left:auto;"
           />
         </div>
-      </div>
+      </div>`
+          : ''
+      }
 
       <!-- Pied de page statut + mentions -->
-      <div style="margin-top:6px;padding:4px 8px;border-radius:6px;background-color:${statusMeta.bgColor};border:1px solid ${statusMeta.borderColor};color:${statusMeta.textColor};font-size:11px;font-weight:700;text-align:center;">
+      <div style="margin-top:4px;padding:3px 7px;border-radius:5px;background-color:${statusMeta.bgColor};border:1px solid ${statusMeta.borderColor};color:${statusMeta.textColor};font-size:10.5px;font-weight:700;text-align:center;line-height:1.25;">
         ${escapeHtml(statusMeta.footerMessage)}
       </div>
 
-      <div style="margin-top:5px;font-size:9.5px;line-height:1.35;color:#6B5E4F;text-align:center;">
+      <div style="margin-top:3px;font-size:9px;line-height:1.28;color:#6B5E4F;text-align:center;">
         <strong>CHREOL EMPIRE SARL</strong> — Douala / Yaoundé, Cameroun · send.chreolempire.com<br/>
         Ce document atteste du retrait Mobile Money effectué. Il ne constitue pas une facture fiscale.
       </div>
@@ -884,6 +891,11 @@ export class MobileMoneyWithdrawalController {
             <input id="wd-note" type="text" value="${escapeHtml(this.data.note)}" placeholder="Ex: Espèces remises en main propre à Douala" class="${inputCls}" />
           </div>
 
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="wd-show-signatures" type="checkbox" ${this.data.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
+            <span class="text-xs font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+          </label>
+
           <!-- Comptabilité interne directe (jamais imprimée sur le reçu) -->
           <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5 bg-[#120E0C]/70 p-3 rounded-xl border border-[#C59A4A]/25">
             <div class="flex items-center justify-between">
@@ -971,6 +983,10 @@ export class MobileMoneyWithdrawalController {
             <div class="text-xs font-semibold uppercase tracking-widest text-[#E8D8B8]/70 mb-2">
               Aperçu reçu Retrait Mobile Money
             </div>
+            <label class="inline-flex items-center gap-2 mb-2 cursor-pointer select-none">
+              <input id="wd-show-signatures-preview" type="checkbox" ${this.data.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
+              <span class="text-xs font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+            </label>
             <div id="wd-responsive-viewport" class="w-full flex justify-center overflow-hidden pb-4">
               <div id="wd-scale-wrapper" style="transform-origin: top center;">
                 <div id="wd-preview-slot"></div>
@@ -1170,6 +1186,24 @@ export class MobileMoneyWithdrawalController {
 
     bind('#wd-note', (v) => (this.data.note = v));
 
+    const applyWithdrawalSignaturesToggle = (checked: boolean) => {
+      this.data.showSignaturesAndStamp = checked;
+      const formCb = this.container.querySelector<HTMLInputElement>('#wd-show-signatures');
+      const previewCb = this.container.querySelector<HTMLInputElement>('#wd-show-signatures-preview');
+      if (formCb) formCb.checked = checked;
+      if (previewCb) previewCb.checked = checked;
+      saveWithdrawalDraft(this.data);
+      this.updatePreview();
+    };
+    this.container.querySelector<HTMLInputElement>('#wd-show-signatures')?.addEventListener('change', (event) => {
+      applyWithdrawalSignaturesToggle((event.target as HTMLInputElement).checked);
+    });
+    this.container
+      .querySelector<HTMLInputElement>('#wd-show-signatures-preview')
+      ?.addEventListener('change', (event) => {
+        applyWithdrawalSignaturesToggle((event.target as HTMLInputElement).checked);
+      });
+
     this.container.querySelector('#wd-btn-new')?.addEventListener('click', () => {
       const keepOp = this.data.operatorName;
       const keepSvc = this.data.executingService;
@@ -1251,6 +1285,7 @@ export class MobileMoneyWithdrawalController {
           adjustmentAmountEur: this.data.adjustmentAmountEur,
           adjustmentReason: this.data.adjustmentReason?.trim() || undefined,
           exchangeRate: totals.rate,
+          showSignaturesAndStamp: this.data.showSignaturesAndStamp !== false,
           operatorNote: isPaypal
             ? `Retrait PayPal (${PAYPAL_PAYOUT_LABELS[this.data.paypalPayoutMethod]}) : ${totals.grossEur.toFixed(2)} € · Comm. totale : ${totals.totalCommissionEur.toFixed(2)} € · Net remis : ${
                 this.data.paypalPayoutMethod === 'MOBILE_MONEY'

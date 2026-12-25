@@ -70,6 +70,8 @@ export interface ReceiptFormData {
   operatorNote?: string;
   receiptHeaderTitle?: string;
   customFooterText?: string;
+  /** false : masquer signature opérateur et cachet. Absent / true : affichage actuel. */
+  showSignaturesAndStamp?: boolean;
 
   // Comptabilité interne (jamais affiché sur le reçu client)
   actualCostEur?: number | null;
