@@ -69,6 +69,7 @@ function applyOrder(host: HTMLElement, saved: string[] | undefined): void {
   });
   const current = children.map((child) => child.dataset.layoutKey ?? '');
   const order = normalizeBlockOrder(saved, current);
+  if (order.length === current.length && order.every((key, index) => key === current[index])) return;
   const byKey = new Map(children.map((child) => [child.dataset.layoutKey ?? '', child]));
   for (const key of order) {
     const child = byKey.get(key);
@@ -128,9 +129,10 @@ export function applyAdminLayoutDom(
   onBlocksChanged: (blocks: Record<string, string[]>) => void
 ): void {
   clearHandles(root);
+  const panelTab = tab === 'sorties' ? 'facturier' : tab;
   const scope =
-    root.querySelector<HTMLElement>(`[data-admin-panel="${tab}"]`) ??
-    root.querySelector<HTMLElement>(`#${tab}-tab-slot`) ??
+    root.querySelector<HTMLElement>(`[data-admin-panel="${panelTab}"]`) ??
+    root.querySelector<HTMLElement>(`#${panelTab}-tab-slot`) ??
     root;
 
   const hosts = collectLayoutHosts(scope instanceof HTMLElement ? scope : root);

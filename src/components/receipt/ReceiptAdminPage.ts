@@ -827,6 +827,14 @@ export class ReceiptAdminPage {
   }
 
   private applyAdminLayout(): void {
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.root.contains(active) ? active : null;
+    const focusId = focused?.id ?? '';
+    const selectionStart =
+      focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.selectionStart : null;
+    const selectionEnd =
+      focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.selectionEnd : null;
+
     this.layoutApplying = true;
     this.layoutObserver?.disconnect();
     applyAdminLayoutDom(this.root, this.activeTab, this.adminLayout, (blocks) => {
@@ -842,12 +850,50 @@ export class ReceiptAdminPage {
     });
     this.layoutObserver?.observe(this.root, { childList: true, subtree: true });
     this.layoutApplying = false;
+
+    if (!focused || document.activeElement === focused) return;
+    const next = focused.isConnected
+      ? focused
+      : focusId
+        ? this.root.querySelector<HTMLElement>(`#${CSS.escape(focusId)}`)
+        : null;
+    if (!(next instanceof HTMLElement) || !next.isConnected) return;
+    next.focus();
+    if (
+      (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) &&
+      selectionStart != null &&
+      selectionEnd != null
+    ) {
+      try {
+        next.setSelectionRange(selectionStart, selectionEnd);
+      } catch {
+        // Certains champs numériques refusent setSelectionRange.
+      }
+    }
+  }
+
+  private keepSearchFocus(selector: string, cursor: number | null): void {
+    const next = this.root.querySelector<HTMLInputElement>(selector);
+    if (!next) return;
+    next.focus();
+    if (cursor != null) next.setSelectionRange(cursor, cursor);
+  }
+
+  private isLivePreviewMutation(mutation: MutationRecord): boolean {
+    const target = mutation.target;
+    const el = target instanceof Element ? target : target.parentElement;
+    return Boolean(
+      el?.closest(
+        '#receipt-preview-slot, #commission-card-slot, #sidebar-progress, #invoice-progress-dock, #wd-summary-slot, #wd-preview-slot, #b2b-preview-slot, #b2b-calc-hint, #mm-phone-detect'
+      )
+    );
   }
 
   private watchAdminLayout(): void {
     if (this.layoutObserver || typeof MutationObserver === 'undefined') return;
-    this.layoutObserver = new MutationObserver(() => {
+    this.layoutObserver = new MutationObserver((mutations) => {
       if (this.layoutApplying) return;
+      if (mutations.every((mutation) => this.isLivePreviewMutation(mutation))) return;
       if (this.layoutApplyTimer != null) window.clearTimeout(this.layoutApplyTimer);
       this.layoutApplyTimer = window.setTimeout(() => this.applyAdminLayout(), 40);
     });
@@ -2369,8 +2415,11 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector<HTMLInputElement>('#orders-filter-query')?.addEventListener('input', (e) => {
-      this.ordersFilter.query = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.ordersFilter.query = input.value;
+      const cursor = input.selectionStart;
       refreshOrdersView();
+      this.keepSearchFocus('#orders-filter-query', cursor);
     });
 
     this.root.querySelector<HTMLSelectElement>('#orders-filter-status')?.addEventListener('change', (e) => {
@@ -2531,8 +2580,11 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector<HTMLInputElement>('#clients-search-input')?.addEventListener('input', (e) => {
-      this.clientsFilter.search = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.clientsFilter.search = input.value;
+      const cursor = input.selectionStart;
       refreshClientsView();
+      this.keepSearchFocus('#clients-search-input', cursor);
     });
 
     this.root.querySelector<HTMLSelectElement>('#clients-status-filter')?.addEventListener('change', (e) => {
@@ -2926,8 +2978,11 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector<HTMLInputElement>('#msg-search-input')?.addEventListener('input', (e) => {
-      this.messageSearch = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.messageSearch = input.value;
+      const cursor = input.selectionStart;
       refreshMessagesView();
+      this.keepSearchFocus('#msg-search-input', cursor);
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-chat-thread]').forEach((btn) => {
@@ -3223,8 +3278,11 @@ export class ReceiptAdminPage {
     };
 
     this.root.querySelector<HTMLInputElement>('#history-filter-query')?.addEventListener('input', (e) => {
-      this.historyFilters.query = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.historyFilters.query = input.value;
+      const cursor = input.selectionStart;
       refreshHistoryView();
+      this.keepSearchFocus('#history-filter-query', cursor);
     });
     this.root.querySelector<HTMLInputElement>('#history-filter-date')?.addEventListener('change', (e) => {
       this.historyFilters.date = (e.target as HTMLInputElement).value;
