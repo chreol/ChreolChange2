@@ -574,8 +574,10 @@ export async function fetchAllClientOrders(): Promise<ClientOrder[]> {
     .order('created_at', { ascending: false })
     .limit(200);
 
-  if (error || !data) return [];
-  return data as ClientOrder[];
+  if (error) {
+    throw new Error(`Chargement des commandes clients impossible : ${error.message}`);
+  }
+  return (data ?? []) as ClientOrder[];
 }
 
 export async function updateClientOrderStatus(

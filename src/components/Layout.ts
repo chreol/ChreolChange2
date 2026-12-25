@@ -1,7 +1,7 @@
 // src/components/Layout.ts
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
-export type ActivePage = 'home' | 'africa' | 'services' | 'b2b' | 'client' | 'commande' | 'transactions';
+export type ActivePage = 'home' | 'africa' | 'services' | 'b2b' | 'client' | 'commande' | 'baume';
 
 const WA_PATH = `M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004c-1.775 0-3.548-.534-5.058-1.597l-.22-.155-2.33.61.62-2.27-.148-.236c-.99-1.577-1.514-3.397-1.514-5.268 0-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z`;
 
@@ -24,6 +24,11 @@ export class Layout {
           : 'text-blue-100/85 hover:bg-white/10 hover:text-white border border-transparent'
       }">${label}</a>`;
 
+    const commandeActive = active === 'commande';
+    const commandeLinkClass = commandeActive
+      ? 'bg-amber-400/20 border-amber-400/70'
+      : 'border-amber-400/45 hover:bg-amber-400/15';
+
     return `
       <header class="bg-[#050d1f]/92 backdrop-blur-xl shadow-[0_12px_44px_-12px_rgba(0,0,0,0.75)] sticky top-0 z-30 border-b border-amber-400/20">
         <div class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-3">
@@ -40,47 +45,8 @@ export class Layout {
 
             <nav class="hidden lg:flex items-center space-x-2 xl:space-x-3">
               ${link('index.html', 'Accueil', 'home')}
-              <div class="relative group">
-                <button type="button" class="font-semibold text-sm whitespace-nowrap rounded-full px-3.5 py-1.5 transition-all inline-flex items-center gap-1 cursor-pointer ${
-                  active === 'transactions' || active === 'africa'
-                    ? 'text-amber-300 bg-[#02050d] border border-amber-400/70 shadow-[0_0_24px_-4px_rgba(0,0,0,0.95)]'
-                    : 'text-blue-100/80 border border-transparent group-hover:bg-[#02050d] group-hover:text-amber-300 group-hover:border-amber-400/60 focus:bg-[#02050d] focus:text-amber-300'
-                }">
-                  <span>Transactions</span>
-                  <span class="text-[10px] opacity-80">▾</span>
-                </button>
-                <div class="hidden group-hover:block focus-within:block absolute left-0 top-full pt-2 w-72 z-50">
-                  <div class="rounded-2xl border border-amber-400/60 bg-[#02050d] shadow-[0_24px_70px_-8px_rgba(0,0,0,0.98)] p-3 space-y-2.5">
-                    <div class="rounded-xl bg-[#060c1a] border border-white/10 p-2.5 space-y-1.5">
-                      <div class="text-xs font-extrabold text-amber-300">📱 Mobile Money</div>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        <a href="mobile-money.html?mode=envoi" class="px-2.5 py-1.5 rounded-lg bg-[#0b152b] hover:bg-amber-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📤 Envoi</a>
-                        <a href="mobile-money.html?mode=retrait" class="px-2.5 py-1.5 rounded-lg bg-[#0b152b] hover:bg-amber-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📥 Retrait</a>
-                      </div>
-                    </div>
-                    <div class="rounded-xl bg-[#060c1a] border border-white/10 p-2.5 space-y-1.5">
-                      <div class="text-xs font-extrabold text-blue-300">💳 PayPal</div>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        <a href="paypal.html?mode=envoi" class="px-2.5 py-1.5 rounded-lg bg-[#0b152b] hover:bg-blue-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📤 Envoi</a>
-                        <a href="paypal.html?mode=retrait" class="px-2.5 py-1.5 rounded-lg bg-[#0b152b] hover:bg-blue-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📥 Retrait</a>
-                      </div>
-                    </div>
-                    <div class="rounded-xl bg-[#060c1a] border border-white/10 p-2.5 space-y-1.5">
-                      <div class="text-xs font-extrabold text-emerald-300">🏦 Virement Bancaire</div>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        <a href="virement.html?mode=envoi" class="px-2.5 py-1.5 rounded-lg bg-[#0b152b] hover:bg-emerald-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📤 Envoi</a>
-                        <a href="virement.html?mode=retrait" class="px-2.5 py-1.5 rounded-lg bg-[#0b152b] hover:bg-emerald-400 hover:text-slate-950 text-xs font-bold text-blue-100 text-center transition-colors">📥 Retrait</a>
-                      </div>
-                    </div>
-                    <a href="africa.html" class="block px-3 py-2 rounded-xl bg-[#060c1a] border border-amber-400/30 hover:border-amber-400 text-xs font-bold text-amber-200 text-center transition-colors">
-                      🌍 Simulateur Afrique (14 pays)
-                    </a>
-                  </div>
-                </div>
-              </div>
-              ${link('b2b.html', 'B2B', 'b2b')}
               ${link('services.html', 'Services', 'services')}
-              <a href="services.html#tarifs" class="font-semibold text-sm whitespace-nowrap rounded-full px-3 py-1.5 border border-transparent transition-all text-blue-100/80 hover:text-white hover:bg-white/10">Tarifs</a>
+              ${link('baumes.html', 'Baumes', 'baume')}
             </nav>
 
             <!-- Barre de recherche globale -->
@@ -96,9 +62,24 @@ export class Layout {
             </div>
 
             <div class="flex items-center gap-2">
-              <a href="commande.html" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap rounded-lg px-3 py-2 border border-amber-400/45 text-amber-300 hover:bg-amber-400/15 transition-all">
-                🛒 Commander
-              </a>
+              <div class="nav-dropdown relative hidden lg:block" id="nav-commande">
+                <div class="inline-flex items-center rounded-lg border text-amber-300 transition-all ${commandeLinkClass}">
+                  <a href="commande.html" class="inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap pl-3 pr-1 py-2">
+                    🛒 Commander
+                  </a>
+                  <button type="button" id="nav-commande-toggle" class="nav-dropdown-caret pr-2 pl-0.5 py-2 text-amber-300"
+                          aria-expanded="false" aria-haspopup="true" aria-controls="nav-commande-menu" aria-label="Sous-menu Commander">
+                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                  </button>
+                </div>
+                <div id="nav-commande-menu" class="nav-dropdown-menu hidden absolute right-0 top-full pt-1.5 z-50 min-w-[12.5rem]" role="menu">
+                  <div class="nav-dropdown-panel rounded-xl overflow-hidden py-1">
+                    <a href="commande.html#africa" role="menuitem" class="block px-3.5 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-400/10">🌍 Transfert Africa</a>
+                  </div>
+                </div>
+              </div>
               <a href="client.html" class="hidden lg:inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap rounded-lg px-3 py-2 border border-amber-400/45 text-amber-300 hover:bg-amber-400/15 transition-all">
                 👤 Espace Client
               </a>
@@ -125,21 +106,22 @@ export class Layout {
           <div id="mobile-menu" class="hidden lg:hidden mt-3 pb-3 border-t border-white/10">
             <nav class="flex flex-col space-y-1 pt-3">
               ${mlink('index.html', 'Accueil', 'home')}
-              <div class="px-3.5 py-2.5 rounded-xl bg-[#02050d] border border-amber-400/35 space-y-1.5">
-                <div class="text-xs font-extrabold uppercase tracking-wider text-amber-300">Transactions</div>
-                <div class="grid grid-cols-2 gap-1.5 text-xs">
-                  <a href="mobile-money.html?mode=envoi" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">📱 Envoi MoMo</a>
-                  <a href="mobile-money.html?mode=retrait" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">📲 Retrait MoMo</a>
-                  <a href="paypal.html?mode=envoi" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">💳 Envoi PayPal</a>
-                  <a href="paypal.html?mode=retrait" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">💳 Retrait PayPal</a>
-                  <a href="virement.html?mode=envoi" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">🏦 Envoi Virement</a>
-                  <a href="virement.html?mode=retrait" class="px-2.5 py-1.5 rounded-lg bg-[#081229] text-blue-100 font-bold">🏦 Retrait Virement</a>
+              ${mlink('services.html', '🛎 Services', 'services')}
+              ${mlink('baumes.html', '🧴 Baumes 5 €', 'baume')}
+              <div class="nav-commande-mobile">
+                <div class="flex items-center gap-1">
+                  ${mlink('commande.html', '🛒 Commander', 'commande')}
+                  <button type="button" id="mobile-commande-toggle" class="px-2 py-2 rounded-full text-amber-300 hover:bg-amber-400/15"
+                          aria-expanded="false" aria-controls="mobile-commande-submenu" aria-label="Sous-menu Commander">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M19 9l-7 7-7-7"/>
+                    </svg>
+                  </button>
+                </div>
+                <div id="mobile-commande-submenu" class="hidden pl-4 pt-1">
+                  <a href="commande.html#africa" class="block px-3.5 py-2 rounded-full text-sm text-amber-300 hover:bg-amber-400/10">🌍 Transfert Africa</a>
                 </div>
               </div>
-              ${mlink('b2b.html', '🏢 B2B', 'b2b')}
-              ${mlink('services.html', '🛎 Services', 'services')}
-              <a href="services.html#tarifs" class="px-3.5 py-2 rounded-full text-sm text-blue-100/85 hover:bg-white/10 hover:text-white">💰 Tarifs</a>
-              ${mlink('commande.html', '🛒 Commander', 'commande')}
               ${mlink('client.html', '👤 Espace Client', 'client')}
               ${mlink('africa.html', '🌍 Afrique (14 pays)', 'africa')}
               <div class="px-2 py-1.5">
@@ -215,6 +197,8 @@ export class Layout {
                 <a href="africa.html" class="hover:text-white transition-colors">🌍 Africa</a>
                 <span class="text-gray-700">·</span>
                 <a href="services.html" class="hover:text-white transition-colors">🛎 Services</a>
+                <span class="text-gray-700">·</span>
+                <a href="baumes.html" class="hover:text-white transition-colors">🧴 Baumes</a>
               </div>
             </div>
 
@@ -276,6 +260,11 @@ export class Layout {
                 <div class="border-t border-gray-800 pt-3">
                   <p class="text-gray-400 font-semibold">🏢 Annexe — Douala</p>
                   <p class="mt-1 ml-6">Vallée 3 Boutiques – Deido,<br/>Douala, Cameroun</p>
+                  <button type="button" data-wa-contact data-wa-context="Douala — annexe (Vallée 3 Boutiques, Deido)"
+                          class="flex items-center gap-2 hover:text-white transition-colors mt-2 ml-6 font-semibold text-green-300">
+                    ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
+                    <span>+237 697 657 734</span>
+                  </button>
                   <p class="flex items-start gap-2 text-xs text-gray-500 mt-2 ml-6">
                     <span>⚠️</span>
                     <span>Annexe : merci de prendre RDV avant de vous déplacer.</span>
@@ -303,6 +292,7 @@ export class Layout {
     if (btn && menu) {
       btn.addEventListener('click', () => menu.classList.toggle('hidden'));
     }
+    Layout.bindCommandeNav();
 
     const form = document.querySelector('#converter-container');
     const jumps = document.querySelectorAll('.sim-cta');
@@ -317,16 +307,60 @@ export class Layout {
     Layout.bindGlobalSearch();
   }
 
+  static bindCommandeNav(): void {
+    const desktopWrap = document.querySelector<HTMLElement>('#nav-commande');
+    const desktopToggle = document.querySelector<HTMLButtonElement>('#nav-commande-toggle');
+    const desktopMenu = document.querySelector<HTMLElement>('#nav-commande-menu');
+    const setDesktopOpen = (open: boolean) => {
+      if (!desktopMenu || !desktopToggle) return;
+      desktopMenu.classList.toggle('hidden', !open);
+      desktopToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      desktopWrap?.classList.toggle('is-open', open);
+    };
+    if (desktopWrap && desktopToggle && desktopMenu) {
+      desktopToggle.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setDesktopOpen(desktopMenu.classList.contains('hidden'));
+      });
+      desktopWrap.addEventListener('mouseenter', () => setDesktopOpen(true));
+      desktopWrap.addEventListener('mouseleave', () => setDesktopOpen(false));
+      document.addEventListener('click', (e) => {
+        if (!desktopWrap.contains(e.target as Node)) setDesktopOpen(false);
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') setDesktopOpen(false);
+      });
+    }
+
+    const mobileToggle = document.querySelector<HTMLButtonElement>('#mobile-commande-toggle');
+    const mobileSub = document.querySelector<HTMLElement>('#mobile-commande-submenu');
+    if (mobileToggle && mobileSub) {
+      mobileToggle.addEventListener('click', () => {
+        const open = mobileSub.classList.contains('hidden');
+        mobileSub.classList.toggle('hidden', !open);
+        mobileToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+  }
+
   static bindGlobalSearch(): void {
     const items = [
       { title: '🛒 Passer une commande', keywords: 'commande commander suivi', url: 'commande.html' },
       { title: '👤 Espace Client', keywords: 'client compte google fidelite', url: 'client.html' },
       { title: '💱 Simulateur Envoi EUR → FCFA (1 € = 650 FCFA)', keywords: 'simuler envoi euro fcfa mobile money orange mtn wave', url: 'index.html#converter' },
       { title: '🌍 Retrait Mobile Money (660 FCFA = 1 €)', keywords: 'retrait cfa euro momo orange mtn', url: 'index.html#converter' },
+      { title: '📱 Envoi Mobile Money', keywords: 'envoi momo mobile money orange mtn wave', url: 'mobile-money.html?mode=envoi' },
+      { title: '📲 Retrait Mobile Money', keywords: 'retrait momo mobile money', url: 'mobile-money.html?mode=retrait' },
+      { title: '💳 Envoi PayPal', keywords: 'envoi paypal', url: 'paypal.html?mode=envoi' },
+      { title: '💳 Retrait PayPal', keywords: 'retrait paypal', url: 'paypal.html?mode=retrait' },
+      { title: '🏦 Envoi Virement Bancaire', keywords: 'envoi virement iban sepa', url: 'virement.html?mode=envoi' },
+      { title: '🏦 Retrait Virement Bancaire', keywords: 'retrait virement', url: 'virement.html?mode=retrait' },
       { title: '🇨🇲 Cameroun · Douala · Yaoundé', keywords: 'cameroun douala yaounde mtn orange', url: 'africa.html' },
       { title: '🌍 Tous les pays couverts (15+ pays Afrique)', keywords: 'senegal cote ivoire mali burkina benin togo niger gabon congo', url: 'africa.html' },
       { title: '💰 Tarifs & Commissions (3 € / 100 €)', keywords: 'tarif commission frais virement paypal', url: 'services.html#tarifs' },
-      { title: '🛎 Services digitaux & B2B', keywords: 'services b2b flyers cv billet avion', url: 'services.html' },
+      { title: '🛎 Services digitaux', keywords: 'services flyers cv billet avion transactions', url: 'services.html' },
+      { title: '🧴 Baumes · François ou Leon · 5 €', keywords: 'baume baumes francois leon 5 euro produit', url: 'baumes.html' },
     ];
 
     const input = document.querySelector<HTMLInputElement>('#global-site-search');
@@ -339,7 +373,7 @@ export class Layout {
           box.innerHTML = '';
           return;
         }
-        const isOrderQuery = q.startsWith('cmd-') || q.startsWith('cet-') || q.startsWith('ret-');
+        const isOrderQuery = q.startsWith('cmd-') || q.startsWith('cet-') || q.startsWith('ret-') || q.startsWith('bau-');
         const matches = items.filter(
           (i) => i.title.toLowerCase().includes(q) || i.keywords.includes(q)
         );

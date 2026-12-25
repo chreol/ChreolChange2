@@ -5,6 +5,7 @@
 //  3) notify_order : envoie Email (client + admin) + Telegram lors d'une commande ou mise à jour de statut
 //  4) notify_message : envoie Email + Telegram lors d'un message interne / support client
 //  5) send_summary : envoie le récapitulatif des commandes du client par email
+//  6) notify_baume_order : commande baume, Email client/admin + Telegram
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
@@ -29,13 +30,13 @@ const EXPECTED_GOOGLE_CLIENT_IDS = [
 ];
 
 interface RequestBody {
-  action: 'google_auth' | 'notify_signup' | 'notify_order' | 'notify_message' | 'send_summary';
+  action: 'google_auth' | 'notify_signup' | 'notify_order' | 'notify_message' | 'send_summary' | 'notify_baume_order';
   idToken?: string;
   phone?: string;
   orderId?: string;
   clientId?: string;
   messageId?: string;
-  eventType?: 'created' | 'status_updated';
+  eventType?: 'created' | 'status_updated' | 'proof_submitted';
   senderRole?: 'client' | 'admin';
   messageType?: 'TEXT' | 'PROOF_REQUEST' | 'PROOF_SUBMITTED';
   senderName?: string;
@@ -66,6 +67,27 @@ interface OrderRow {
   currency_receive: string;
   status: string;
   notes: string | null;
+  created_at: string;
+}
+
+interface BaumeOrderRow {
+  id: string;
+  order_number: string;
+  client_name: string;
+  client_phone: string;
+  client_email: string | null;
+  product_name: string;
+  quantity: number;
+  unit_price_eur: number;
+  delivery_fee_eur: number;
+  total_eur: number;
+  fulfillment: string;
+  delivery_address: string | null;
+  pickup_place: string | null;
+  payment_method: string | null;
+  payment_details: string | null;
+  payment_proof_path: string | null;
+  status: string;
   created_at: string;
 }
 
@@ -584,6 +606,136 @@ Deno.serve(async (req: Request) => {
       }
 
       return jsonResponse({ sent: true, count: rows.length });
+    }
+
+    if (body.action === 'notify_baume_order') {
+      if (!body.orderId) return jsonResponse({ error: 'orderId requis.' }, 400);
+
+      const { data: order, error: fetchErr } = await supabase
+        .from('baume_orders')
+        .select('*')
+        .eq('id', body.orderId)
+        .single<BaumeOrderRow>();
+
+      if (fetchErr || !order) {
+        return jsonResponse({ error: 'Commande baume introuvable.' }, 404);
+      }
+
+      const isStatusUpdate = body.eventType === 'status_updated';
+      const isProofSubmitted = body.eventType === 'proof_submitted';
+      const statusLabel: Record<string, string> = {
+        EN_ATTENTE: 'En attente',
+        EN_COURS: 'En cours',
+        ENVOYE: 'Envoyée / prête',
+        PAYE: 'Payée',
+        ANNULE: 'Annulée',
+      };
+      const fulfillmentLabel =
+        order.fulfillment === 'LIVRAISON'
+          ? `Livraison · ${Number(order.delivery_fee_eur).toFixed(2)} € · uniquement dans un rayon de 5 km autour de Platia Amerikis`
+          : 'Retrait sur place';
+      const place =
+        order.fulfillment === 'LIVRAISON'
+          ? order.delivery_address || 'Adresse non renseignée'
+          : order.pickup_place || 'Platia Amerikis, Athènes';
+      const trackUrl = `https://send.chreolempire.com/baumes.html?order=${encodeURIComponent(order.order_number)}`;
+      const subject = isProofSubmitted
+        ? `Preuve de paiement baume ${order.order_number} — ${order.client_name}`
+        : isStatusUpdate
+          ? `Suivi baume ${order.order_number} — ${statusLabel[order.status] ?? order.status}`
+          : `Commande baume ${order.order_number} — ${order.client_name}`;
+
+      const details = detailTable([
+        { label: 'N° commande', value: esc(order.order_number), emphasize: true },
+        { label: 'Produit', value: `${esc(order.product_name)} × ${esc(order.quantity)}` },
+        { label: 'Client', value: `${esc(order.client_name)} · ${esc(order.client_phone)}` },
+        { label: 'Email', value: esc(order.client_email || 'Non renseigné') },
+        { label: 'Réception', value: esc(fulfillmentLabel) },
+        { label: order.fulfillment === 'LIVRAISON' ? 'Adresse' : 'Retrait', value: esc(place) },
+        { label: 'Paiement', value: esc(order.payment_details || order.payment_method || 'Non renseigné') },
+        { label: 'Preuve', value: order.payment_proof_path ? 'Jointe' : 'Non jointe' },
+        { label: 'Total', value: `${Number(order.total_eur).toFixed(2)} €`, emphasize: true },
+        { label: 'Statut', value: esc(statusLabel[order.status] ?? order.status) },
+      ]);
+
+      const clientHtml = premiumEmail({
+        title: subject,
+        preheader: `Votre commande ${order.order_number} est enregistrée.`,
+        kicker: 'Commande baume',
+        heading: isProofSubmitted
+          ? 'Preuve de paiement reçue'
+          : isStatusUpdate
+            ? 'Mise à jour de votre commande'
+            : 'Commande baume enregistrée',
+        introHtml: `Bonjour <strong>${esc(order.client_name)}</strong>, ${
+          isProofSubmitted
+            ? 'votre preuve de paiement a bien été enregistrée.'
+            : isStatusUpdate
+              ? 'le statut de votre commande baume a été mis à jour.'
+              : 'votre commande baume est enregistrée. Conservez le numéro pour le suivi.'
+        }`,
+        bodyHtml: details,
+        cta: { href: trackUrl, label: 'Suivre ma commande' },
+      });
+
+      const adminHtml = premiumEmail({
+        title: subject,
+        preheader: `${order.client_name} · ${order.product_name}`,
+        kicker: 'Notification interne',
+        heading: isProofSubmitted
+          ? 'Preuve de paiement baume'
+          : isStatusUpdate
+            ? 'Statut commande baume'
+            : 'Nouvelle commande baume',
+        introHtml: isProofSubmitted
+          ? 'Un client a joint une preuve de paiement sur une commande baume.'
+          : 'Une commande baume attend un traitement dans l’administration.',
+        bodyHtml: details,
+        cta: { href: 'https://send.chreolempire.com/admin', label: 'Ouvrir l’administration' },
+        audience: 'admin',
+      });
+
+      const emailTasks: Promise<boolean>[] = [];
+      if (order.client_email?.trim() && !isProofSubmitted) {
+        emailTasks.push(
+          sendBrevoEmail([{ email: order.client_email.trim(), name: order.client_name }], subject, clientHtml)
+        );
+      }
+      if (!isStatusUpdate) {
+        const adminEmail = resolveAdminEmail();
+        if (adminEmail && adminEmail !== order.client_email?.trim()) {
+          emailTasks.push(
+            sendBrevoEmail([{ email: adminEmail, name: 'Admin CHREOL EMPIRE' }], subject, adminHtml)
+          );
+        }
+      }
+
+      const tgText = [
+        isProofSubmitted
+          ? `🧴 PREUVE BAUME ${order.order_number}`
+          : isStatusUpdate
+            ? `🧴 SUIVI BAUME ${order.order_number}`
+            : `🧴 NOUVELLE COMMANDE BAUME ${order.order_number}`,
+        `Client : ${order.client_name} (${order.client_phone})`,
+        order.client_email ? `Email : ${order.client_email}` : 'Email : —',
+        `Produit : ${order.product_name} × ${order.quantity}`,
+        `Réception : ${fulfillmentLabel}`,
+        `${order.fulfillment === 'LIVRAISON' ? 'Adresse' : 'Retrait'} : ${place}`,
+        `Paiement : ${order.payment_details || order.payment_method || '—'}`,
+        `Preuve : ${order.payment_proof_path ? 'jointe' : 'non jointe'}`,
+        `Total : ${Number(order.total_eur).toFixed(2)} €`,
+        `Statut : ${statusLabel[order.status] ?? order.status}`,
+      ].join('\n');
+
+      const [emailResults, telegramSent] = await Promise.all([
+        Promise.all(emailTasks),
+        sendTelegramMessage(tgText),
+      ]);
+
+      return jsonResponse({
+        emailSent: emailResults.some(Boolean),
+        telegramSent,
+      });
     }
 
     return jsonResponse({ error: 'Action invalide.' }, 400);

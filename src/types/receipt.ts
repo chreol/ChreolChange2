@@ -6,7 +6,8 @@ export type ReceiptServiceType =
   | 'VIREMENT'
   | 'PAYPAL'
   | 'B2B'
-  | 'SORTIES';
+  | 'SORTIES'
+  | 'BAUME';
 
 export type AccountingAdjustmentType = 'NONE' | 'MARGIN' | 'BONUS' | 'LOSS' | 'ERROR';
 

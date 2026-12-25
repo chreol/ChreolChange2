@@ -105,6 +105,7 @@ export function buildOrderEmailHtml(ctx: OrderContext): string {
         { label: vocab.amountLabel, value: escapeHtml(ctx.montant_envoye_lib), emphasize: true },
         { label: vocab.commissionLabel, value: escapeHtml(ctx.commission_lib) },
         { label: 'Net à recevoir', value: escapeHtml(ctx.net_recevoir_lib), emphasize: true },
+        ...(ctx.notes ? [{ label: 'Paiement / notes', value: escapeHtml(ctx.notes) }] : []),
       ])}
       <p style="margin:14px 0 0 0;font-size:13px;line-height:1.6;color:#6B5E4F;">Le suivi en direct affiche le statut, les montants et les prochaines étapes de cette commande.</p>
     `,
@@ -138,6 +139,7 @@ export function buildOrderTelegramPayload(
     `💶 <b>${escapeHtml(vocab.amountLabel)} :</b> ${escapeHtml(ctx.montant_envoye_lib)}`,
     `🧾 <b>${escapeHtml(vocab.commissionLabel)} :</b> ${escapeHtml(ctx.commission_lib)}`,
     `✅ <b>Net à recevoir :</b> <b>${escapeHtml(ctx.net_recevoir_lib)}</b>`,
+    ctx.notes ? `💳 <b>Paiement / notes :</b> ${escapeHtml(ctx.notes)}` : '',
     '</blockquote>',
     '',
     `🔗 <a href="${escapeHtml(ctx.tracking_url)}">Suivre la commande en direct</a>`,
