@@ -137,7 +137,7 @@ export class ServicesPage {
             <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Services Digitaux &amp; Assistance</h2>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-6">
             <div class="${glassCard} p-6 space-y-4">
               <div class="w-12 h-12 rounded-2xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center text-2xl">🎨</div>
               <div>
@@ -167,6 +167,22 @@ export class ServicesPage {
                 <button type="button" data-wa-contact data-wa-context="Commande : rédaction CV professionnel (FR/ENG)" class="px-3.5 py-2 rounded-xl bg-[#25D366] text-slate-950 text-xs font-extrabold cursor-pointer">
                   Commander
                 </button>
+              </div>
+            </div>
+
+            <div class="${glassCard} p-6 space-y-4">
+              <div class="w-12 h-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/40 flex items-center justify-center text-2xl">🧴</div>
+              <div>
+                <h3 class="text-lg font-extrabold text-white">Baume Francois et Leon</h3>
+                <p class="text-xs text-blue-100/75 mt-1 leading-relaxed">
+                  Baume à 5 € sans commission. Chaque vente s’ajoute aux commissions.
+                </p>
+              </div>
+              <div class="flex items-center justify-between pt-2 border-t border-white/10">
+                <span class="text-sm font-extrabold text-amber-300">5 €</span>
+                <a href="baume.html" class="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">
+                  Voir le baume
+                </a>
               </div>
             </div>
 

@@ -76,6 +76,7 @@ import { renderSettingsTab } from '@/components/receipt/ReceiptSettingsTab';
 import { logoutAdminSession } from '@/components/receipt/AdminAuthGate';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { B2BInvoiceController } from '@/components/receipt/B2BInvoiceTab';
+import { BaumeSaleController } from '@/components/receipt/BaumeSaleTab';
 import { MobileMoneyWithdrawalController } from '@/components/receipt/MobileMoneyWithdrawalTab';
 import {
   renderDashboardOverviewTab,
@@ -171,7 +172,7 @@ import {
   type ContactSender,
 } from '@/services/contactDirectory';
 
-type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'sorties' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'sorties' | 'baume' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -278,6 +279,7 @@ export class ReceiptAdminPage {
   private isSaving = false;
   private toastTimer: number | null = null;
   private b2bController: B2BInvoiceController | null = null;
+  private baumeController: BaumeSaleController | null = null;
   private withdrawalController: MobileMoneyWithdrawalController | null = null;
 
   constructor(root: HTMLElement) {
@@ -614,6 +616,9 @@ export class ReceiptAdminPage {
       if (row.service_type === 'SORTIES' || row.receipt_number.startsWith('SOR-')) {
         return sum - (Number(row.amount_eur) || 0);
       }
+      if (row.service_type === 'BAUME' || row.receipt_number.startsWith('BAU-')) {
+        return sum + (Number(row.amount_eur) || 0);
+      }
       return sum + Number(row.commission || 0);
     }, 0);
     const label = new Date(`${this.heatmapPopupDay}T12:00:00`).toLocaleDateString('fr-FR', {
@@ -765,6 +770,7 @@ export class ReceiptAdminPage {
       beneficiaries: '📥',
       facturier: '📝',
       sorties: '🧾',
+      baume: '🧴',
       withdrawal: '📲',
       b2b: '🏢',
       history: '📚',
@@ -780,6 +786,7 @@ export class ReceiptAdminPage {
       beneficiaries: 'Bénéficiaires',
       facturier: 'Facturier Envoi',
       sorties: 'SORTIES',
+      baume: 'Baume',
       withdrawal: 'Retrait Mobile Money',
       b2b: 'Facturier B2B',
       history: 'Historique',
@@ -812,6 +819,7 @@ export class ReceiptAdminPage {
       beneficiaries: `Bénéficiaires (${this.contactBeneficiaries.length})`,
       facturier: 'Envois',
       sorties: 'SORTIES',
+      baume: 'Baume',
       withdrawal: 'Retraits MM',
       b2b: 'B2B',
       history: `Historique (${this.history.length})`,
@@ -956,6 +964,10 @@ export class ReceiptAdminPage {
       sorties: {
         title: 'SORTIES',
         subtitle: 'Bon de sortie au format facture d’envoi. Le montant est prélevé sur les commissions, sans commission ajoutée.',
+      },
+      baume: {
+        title: 'Baume Francois et Leon',
+        subtitle: 'Vente à 5 € sans commission. Chaque vente s’ajoute au total des commissions.',
       },
       withdrawal: {
         title: 'Retrait Mobile Money (CFA → EUR)',
@@ -1554,6 +1566,10 @@ export class ReceiptAdminPage {
             </div>
           </section>
         </main>
+
+        <section data-admin-panel="baume" class="${this.activeTab === 'baume' ? viewAnimCls('baume') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <div id="baume-tab-slot"></div>
+        </section>
 
         <!-- Onglet 2 : Retrait Mobile Money -->
         <section data-admin-panel="withdrawal" class="${this.activeTab === 'withdrawal' ? viewAnimCls('withdrawal') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
@@ -2363,6 +2379,23 @@ export class ReceiptAdminPage {
     const stdVp = this.root.querySelector<HTMLElement>('#receipt-responsive-viewport');
     if (stdVp && typeof ResizeObserver !== 'undefined') {
       new ResizeObserver(() => this.applyResponsivePreviewScale()).observe(stdVp);
+    }
+
+    const baumeSlot = this.root.querySelector<HTMLElement>('#baume-tab-slot');
+    if (baumeSlot && this.assets) {
+      this.baumeController = new BaumeSaleController(
+        baumeSlot,
+        this.assets,
+        this.history,
+        (msg, variant) => this.showToast(msg, variant),
+        async () => {
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        }
+      );
+      this.baumeController.render();
     }
 
     const b2bSlot = this.root.querySelector<HTMLElement>('#b2b-tab-slot');

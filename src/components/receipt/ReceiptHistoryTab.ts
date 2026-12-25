@@ -1,6 +1,6 @@
 import type { ReceiptServiceType, ReceiptStatus, SupabaseReceiptRow } from '@/types/receipt';
 import { STATUS_META } from '@/components/receipt/StatusBadge';
-import { resolveReceiptServiceType } from '@/services/receiptAnalytics';
+import { commissionDeltaForRow, resolveReceiptServiceType } from '@/services/receiptAnalytics';
 import { filterRowsByPeriod, type PeriodFilter } from '@/services/receiptReportExport';
 import { renderPeriodSelectorBar } from '@/components/receipt/DashboardOverviewTab';
 
@@ -35,6 +35,10 @@ const SERVICE_BADGE: Record<ReceiptServiceType, { label: string; cls: string }> 
   SORTIES: {
     label: 'Sorties',
     cls: 'bg-red-500/15 text-red-300 border-red-500/40',
+  },
+  BAUME: {
+    label: 'Baume',
+    cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40',
   },
 };
 
@@ -143,6 +147,7 @@ export function renderHistoryTab(
         ${servicePill('B2B', 'B2B')}
         ${servicePill('VIREMENT', 'Virement')}
         ${servicePill('SORTIES', 'Sorties')}
+        ${servicePill('BAUME', 'Baume')}
       </div>
 
       <!-- Filtres recherche / date / état -->
@@ -243,7 +248,7 @@ export function renderHistoryTab(
                          <div class="text-sm font-semibold text-white">
                            ${escapeHtml(recipientName)} ·
                            <span class="text-[#C59A4A]">Brut ${Number(row.amount_eur).toFixed(2)} €</span>
-                           · <span class="text-zinc-400">Comm. ${Number(row.commission).toFixed(2)} €</span>
+                           · <span class="text-zinc-400">Comm. ${commissionDeltaForRow(row).toFixed(2)} €</span>
                            → <span class="text-emerald-400">${escapeHtml(netDisplay)}</span>
                          </div>
                          ${

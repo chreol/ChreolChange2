@@ -25,6 +25,7 @@ export interface FinancialReport {
 export function resolveReceiptServiceType(row: SupabaseReceiptRow): ReceiptServiceType {
   if (row.service_type) return row.service_type;
   if (row.receipt_number.startsWith('SOR-')) return 'SORTIES';
+  if (row.receipt_number.startsWith('BAU-')) return 'BAUME';
   if (row.receipt_number.startsWith('RET-')) return 'MM_RETRAIT';
   if (row.receipt_number.startsWith('B2B-')) return 'B2B';
   if (row.canal === 'paypal') return 'PAYPAL';
@@ -74,7 +75,20 @@ const SERVICE_META: Array<{
     shortLabel: 'Sorties',
     color: '#F87171',
   },
+  {
+    type: 'BAUME',
+    label: 'G. Baume Francois et Leon',
+    shortLabel: 'Baume',
+    color: '#34D399',
+  },
 ];
+
+export function commissionDeltaForRow(row: SupabaseReceiptRow): number {
+  const type = resolveReceiptServiceType(row);
+  if (type === 'SORTIES') return -(Number(row.amount_eur) || 0);
+  if (type === 'BAUME') return Number(row.amount_eur) || 0;
+  return Number(row.commission) || 0;
+}
 
 export type AccountingFilterKey = 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS';
 
@@ -111,8 +125,8 @@ export function computeAccountingSummary(rows: SupabaseReceiptRow[]): Accounting
 
     if (!row.is_accounting_only) {
       transactionsCount += 1;
-      if (resolveReceiptServiceType(row) === 'SORTIES') {
-        commissionsTotalEur -= Number(row.amount_eur) || 0;
+      if (resolveReceiptServiceType(row) === 'SORTIES' || resolveReceiptServiceType(row) === 'BAUME') {
+        commissionsTotalEur += commissionDeltaForRow(row);
       } else {
         commissionsTotalEur += Number(row.commission) || 0;
         const m = Number(row.margin_eur) || 0;
@@ -212,13 +226,14 @@ export function computeFinancialReport(rows: SupabaseReceiptRow[]): FinancialRep
     if (!bucket) continue;
 
     const gross = Number(row.amount_eur) || 0;
-    if (st === 'SORTIES') {
+    if (st === 'SORTIES' || st === 'BAUME') {
+      const delta = commissionDeltaForRow(row);
       bucket.count += 1;
       bucket.grossEur = Number((bucket.grossEur + gross).toFixed(2));
-      bucket.commissionEur = Number((bucket.commissionEur - gross).toFixed(2));
+      bucket.commissionEur = Number((bucket.commissionEur + delta).toFixed(2));
       bucket.netEur = Number((bucket.netEur + gross).toFixed(2));
       totalCount += 1;
-      totalCommission -= gross;
+      totalCommission += delta;
       continue;
     }
     const comm = Number(row.commission) || 0;

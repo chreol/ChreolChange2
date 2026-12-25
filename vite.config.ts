@@ -33,6 +33,7 @@ build: {
       paypal: resolve(__dirname, 'paypal.html'),
       virement: resolve(__dirname, 'virement.html'),
       admin: resolve(__dirname, 'admin.html'),
+      baume: resolve(__dirname, 'baume.html'),
     },
     output: {
       entryFileNames: 'assets/[name]-[hash].js',

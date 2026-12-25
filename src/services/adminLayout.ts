@@ -6,6 +6,7 @@ export const ADMIN_LAYOUT_TABS = [
   'beneficiaries',
   'facturier',
   'sorties',
+  'baume',
   'withdrawal',
   'b2b',
   'history',
