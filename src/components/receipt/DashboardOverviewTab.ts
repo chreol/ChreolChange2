@@ -79,7 +79,7 @@ function buildDonutSvg(
   `;
 }
 
-export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' | 'hist'): string {
+export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' | 'hist', open = false): string {
   const presets: PeriodPreset[] = [
     'day',
     'week',
@@ -91,8 +91,21 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
     'custom',
   ];
 
+  if (!open) {
+    return `
+    <button type="button" data-period-toggle="${scopePrefix}" class="w-full rounded-xl border border-[#27272A]/80 bg-[#141418]/60 px-3 py-2 flex items-center justify-between gap-3 text-left cursor-pointer hover:border-[#C59A4A]/40">
+      <span class="text-[11px] uppercase tracking-wider text-zinc-500">Période</span>
+      <span class="text-xs font-semibold text-[#C59A4A]/80 truncate">${describePeriod(filter)}</span>
+      <span class="text-[11px] text-zinc-500 shrink-0">Afficher</span>
+    </button>`;
+  }
+
   return `
     <div class="rounded-2xl border border-[#27272A] bg-[#141418] p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] uppercase tracking-wider text-zinc-500">Période</span>
+        <button type="button" data-period-toggle="${scopePrefix}" class="text-[11px] font-semibold text-zinc-400 hover:text-white cursor-pointer">Réduire</button>
+      </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap gap-1.5">
           ${presets
@@ -128,8 +141,10 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
             <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Du</label>
             <input
               type="date"
+              lang="fr"
               data-period-start="${scopePrefix}"
               value="${filter.startDate}"
+              title="Choisir la date de début"
               class="w-full rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
             />
           </div>
@@ -137,8 +152,10 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
             <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Au</label>
             <input
               type="date"
+              lang="fr"
               data-period-end="${scopePrefix}"
               value="${filter.endDate}"
+              title="Choisir la date de fin"
               class="w-full rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
             />
           </div>
@@ -205,7 +222,8 @@ export function renderDashboardOverviewTab(
   stats: ReceiptStats,
   periodFilter: PeriodFilter,
   acctFilter: OverviewAcctFilter = 'ALL',
-  openDetails: readonly OverviewDetailKey[] = []
+  openDetails: readonly OverviewDetailKey[] = [],
+  periodOpen = false
 ): string {
   const rows = filterRowsByPeriod(allRows, periodFilter);
   const report = computeFinancialReport(rows);
@@ -326,7 +344,7 @@ export function renderDashboardOverviewTab(
 
   return `
     <div class="space-y-5">
-      ${renderPeriodSelectorBar(periodFilter, 'ov')}
+      ${renderPeriodSelectorBar(periodFilter, 'ov', periodOpen)}
 
       <div id="dashboard-export-node" class="space-y-5 bg-[#0F0F12] p-1 rounded-2xl">
         <!-- Bannière Secteur N°1 en Commissions -->
@@ -705,7 +723,8 @@ export function renderDashboardOverviewTab(
             : ''
         }
 
-        <!-- Activités : 7 derniers jours + Période sélectionnée + Meilleurs jours -->
+        <!-- Activités : 7 derniers jours + Période sélectionnée + Statuts -->
+        <div class="rounded-2xl border border-[#C59A4A]/35 bg-[#121214] p-4 space-y-4">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <!-- 7 derniers jours -->
           ${
@@ -835,6 +854,7 @@ export function renderDashboardOverviewTab(
         </div>`
             : ''
         }
+        </div>
       </div>
     </div>
   `;

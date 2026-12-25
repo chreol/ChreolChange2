@@ -103,7 +103,7 @@ export function renderAdminOrdersTab(orders: ClientOrder[], filter: OrdersFilter
                      ? computeOrderMarginAndGain(o, Number(o.actual_cost_eur))
                      : null;
                    return `
-                     <div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                     <div data-order-id="${esc(o.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
                            <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(o.order_number)}</span>

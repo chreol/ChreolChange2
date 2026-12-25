@@ -32,6 +32,10 @@ const SERVICE_BADGE: Record<ReceiptServiceType, { label: string; cls: string }> 
     label: 'Virement',
     cls: 'bg-blue-500/15 text-blue-300 border-blue-500/40',
   },
+  SORTIES: {
+    label: 'Sorties',
+    cls: 'bg-red-500/15 text-red-300 border-red-500/40',
+  },
 };
 
 function escapeHtml(text: string): string {
@@ -92,7 +96,8 @@ export function renderHistoryTab(
   rows: SupabaseReceiptRow[],
   filters: HistoryFilters,
   supabaseConfigured: boolean,
-  periodFilter: PeriodFilter
+  periodFilter: PeriodFilter,
+  periodOpen = false
 ): string {
   const filtered = filterSupabaseReceipts(rows, filters, periodFilter);
 
@@ -127,7 +132,7 @@ export function renderHistoryTab(
       </div>
 
       <!-- Filtre de période + Exports multi-format -->
-      ${renderPeriodSelectorBar(periodFilter, 'hist')}
+      ${renderPeriodSelectorBar(periodFilter, 'hist', periodOpen)}
 
       <!-- Filtres rapides par service -->
       <div class="flex flex-wrap gap-2">
@@ -137,6 +142,7 @@ export function renderHistoryTab(
         ${servicePill('PAYPAL', 'PayPal')}
         ${servicePill('B2B', 'B2B')}
         ${servicePill('VIREMENT', 'Virement')}
+        ${servicePill('SORTIES', 'Sorties')}
       </div>
 
       <!-- Filtres recherche / date / état -->
@@ -151,6 +157,8 @@ export function renderHistoryTab(
         <input
           id="history-filter-date"
           type="date"
+          lang="fr"
+          title="Choisir une date"
           value="${escapeHtml(filters.date)}"
           class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
         />

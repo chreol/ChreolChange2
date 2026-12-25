@@ -15,17 +15,21 @@ import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/compo
 import {
   clearChannelDraft,
   clearDraft,
+  clearSortiesDraft,
   generateLocalControlCode,
   getDateKey,
   loadActionFooterText,
   loadChannelDraft,
   loadDraft,
+  loadSortiesDraft,
   nextReceiptNumberFromSaved,
+  nextSortieNumberFromSaved,
   peekNextReceiptNumber,
   resetDailyCounter,
   saveActionFooterText,
   saveChannelDraft,
   saveDraft,
+  saveSortiesDraft,
 } from '@/services/receiptStorage';
 import {
   getRecipientDisplayName,
@@ -133,6 +137,19 @@ import {
   renderAdminMessagingTab,
 } from '@/components/receipt/AdminMessagingTab';
 import { renderAdminContactsTab } from '@/components/receipt/AdminContactsTab';
+import { applyAdminLayoutDom, bindTabReorder, tabClickWasDrag } from '@/components/receipt/adminLayoutDom';
+import {
+  defaultAdminLayout,
+  loadAdminLayout,
+  normalizeTabOrder,
+  saveAdminLayout,
+  type AdminLayoutState,
+} from '@/services/adminLayout';
+import {
+  playAdminNoticeSounds,
+  unlockAdminNoticeAudio,
+  type AdminNoticeKind,
+} from '@/services/adminNoticeSound';
 import {
   applyBeneficiaryToForm,
   applySenderToForm,
@@ -154,7 +171,7 @@ import {
   type ContactSender,
 } from '@/services/contactDirectory';
 
-type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'sorties' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -211,6 +228,9 @@ export class ReceiptAdminPage {
   private hasUnsavedEdits = false;
   private overviewAcctFilter: 'ALL' | 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS' = 'ALL';
   private overviewOpenDetails = new Set<OverviewDetailKey>();
+  private overviewPeriodOpen = false;
+  private historyPeriodOpen = false;
+  private freshNotices: Array<{ key: string; kind: AdminNoticeKind; label: string }> = [];
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
   private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
   private editingClientId: string | null = null;
@@ -232,6 +252,16 @@ export class ReceiptAdminPage {
   private editingBeneficiaryId: string | null = null;
   private selectedContactSenderId: string | null = null;
   private contactsBackfilled = false;
+  private adminLayout: AdminLayoutState = defaultAdminLayout();
+  private layoutObserver: MutationObserver | null = null;
+  private layoutApplying = false;
+  private layoutApplyTimer: number | null = null;
+  private noticeKeys = new Set<string>();
+  private noticesPrimed = false;
+  private noticePollTimer: number | null = null;
+  private heatmapEndOffset = 0;
+  private heatmapPopupDay: string | null = null;
+  private heatmapDragged = false;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -257,10 +287,12 @@ export class ReceiptAdminPage {
     this.receiptNumber = peekNextReceiptNumber(this.issuedAt);
     this.settings = loadDispatchSettings();
     try {
-      this.sidebarCollapsed = localStorage.getItem('chreol_admin_sidebar_collapsed') === '1';
+      const savedSidebar = localStorage.getItem('chreol_admin_sidebar_collapsed');
+      this.sidebarCollapsed = savedSidebar !== '0';
     } catch {
-      this.sidebarCollapsed = false;
+      this.sidebarCollapsed = true;
     }
+    this.adminLayout = loadAdminLayout();
   }
 
   public async mount(): Promise<void> {
@@ -268,11 +300,102 @@ export class ReceiptAdminPage {
     await this.refreshSupabaseData();
     await this.loadContactDirectory();
     await this.loadLoyaltyCardCount();
+    this.announceNewNotices();
     this.syncReceiptNumberFromHistory();
     this.renderShell();
     this.bindEvents();
     this.updateLiveRegions();
     window.addEventListener('resize', () => this.applyResponsivePreviewScale());
+    this.watchAdminLayout();
+    this.root.addEventListener('pointerdown', () => unlockAdminNoticeAudio(), { once: true });
+    this.noticePollTimer = window.setInterval(() => {
+      void this.pollAdminNotices();
+    }, 20000);
+  }
+
+  private noticeEntries(): Array<{ key: string; kind: AdminNoticeKind }> {
+    return [
+      ...this.clientOrders.map((order) => ({ key: `order:${order.id}`, kind: 'order' as const })),
+      ...this.clientMessages
+        .filter((message) => message.sender_role === 'client')
+        .map((message) => ({ key: `message:${message.id}`, kind: 'message' as const })),
+      ...this.clientProfiles.map((profile) => ({ key: `client:${profile.id}`, kind: 'client' as const })),
+      ...this.history.map((receipt) => ({ key: `receipt:${receipt.id}`, kind: 'receipt' as const })),
+      ...this.loyaltyCards.map((card) => ({ key: `loyalty:${card.id}`, kind: 'loyalty' as const })),
+    ];
+  }
+
+  private announceNewNotices(): void {
+    const entries = this.noticeEntries();
+    if (!this.noticesPrimed) {
+      for (const entry of entries) this.noticeKeys.add(entry.key);
+      this.noticesPrimed = true;
+      return;
+    }
+    const fresh = entries.filter((entry) => !this.noticeKeys.has(entry.key));
+    for (const entry of entries) this.noticeKeys.add(entry.key);
+    if (fresh.length === 0) return;
+    for (const entry of fresh) {
+      if (this.freshNotices.some((notice) => notice.key === entry.key)) continue;
+      this.freshNotices.push({ key: entry.key, kind: entry.kind, label: this.noticeLabel(entry.key) });
+    }
+    this.freshNotices = this.freshNotices.slice(-12);
+    void playAdminNoticeSounds(fresh.map((entry) => entry.kind));
+    this.refreshStatsBar();
+  }
+
+  private noticeLabel(key: string): string {
+    const id = key.slice(key.indexOf(':') + 1);
+    if (key.startsWith('order:')) {
+      const order = this.clientOrders.find((row) => row.id === id);
+      return order ? `Commande ${order.order_number}` : 'Nouvelle commande';
+    }
+    if (key.startsWith('message:')) {
+      const message = this.clientMessages.find((row) => row.id === id);
+      return message ? `Message de ${message.sender_name}` : 'Nouveau message';
+    }
+    if (key.startsWith('client:')) {
+      const profile = this.clientProfiles.find((row) => row.id === id);
+      return profile ? `Inscrit ${profile.full_name}` : 'Nouvel inscrit';
+    }
+    if (key.startsWith('receipt:')) {
+      const receipt = this.history.find((row) => row.id === id);
+      return receipt ? `Facture ${receipt.receipt_number}` : 'Nouvelle facture';
+    }
+    return 'Nouvelle carte fidélité';
+  }
+
+  private refreshStatsBar(): void {
+    const slot = this.root.querySelector('#stats-bar-slot');
+    if (!slot) return;
+    slot.innerHTML = this.renderStatsBar();
+    this.bindNoticeBubbles();
+  }
+
+  private refreshSidebarBadges(): void {
+    const unread = countUnreadMessages(this.clientMessages);
+    const values: Record<string, string> = {
+      orders: String(this.clientOrders.length),
+      clients: String(this.clientProfiles.length),
+      senders: String(this.contactSenders.length),
+      beneficiaries: String(this.contactBeneficiaries.length),
+      history: String(this.history.length),
+      messages: String(unread),
+      fidelite: String(this.loyaltyCardCount),
+    };
+    for (const [key, value] of Object.entries(values)) {
+      this.root.querySelectorAll<HTMLElement>(`[data-side-badge="${key}"]`).forEach((badge) => {
+        badge.textContent = value;
+      });
+    }
+  }
+
+  private async pollAdminNotices(): Promise<void> {
+    await this.refreshSupabaseData();
+    await this.loadLoyaltyCardCount();
+    if (this.noticesPrimed) this.announceNewNotices();
+    this.refreshSidebarBadges();
+    this.refreshStatsBar();
   }
 
   private applyResponsivePreviewScale(): void {
@@ -312,6 +435,8 @@ export class ReceiptAdminPage {
       this.clientProfiles = profiles;
       this.clientMessages = messages;
       this.syncReceiptNumberFromHistory();
+      if (this.noticesPrimed) this.announceNewNotices();
+      this.refreshSidebarBadges();
     } catch (err) {
       this.showToast(
         err instanceof Error ? err.message : 'Erreur chargement Supabase',
@@ -341,8 +466,21 @@ export class ReceiptAdminPage {
     }, 4500);
   }
 
+  private isSortiesMode(): boolean {
+    return this.activeTab === 'sorties' || this.receiptNumber.startsWith('SOR-');
+  }
+
+  private persistInvoiceDraft(): void {
+    if (this.isSortiesMode()) {
+      saveSortiesDraft(this.form);
+      return;
+    }
+    saveChannelDraft(this.form.channel, this.form);
+    saveDraft(this.form);
+  }
+
   private getBreakdown() {
-    return calculateCommission({
+    const breakdown = calculateCommission({
       amountEur: this.form.amountEur,
       channel: this.form.channel,
       commissionManual: this.form.commissionManual,
@@ -351,6 +489,19 @@ export class ReceiptAdminPage {
       exchangeRate: this.form.exchangeRate,
       feesIncludedMode: Boolean(this.form.feesIncludedMode),
     });
+    if (!this.isSortiesMode()) return breakdown;
+    const amountEur = breakdown.amountEur;
+    const rate = breakdown.exchangeRate;
+    return {
+      ...breakdown,
+      tranches: 0,
+      calculatedCommission: 0,
+      appliedCommission: 0,
+      commissionManual: false,
+      commissionReason: '',
+      netAmountEur: amountEur,
+      netAmountFcfa: this.form.channel === 'mobile_money' ? Math.round(amountEur * rate) : null,
+    };
   }
 
   private getControlCode(): string {
@@ -386,35 +537,127 @@ export class ReceiptAdminPage {
             <div class="text-lg font-extrabold text-sky-300 tabular-nums">${this.stats.totalTelegramEnvoyes}</div>
           </div>
         </div>
+        ${
+          this.freshNotices.length === 0
+            ? ''
+            : `<div class="mt-2 flex flex-wrap gap-2">${this.freshNotices
+                .map(
+                  (notice) =>
+                    `<button type="button" data-notice-open="${notice.key}" class="inline-flex items-center gap-1.5 rounded-full border border-[#C59A4A]/60 bg-[#C59A4A]/15 px-2.5 py-1 text-[11px] font-bold text-[#E8D8B8] cursor-pointer hover:bg-[#C59A4A]/30"><span class="w-2 h-2 rounded-full bg-[#C59A4A]"></span>${notice.label}</button>`
+                )
+                .join('')}</div>`
+        }
       </div>
     `;
   }
 
-  private renderSidebarHeatmap(): string {
-    const daySet = new Set(this.history.map((r) => r.created_at.slice(0, 10)));
-    const cells: string[] = [];
-    for (let i = 13; i >= 0; i -= 1) {
-      const d = new Date();
-      d.setDate(d.getDate() - i);
-      const key = d.toISOString().slice(0, 10);
-      const active = daySet.has(key);
-      cells.push(
-        `<span class="w-3.5 h-3.5 rounded-[3px] ${
-          active ? 'bg-[#C59A4A]' : 'bg-[#27272A]'
-        }" title="${key}"></span>`
-      );
+  private localDayKey(value: Date): string {
+    const year = value.getFullYear();
+    const month = String(value.getMonth() + 1).padStart(2, '0');
+    const day = String(value.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
+  }
+
+  private heatmapWindow(): { start: Date; end: Date; keys: string[] } {
+    const end = new Date();
+    end.setHours(12, 0, 0, 0);
+    end.setDate(end.getDate() - this.heatmapEndOffset);
+    const keys: string[] = [];
+    for (let i = 20; i >= 0; i -= 1) {
+      const day = new Date(end);
+      day.setDate(end.getDate() - i);
+      keys.push(this.localDayKey(day));
     }
-    return cells.join('');
+    const start = new Date(end);
+    start.setDate(end.getDate() - 20);
+    return { start, end, keys };
+  }
+
+  private receiptsForDay(dayKey: string): SupabaseReceiptRow[] {
+    return this.history.filter((row) => this.localDayKey(new Date(row.created_at)) === dayKey);
+  }
+
+  private heatmapCounts(): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const row of this.history) {
+      const key = this.localDayKey(new Date(row.created_at));
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }
+
+  private renderHeatmapDayButton(key: string, counts: Map<string, number>, extraClass = ''): string {
+    const count = counts.get(key) ?? 0;
+    const dayNumber = key.slice(8);
+    return `<button type="button" data-heatmap-day="${key}" title="${key} · ${count} opération(s)" class="w-7 h-7 rounded-[4px] text-[10px] font-bold cursor-pointer ${extraClass} ${
+      count > 0 ? 'bg-[#C59A4A] text-[#171310]' : 'bg-[#27272A] text-zinc-400'
+    }">${dayNumber}</button>`;
+  }
+
+  private renderSidebarHeatmap(): string {
+    const counts = this.heatmapCounts();
+    return this.heatmapWindow()
+      .keys.map((key) => this.renderHeatmapDayButton(key, counts))
+      .join('');
+  }
+
+  private renderHeatmapTodayOnly(): string {
+    const today = this.localDayKey(new Date());
+    return this.renderHeatmapDayButton(today, this.heatmapCounts(), 'heatmap-today-only');
+  }
+
+  private renderHeatmapPopup(): string {
+    if (!this.heatmapPopupDay) return '';
+    const rows = this.receiptsForDay(this.heatmapPopupDay);
+    const total = rows.reduce((sum, row) => sum + Number(row.amount_eur || 0), 0);
+    const commission = rows.reduce((sum, row) => {
+      if (row.service_type === 'SORTIES' || row.receipt_number.startsWith('SOR-')) {
+        return sum - (Number(row.amount_eur) || 0);
+      }
+      return sum + Number(row.commission || 0);
+    }, 0);
+    const label = new Date(`${this.heatmapPopupDay}T12:00:00`).toLocaleDateString('fr-FR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric',
+    });
+    return `
+      <div id="heatmap-day-popup" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+        <div class="w-full max-w-lg rounded-2xl border border-[#C59A4A]/40 bg-[#171310] p-5 space-y-3 shadow-2xl">
+          <div class="flex items-start justify-between gap-3">
+            <div>
+              <h2 class="text-base font-extrabold text-white">${label}</h2>
+              <p class="text-xs text-[#E8D8B8]/75">${rows.length} opération(s) · ${total.toFixed(2)} € · commissions ${commission.toFixed(2)} €</p>
+            </div>
+            <button type="button" id="heatmap-day-close" class="px-2.5 py-1 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer">Fermer</button>
+          </div>
+          ${
+            rows.length === 0
+              ? '<p class="text-sm text-zinc-400">Aucune opération enregistrée ce jour.</p>'
+              : `<div class="max-h-72 overflow-y-auto space-y-2">${rows
+                  .map(
+                    (row) => `<div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-xs text-zinc-200">
+                      <div class="flex justify-between gap-2"><strong>${row.receipt_number}</strong><span>${Number(row.amount_eur || 0).toFixed(2)} €</span></div>
+                      <div class="text-zinc-400">${row.sender_name || 'Sans nom'} · ${row.sender_phone || '—'} · ${row.status}</div>
+                    </div>`
+                  )
+                  .join('')}</div>`
+          }
+        </div>
+      </div>`;
   }
 
   private syncReceiptNumberFromHistory(): void {
-    const next = nextReceiptNumberFromSaved(
-      this.history.map((row) => row.receipt_number),
-      this.issuedAt
-    );
     if (this.editingExisting) return;
+    const numbers = this.history.map((row) => row.receipt_number);
+    if (this.isSortiesMode()) {
+      this.receiptNumber = nextSortieNumberFromSaved(numbers, this.issuedAt);
+      return;
+    }
+    const next = nextReceiptNumberFromSaved(numbers, this.issuedAt);
     const alreadySaved = this.history.some((row) => row.receipt_number === this.receiptNumber);
-    if (alreadySaved) this.receiptNumber = next;
+    if (alreadySaved || this.receiptNumber.startsWith('SOR-')) this.receiptNumber = next;
   }
 
   private titleCaseName(value: string): string {
@@ -512,6 +755,151 @@ export class ReceiptAdminPage {
     });
   }
 
+  private renderSideTab(tab: AdminTab, sideItemCls: (tab: AdminTab) => string): string {
+    const unread = countUnreadMessages(this.clientMessages);
+    const icons: Record<AdminTab, string> = {
+      overview: '📊',
+      orders: '🛒',
+      clients: '👥',
+      senders: '📤',
+      beneficiaries: '📥',
+      facturier: '📝',
+      sorties: '🧾',
+      withdrawal: '📲',
+      b2b: '🏢',
+      history: '📚',
+      messages: '💬',
+      settings: '⚙️',
+      fidelite: '🎁',
+    };
+    const labels: Record<AdminTab, string> = {
+      overview: 'Tableau de bord',
+      orders: 'Commandes',
+      clients: 'Inscrits',
+      senders: 'Expéditeurs',
+      beneficiaries: 'Bénéficiaires',
+      facturier: 'Facturier Envoi',
+      sorties: 'SORTIES',
+      withdrawal: 'Retrait Mobile Money',
+      b2b: 'Facturier B2B',
+      history: 'Historique',
+      messages: 'Messagerie',
+      settings: 'Paramètres',
+      fidelite: 'Fidélité',
+    };
+    const badges: Partial<Record<AdminTab, string>> = {
+      orders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold" data-side-badge="orders">${this.clientOrders.length}</span>`,
+      clients: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="clients">${this.clientProfiles.length}</span>`,
+      senders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="senders">${this.contactSenders.length}</span>`,
+      beneficiaries: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="beneficiaries">${this.contactBeneficiaries.length}</span>`,
+      history: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold" data-side-badge="history">${this.history.length}</span>`,
+      messages:
+        unread > 0
+          ? `<span class="admin-side-badge px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow" data-side-badge="messages">${unread}</span>`
+          : `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold" data-side-badge="messages">0</span>`,
+      fidelite: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="fidelite">${this.loyaltyCardCount}</span>`,
+    };
+    return `<button type="button" data-admin-tab="${tab}" class="${sideItemCls(tab)}" title="${labels[tab]}"><span class="admin-side-icon">${icons[tab]}</span><span class="admin-side-text">${labels[tab]}</span>${badges[tab] ?? ''}</button>`;
+  }
+
+  private renderTopTab(tab: AdminTab, topTabCls: (tab: AdminTab) => string): string {
+    const unread = countUnreadMessages(this.clientMessages);
+    const labels: Record<AdminTab, string> = {
+      overview: "Vue d'ensemble",
+      orders: `Commandes (${this.clientOrders.length})`,
+      clients: `Inscrits (${this.clientProfiles.length})`,
+      senders: `Expéditeurs (${this.contactSenders.length})`,
+      beneficiaries: `Bénéficiaires (${this.contactBeneficiaries.length})`,
+      facturier: 'Envois',
+      sorties: 'SORTIES',
+      withdrawal: 'Retraits MM',
+      b2b: 'B2B',
+      history: `Historique (${this.history.length})`,
+      messages: `Messagerie ${unread > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${unread}</span>` : ''}`,
+      settings: 'Paramètres',
+      fidelite: `Fidélité (${this.loyaltyCardCount})`,
+    };
+    return `<button type="button" data-admin-tab="${tab}" class="${topTabCls(tab)}">${labels[tab]}</button>`;
+  }
+
+  private persistAdminLayout(): void {
+    saveAdminLayout(this.adminLayout);
+  }
+
+  private applyAdminLayout(): void {
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.root.contains(active) ? active : null;
+    const focusId = focused?.id ?? '';
+    const selectionStart =
+      focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.selectionStart : null;
+    const selectionEnd =
+      focused instanceof HTMLInputElement || focused instanceof HTMLTextAreaElement ? focused.selectionEnd : null;
+
+    this.layoutApplying = true;
+    this.layoutObserver?.disconnect();
+    applyAdminLayoutDom(this.root, this.activeTab, this.adminLayout, (blocks) => {
+      this.adminLayout = { ...this.adminLayout, blocks };
+      this.persistAdminLayout();
+    });
+    bindTabReorder(this.root, this.adminLayout.locked, (order) => {
+      this.adminLayout = { ...this.adminLayout, tabOrder: normalizeTabOrder(order) };
+      this.persistAdminLayout();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.layoutObserver?.observe(this.root, { childList: true, subtree: true });
+    this.layoutApplying = false;
+
+    if (!focused || document.activeElement === focused) return;
+    const next = focused.isConnected
+      ? focused
+      : focusId
+        ? this.root.querySelector<HTMLElement>(`#${CSS.escape(focusId)}`)
+        : null;
+    if (!(next instanceof HTMLElement) || !next.isConnected) return;
+    next.focus();
+    if (
+      (next instanceof HTMLInputElement || next instanceof HTMLTextAreaElement) &&
+      selectionStart != null &&
+      selectionEnd != null
+    ) {
+      try {
+        next.setSelectionRange(selectionStart, selectionEnd);
+      } catch {
+        // Certains champs numériques refusent setSelectionRange.
+      }
+    }
+  }
+
+  private keepSearchFocus(selector: string, cursor: number | null): void {
+    const next = this.root.querySelector<HTMLInputElement>(selector);
+    if (!next) return;
+    next.focus();
+    if (cursor != null) next.setSelectionRange(cursor, cursor);
+  }
+
+  private isLivePreviewMutation(mutation: MutationRecord): boolean {
+    const target = mutation.target;
+    const el = target instanceof Element ? target : target.parentElement;
+    return Boolean(
+      el?.closest(
+        '#receipt-preview-slot, #commission-card-slot, #sidebar-progress, #invoice-progress-dock, #wd-summary-slot, #wd-preview-slot, #b2b-preview-slot, #b2b-calc-hint, #mm-phone-detect'
+      )
+    );
+  }
+
+  private watchAdminLayout(): void {
+    if (this.layoutObserver || typeof MutationObserver === 'undefined') return;
+    this.layoutObserver = new MutationObserver((mutations) => {
+      if (this.layoutApplying) return;
+      if (mutations.every((mutation) => this.isLivePreviewMutation(mutation))) return;
+      if (this.layoutApplyTimer != null) window.clearTimeout(this.layoutApplyTimer);
+      this.layoutApplyTimer = window.setTimeout(() => this.applyAdminLayout(), 40);
+    });
+    this.layoutObserver.observe(this.root, { childList: true, subtree: true });
+  }
+
   private renderShell(): void {
     this.captureFactAccOpen();
     const inputCls =
@@ -538,7 +926,7 @@ export class ReceiptAdminPage {
 
     const sectionTitles: Record<AdminTab, { title: string; subtitle: string }> = {
       overview: {
-        title: 'chreol-empire-admin',
+        title: 'PANNEAU D’ADMINISTRATION GLOBALE',
         subtitle: `Tableau de bord · ${this.stats.totalFactures} facture(s) · ${this.clientOrders.length} commande(s) client.`,
       },
       orders: {
@@ -565,6 +953,10 @@ export class ReceiptAdminPage {
         title: 'Facturier Envoi (EUR → Afrique)',
         subtitle: 'Mobile Money, Virement Bancaire et PayPal avec aperçu 440px et export HD.',
       },
+      sorties: {
+        title: 'SORTIES',
+        subtitle: 'Bon de sortie au format facture d’envoi. Le montant est prélevé sur les commissions, sans commission ajoutée.',
+      },
       withdrawal: {
         title: 'Retrait Mobile Money (CFA → EUR)',
         subtitle: 'Logique page d’accueil : taux 660 FCFA = 1 €, commission 3 € / tranche de 100 €.',
@@ -589,19 +981,22 @@ export class ReceiptAdminPage {
     const currentMeta = sectionTitles[this.activeTab];
 
     const collapsed = this.sidebarCollapsed;
-    const invoiceTab = this.activeTab === 'facturier' || this.activeTab === 'withdrawal' || this.activeTab === 'b2b';
+    const invoiceTab = this.activeTab === 'facturier' || this.activeTab === 'sorties' || this.activeTab === 'withdrawal' || this.activeTab === 'b2b';
     this.root.innerHTML = `
       <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row ${collapsed ? 'admin-sidebar-collapsed' : ''}">
         <!-- Sidebar gauche : suit l'écran et se réduit d'un clic -->
-        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[4.4rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
+        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[3.6rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
           <div class="space-y-5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
                 <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#171310] border border-[#C59A4A]/50 p-0.5 shrink-0" />
-                <span class="admin-side-label text-base font-extrabold tracking-tight text-white">chreol<span class="text-[#C59A4A]">.</span></span>
+                <span class="admin-side-label text-sm sm:text-base font-extrabold tracking-tight text-white">
+                  <span class="hidden lg:inline">CHREOL EMPIRE TRANSFERT</span>
+                  <span class="lg:hidden">CHREOL</span>
+                </span>
               </div>
               <div class="flex items-center gap-1">
-                <button type="button" id="btn-collapse-sidebar" class="text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-300 hover:text-white cursor-pointer" title="Réduire le menu">${collapsed ? '»' : '«'}</button>
+                <button type="button" id="btn-collapse-sidebar" class="admin-collapse-btn min-w-9 h-9 px-2.5 rounded-lg border-2 border-[#C59A4A] bg-[#C59A4A] text-[#171310] text-base font-extrabold hover:bg-[#d8ad5d] cursor-pointer" title="Réduire le menu" aria-label="Réduire le menu">${collapsed ? '»' : '«'}</button>
                 <a href="index.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors">
                   Site ↗
                 </a>
@@ -609,53 +1004,14 @@ export class ReceiptAdminPage {
             </div>
 
             <!-- Navigation principale -->
-            <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-              <button type="button" data-admin-tab="overview" class="${sideItemCls('overview')}">
-                <span>📊 Tableau de bord</span>
-              </button>
-              <button type="button" data-admin-tab="orders" class="${sideItemCls('orders')}">
-                <span>🛒 Commandes</span>
-                <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">${this.clientOrders.length}</span>
-              </button>
-              <button type="button" data-admin-tab="clients" class="${sideItemCls('clients')}">
-                <span>👥 Inscrits</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>
-              </button>
-              <button type="button" data-admin-tab="senders" class="${sideItemCls('senders')}">
-                <span>📤 Expéditeurs</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactSenders.length}</span>
-              </button>
-              <button type="button" data-admin-tab="beneficiaries" class="${sideItemCls('beneficiaries')}">
-                <span>📥 Bénéficiaires</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactBeneficiaries.length}</span>
-              </button>
-              <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
-                <span>📝 Facturier Envoi</span>
-              </button>
-              <button type="button" data-admin-tab="withdrawal" class="${sideItemCls('withdrawal')}">
-                <span>📲 Retrait Mobile Money</span>
-              </button>
-              <button type="button" data-admin-tab="b2b" class="${sideItemCls('b2b')}">
-                <span>🏢 Facturier B2B</span>
-              </button>
-              <button type="button" data-admin-tab="history" class="${sideItemCls('history')}">
-                <span>📚 Historique</span>
-                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold">${this.history.length}</span>
-              </button>
-              <button type="button" data-admin-tab="messages" class="${sideItemCls('messages')}">
-                <span>💬 Messagerie</span>
-                ${(() => {
-                  const unread = countUnreadMessages(this.clientMessages);
-                  return unread > 0
-                    ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow">${unread}</span>`
-                    : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold">0</span>`;
-                })()}
-              </button>
-              <button type="button" data-admin-tab="fidelite" class="${sideItemCls('fidelite')}">
-                <span>🎁 Fidélité</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCardCount}</span>
-              </button>
+            <nav id="admin-side-nav" class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+              ${this.adminLayout.tabOrder.map((tab) => this.renderSideTab(tab, sideItemCls)).join('')}
             </nav>
+            ${
+              this.adminLayout.locked
+                ? ''
+                : '<p class="admin-side-label text-[11px] text-[#C59A4A]">Glissez un onglet ou une poignée pour organiser, puis verrouillez.</p>'
+            }
             ${
               invoiceTab
                 ? `<div id="sidebar-progress" class="admin-side-label hidden lg:block rounded-xl border border-[#27272A] bg-[#121214] p-3">
@@ -666,22 +1022,26 @@ export class ReceiptAdminPage {
           </div>
 
           <!-- Widget activité + Paramètres & Déconnexion (desktop) -->
-          <div class="hidden lg:flex flex-col gap-3 pt-4 border-t border-[#27272A]">
-            <div class="space-y-2">
-              <div class="text-[11px] text-zinc-500">
-                Activité 14 derniers jours
+          <div class="flex flex-col gap-3 pt-3 lg:pt-4 lg:border-t lg:border-[#27272A]">
+            <div class="admin-side-activity space-y-2">
+              <div class="heatmap-range text-[11px] text-zinc-500">
+                ${this.heatmapEndOffset === 0 ? 'Activité des 21 derniers jours' : `Activité · ${this.heatmapWindow().keys[0]} → ${this.heatmapWindow().keys[20]}`}
               </div>
-              <div class="grid grid-cols-7 gap-1.5 w-fit">
+              <div id="sidebar-heatmap" class="heatmap-full grid grid-cols-7 gap-1.5 w-fit touch-pan-y">
                 ${this.renderSidebarHeatmap()}
               </div>
+              ${this.renderHeatmapTodayOnly()}
+              <p class="heatmap-hint text-[10px] text-zinc-500">Glissez le calendrier pour changer de jours.</p>
             </div>
 
-            <div class="space-y-1 pt-2 border-t border-[#27272A]">
-              <button type="button" data-admin-tab="settings" class="${sideItemCls('settings')}">
-                <span>⚙️ Paramètres</span>
+            <div class="hidden lg:block space-y-1 pt-2 border-t border-[#27272A]">
+              <button type="button" data-admin-tab="settings" class="admin-side-settings ${sideItemCls('settings')}" title="Paramètres">
+                <span class="admin-side-icon">⚙️</span>
+                <span class="admin-side-text">Paramètres</span>
               </button>
-              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer">
-                <span>🚪 Se déconnecter</span>
+              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer" title="Se déconnecter">
+                <span class="admin-side-icon">🚪</span>
+                <span class="admin-side-text">Se déconnecter</span>
               </button>
             </div>
           </div>
@@ -694,7 +1054,11 @@ export class ReceiptAdminPage {
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div class="admin-title-mask">
-                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-white tracking-tight">${currentMeta.title}</h1>
+                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-white tracking-tight">${
+                    this.activeTab === 'overview'
+                      ? '<span class="hidden lg:inline">PANNEAU D’ADMINISTRATION GLOBALE</span><span class="lg:hidden">PANNEAU</span>'
+                      : currentMeta.title
+                  }</h1>
                 </div>
                 <p class="text-xs text-zinc-400">${currentMeta.subtitle}</p>
               </div>
@@ -703,6 +1067,14 @@ export class ReceiptAdminPage {
                 <button type="button" id="btn-global-refresh" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 bg-[#C59A4A]/15 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/25 transition-colors cursor-pointer" title="Actualiser les données Supabase">
                   ↻ Actualiser
                 </button>
+                <button type="button" id="btn-layout-lock" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/15 transition-colors cursor-pointer">
+                  ${this.adminLayout.locked ? 'Déverrouiller' : 'Verrouiller'}
+                </button>
+                ${
+                  this.adminLayout.locked
+                    ? ''
+                    : '<button type="button" id="btn-layout-reset" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer">Ordre d’origine</button>'
+                }
                 ${
                   invoiceTab
                     ? `<span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
@@ -728,20 +1100,7 @@ export class ReceiptAdminPage {
             <!-- Sous-onglets horizontaux (pilule pleine glissante façon Tessel) -->
             <div id="admin-top-tabs" class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1 flex items-center gap-1.5 overflow-x-auto">
               <span id="admin-tab-slider" class="admin-tab-slider"></span>
-              <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
-              <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
-              <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
-              <button type="button" data-admin-tab="senders" class="${topTabCls('senders')}">Expéditeurs (${this.contactSenders.length})</button>
-              <button type="button" data-admin-tab="beneficiaries" class="${topTabCls('beneficiaries')}">Bénéficiaires (${this.contactBeneficiaries.length})</button>
-              <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
-              <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
-              <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
-              <button type="button" data-admin-tab="history" class="${topTabCls('history')}">Historique (${this.history.length})</button>
-              <button type="button" data-admin-tab="messages" class="${topTabCls('messages')}">
-                Messagerie ${countUnreadMessages(this.clientMessages) > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${countUnreadMessages(this.clientMessages)}</span>` : ''}
-              </button>
-              <button type="button" data-admin-tab="settings" class="${topTabCls('settings')}">Paramètres</button>
-              <button type="button" data-admin-tab="fidelite" class="${topTabCls('fidelite')}">Fidélité (${this.loyaltyCardCount})</button>
+              ${this.adminLayout.tabOrder.map((tab) => this.renderTopTab(tab, topTabCls)).join('')}
             </div>
           </header>
 
@@ -749,25 +1108,25 @@ export class ReceiptAdminPage {
           <div id="stats-bar-slot">${this.renderStatsBar()}</div>
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
-          <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails])}
+          <section id="overview-tab-slot" data-admin-panel="overview" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails], this.overviewPeriodOpen)}
           </section>
 
           <!-- Onglet Commandes Clients -->
-          <section class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="orders" class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="orders-tab-slot" class="${this.animateTabTransition && this.activeTab === 'orders' ? 'admin-stagger' : ''}">
               ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter)}
             </div>
           </section>
 
           <!-- Onglet Clients Inscrits (#50001+) -->
-          <section class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="clients" class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="clients-tab-slot" class="${this.animateTabTransition && this.activeTab === 'clients' ? 'admin-stagger' : ''}">
               ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
             </div>
           </section>
 
-          <section class="${this.activeTab === 'senders' ? viewAnimCls('senders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="senders" class="${this.activeTab === 'senders' ? viewAnimCls('senders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderAdminContactsTab({
               mode: 'senders',
               query: this.contactQuery,
@@ -781,7 +1140,7 @@ export class ReceiptAdminPage {
             })}
           </section>
 
-          <section class="${this.activeTab === 'beneficiaries' ? viewAnimCls('beneficiaries') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="beneficiaries" class="${this.activeTab === 'beneficiaries' ? viewAnimCls('beneficiaries') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderAdminContactsTab({
               mode: 'beneficiaries',
               query: this.contactQuery,
@@ -796,7 +1155,7 @@ export class ReceiptAdminPage {
           </section>
 
           <!-- Onglet FIDELITE -->
-          <section class="${this.activeTab === 'fidelite' ? viewAnimCls('fidelite') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="fidelite" class="${this.activeTab === 'fidelite' ? viewAnimCls('fidelite') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="loyalty-tab-slot" class="${this.animateTabTransition && this.activeTab === 'fidelite' ? 'admin-stagger' : ''}">
               ${renderAdminLoyaltyTab({
                 query: this.loyaltyQuery,
@@ -811,14 +1170,14 @@ export class ReceiptAdminPage {
           </section>
 
           <!-- Onglet Messagerie Interne -->
-          <section class="${this.activeTab === 'messages' ? viewAnimCls('messages') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="messages" class="${this.activeTab === 'messages' ? viewAnimCls('messages') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="messages-tab-slot">
               ${renderAdminMessagingTab(this.clientMessages, this.clientProfiles, this.selectedThreadKey, this.messageSearch)}
             </div>
           </section>
 
         <!-- Onglet 1 : Facturier -->
-        <main class="${this.activeTab === 'facturier' ? viewAnimCls('facturier') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' || this.activeTab === 'sorties' ? viewAnimCls(this.activeTab) : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
           <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
             <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
@@ -922,7 +1281,7 @@ export class ReceiptAdminPage {
                 </div>
                 <div class="sm:col-span-2">
                   <label for="field-amount" class="${labelCls}">
-                    Montant total reçu (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
+                    ${this.isSortiesMode() ? 'Montant de la sortie' : 'Montant total reçu'} (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
                   </label>
                   <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
                   <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
@@ -1051,10 +1410,14 @@ export class ReceiptAdminPage {
                   <input id="field-actual-cost" type="number" min="0" step="0.01" value="${this.form.actualCostEur !== null && this.form.actualCostEur !== undefined ? this.form.actualCostEur : ''}" placeholder="Ex: 92 (jamais sur le reçu)" class="${inputCls}" />
                 </div>
               </div>
-              <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
+              ${
+                this.isSortiesMode()
+                  ? '<p class="text-xs text-[#E8D8B8]/80">Aucune commission sur une sortie. Le montant est prélevé sur le total des commissions, qui peut passer en négatif.</p>'
+                  : `<label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
                 <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
                 <span class="text-sm font-semibold text-[#E8D8B8]">Commission personnalisée (surcharge manuelle)</span>
-              </label>
+              </label>`
+              }
               <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
                 <div>
                   <label for="field-comm-value" class="${labelCls}">Commission (€) *</label>
@@ -1193,24 +1556,24 @@ export class ReceiptAdminPage {
         </main>
 
         <!-- Onglet 2 : Retrait Mobile Money -->
-        <section class="${this.activeTab === 'withdrawal' ? viewAnimCls('withdrawal') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="withdrawal" class="${this.activeTab === 'withdrawal' ? viewAnimCls('withdrawal') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="withdrawal-tab-slot"></div>
         </section>
 
         <!-- Onglet 3 : Facturier B2B indépendant -->
-        <section class="${this.activeTab === 'b2b' ? viewAnimCls('b2b') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="b2b" class="${this.activeTab === 'b2b' ? viewAnimCls('b2b') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="b2b-tab-slot"></div>
         </section>
 
         <!-- Onglet 3 : Historique Supabase -->
-        <section class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="history" class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
-            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter)}
+            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter, this.historyPeriodOpen)}
           </div>
         </section>
 
         <!-- Onglet 3 : Paramètres -->
-        <section class="${this.activeTab === 'settings' ? viewAnimCls('settings') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="settings" class="${this.activeTab === 'settings' ? viewAnimCls('settings') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="settings-tab-slot">
             ${this.assets ? renderSettingsTab(this.settings, this.assets) : ''}
           </div>
@@ -1218,6 +1581,7 @@ export class ReceiptAdminPage {
         </div>
 
         <div id="admin-toast" class="hidden"></div>
+        ${this.renderHeatmapPopup()}
         ${
           invoiceTab
             ? `<div id="invoice-progress-dock" class="fixed bottom-0 inset-x-0 z-40 border-t border-[#27272A] bg-[#0B0B0D]/95 backdrop-blur px-3 py-2">
@@ -1345,7 +1709,7 @@ export class ReceiptAdminPage {
     } catch (error) {
       this.contactError = directorySetupMessage(error);
     }
-    if (this.activeTab === 'senders' || this.activeTab === 'beneficiaries' || this.activeTab === 'facturier') {
+    if (this.activeTab === 'senders' || this.activeTab === 'beneficiaries' || this.activeTab === 'facturier' || this.activeTab === 'sorties') {
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -1453,8 +1817,8 @@ export class ReceiptAdminPage {
         const sender = this.contactSenders.find((row) => row.id === btn.dataset.senderInvoice);
         if (!sender) return;
         applySenderToForm(this.form, sender);
-        saveDraft(this.form);
-        this.activeTab = 'facturier';
+        this.persistInvoiceDraft();
+        this.activeTab = this.activeTab === 'sorties' ? 'sorties' : 'facturier';
         this.refreshAdminView();
         this.revealInvoiceContact('sender');
         this.showToast('Expéditeur chargé dans la facture.', 'info');
@@ -1522,8 +1886,8 @@ export class ReceiptAdminPage {
         const beneficiary = this.contactBeneficiaries.find((row) => row.id === btn.dataset.beneficiaryInvoice);
         if (!beneficiary) return;
         applyBeneficiaryToForm(this.form, beneficiary);
-        saveDraft(this.form);
-        this.activeTab = 'facturier';
+        this.persistInvoiceDraft();
+        this.activeTab = this.activeTab === 'sorties' ? 'sorties' : 'facturier';
         this.refreshAdminView();
         this.revealInvoiceContact('beneficiary');
         this.showToast('Bénéficiaire chargé dans la facture.', 'info');
@@ -1535,7 +1899,7 @@ export class ReceiptAdminPage {
       const sender = this.contactSenders.find((row) => row.id === id);
       if (!sender) return;
       applySenderToForm(this.form, sender);
-      saveDraft(this.form);
+      this.persistInvoiceDraft();
       this.refreshAdminView();
       this.revealInvoiceContact('sender');
     });
@@ -1544,14 +1908,55 @@ export class ReceiptAdminPage {
       const beneficiary = this.contactBeneficiaries.find((row) => row.id === id);
       if (!beneficiary) return;
       applyBeneficiaryToForm(this.form, beneficiary);
-      saveDraft(this.form);
+      this.persistInvoiceDraft();
       this.refreshAdminView();
       this.revealInvoiceContact('beneficiary');
     });
   }
 
+  private bindNoticeBubbles(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-notice-open]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const key = button.dataset.noticeOpen;
+        if (key) this.openFreshNotice(key);
+      });
+    });
+  }
+
+  private openFreshNotice(key: string): void {
+    const id = key.slice(key.indexOf(':') + 1);
+    this.freshNotices = this.freshNotices.filter((notice) => notice.key !== key);
+    if (key.startsWith('order:')) {
+      const order = this.clientOrders.find((row) => row.id === id);
+      this.ordersFilter = { query: order?.order_number ?? '', status: 'ALL' };
+      this.activeTab = 'orders';
+    } else if (key.startsWith('message:')) {
+      const message = this.clientMessages.find((row) => row.id === id);
+      this.selectedThreadKey = message ? message.client_id || `phone:${message.sender_phone}` : null;
+      this.activeTab = 'messages';
+    } else if (key.startsWith('client:')) {
+      const profile = this.clientProfiles.find((row) => row.id === id);
+      this.clientsFilter = { ...this.clientsFilter, search: profile?.full_name || profile?.phone || '' };
+      this.activeTab = 'clients';
+    } else if (key.startsWith('receipt:')) {
+      const receipt = this.history.find((row) => row.id === id);
+      this.historyFilters = { ...this.historyFilters, query: receipt?.receipt_number ?? '' };
+      this.activeTab = 'history';
+    } else {
+      this.activeTab = 'fidelite';
+    }
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
+    if (key.startsWith('order:')) {
+      this.root.querySelector(`[data-order-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    if (this.activeTab === 'fidelite') void this.refreshLoyaltyAdmin();
+  }
+
   private bindEvents(): void {
     this.bindContactEvents();
+    this.bindNoticeBubbles();
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       try {
@@ -1572,8 +1977,24 @@ export class ReceiptAdminPage {
       });
     });
 
+    this.root.querySelector('#btn-layout-lock')?.addEventListener('click', () => {
+      this.adminLayout = { ...this.adminLayout, locked: !this.adminLayout.locked };
+      this.persistAdminLayout();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.root.querySelector('#btn-layout-reset')?.addEventListener('click', () => {
+      this.adminLayout = { ...defaultAdminLayout(), locked: false };
+      this.persistAdminLayout();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-admin-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (tabClickWasDrag(btn)) return;
         const tab = btn.dataset.adminTab as AdminTab | undefined;
         if (!tab || tab === this.activeTab) return;
         const currentTopBtn = this.root.querySelector<HTMLButtonElement>(
@@ -1584,7 +2005,20 @@ export class ReceiptAdminPage {
           : null;
         this.animateTabTransition = true;
         if (this.activeTab === 'fidelite' && tab !== 'fidelite') this.stopLoyaltyCamera();
+        if (this.activeTab === 'sorties' && tab !== 'sorties') {
+          saveSortiesDraft(this.form);
+          this.form = loadDraft();
+          this.editingExisting = false;
+          this.issuedAt = new Date();
+        }
+        if (tab === 'sorties' && this.activeTab !== 'sorties') {
+          saveDraft(this.form);
+          this.form = loadSortiesDraft();
+          this.editingExisting = false;
+          this.issuedAt = new Date();
+        }
         this.activeTab = tab;
+        if (tab === 'sorties' || tab === 'facturier') this.syncReceiptNumberFromHistory();
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -1599,11 +2033,17 @@ export class ReceiptAdminPage {
       btn.addEventListener('click', () => {
         const ch = btn.dataset.channel as ReceiptChannel | undefined;
         if (!ch || ch === this.form.channel) return;
-        saveChannelDraft(this.form.channel, this.form);
-        this.form = loadChannelDraft(ch);
-        this.form.channel = ch;
-        this.showErrors = false;
-        saveDraft(this.form);
+        if (this.isSortiesMode()) {
+          this.form.channel = ch;
+          this.showErrors = false;
+          this.persistInvoiceDraft();
+        } else {
+          saveChannelDraft(this.form.channel, this.form);
+          this.form = loadChannelDraft(ch);
+          this.form.channel = ch;
+          this.showErrors = false;
+          saveDraft(this.form);
+        }
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -1620,7 +2060,7 @@ export class ReceiptAdminPage {
       this.showErrors = false;
       this.hasUnsavedEdits = false;
       this.isCurrentReceiptSaved = false;
-      saveDraft(this.form);
+      this.persistInvoiceDraft();
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -1641,8 +2081,7 @@ export class ReceiptAdminPage {
         handler(el);
         this.hasUnsavedEdits = true;
         this.isCurrentReceiptSaved = false;
-        saveChannelDraft(this.form.channel, this.form);
-        saveDraft(this.form);
+        this.persistInvoiceDraft();
         this.updateLiveRegions();
       });
     };
@@ -1681,7 +2120,7 @@ export class ReceiptAdminPage {
       const amountEl = this.root.querySelector<HTMLInputElement>('#field-amount');
       const labelEl = this.root.querySelector<HTMLLabelElement>('label[for="field-amount"]');
       if (labelEl) {
-        labelEl.textContent = `Montant total reçu (${cur === 'FCFA' ? 'FCFA' : '€'}) *`;
+        labelEl.textContent = `${this.isSortiesMode() ? 'Montant de la sortie' : 'Montant total reçu'} (${cur === 'FCFA' ? 'FCFA' : '€'}) *`;
       }
       if (cur === 'FCFA') {
         const fcfa = Math.round(this.form.amountEur * rate);
@@ -1810,15 +2249,15 @@ export class ReceiptAdminPage {
       this.issuedAt = new Date();
       this.editingExisting = false;
       this.syncReceiptNumberFromHistory();
-      this.form = clearDraft();
+      const stayOnSorties = this.isSortiesMode();
+      this.form = stayOnSorties ? clearSortiesDraft() : clearDraft();
       this.form.operatorName = currentOp;
       this.form.executingService = currentService;
       this.showErrors = false;
       this.hasUnsavedEdits = false;
       this.isCurrentReceiptSaved = false;
-      this.activeTab = 'facturier';
-      saveChannelDraft(this.form.channel, this.form);
-      saveDraft(this.form);
+      this.activeTab = stayOnSorties ? 'sorties' : 'facturier';
+      this.persistInvoiceDraft();
       this.renderShell();
       this.bindEvents();
       this.updateLiveRegions();
@@ -1883,8 +2322,9 @@ export class ReceiptAdminPage {
         this.form = { ...this.form, ...parsed.form };
         if (parsed.receiptNumber) this.receiptNumber = parsed.receiptNumber;
         if (parsed.issuedAtIso) this.issuedAt = new Date(parsed.issuedAtIso);
+        if (this.receiptNumber.startsWith('SOR-')) this.activeTab = 'sorties';
         this.showErrors = false;
-        saveDraft(this.form);
+        this.persistInvoiceDraft();
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -1917,6 +2357,8 @@ export class ReceiptAdminPage {
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
     this.bindSettingsEvents();
+    this.bindDatePickers();
+    this.bindHeatmapEvents();
 
     const stdVp = this.root.querySelector<HTMLElement>('#receipt-responsive-viewport');
     if (stdVp && typeof ResizeObserver !== 'undefined') {
@@ -1952,6 +2394,7 @@ export class ReceiptAdminPage {
 
     enhancePhoneInputs(this.root);
     if (this.form.mmRecipientPhone) this.syncMobileMoneyFromPhone(this.form.mmRecipientPhone);
+    this.applyAdminLayout();
   }
 
   private bindOrdersEvents(): void {
@@ -1972,8 +2415,11 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector<HTMLInputElement>('#orders-filter-query')?.addEventListener('input', (e) => {
-      this.ordersFilter.query = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.ordersFilter.query = input.value;
+      const cursor = input.selectionStart;
       refreshOrdersView();
+      this.keepSearchFocus('#orders-filter-query', cursor);
     });
 
     this.root.querySelector<HTMLSelectElement>('#orders-filter-status')?.addEventListener('change', (e) => {
@@ -2134,8 +2580,11 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector<HTMLInputElement>('#clients-search-input')?.addEventListener('input', (e) => {
-      this.clientsFilter.search = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.clientsFilter.search = input.value;
+      const cursor = input.selectionStart;
       refreshClientsView();
+      this.keepSearchFocus('#clients-search-input', cursor);
     });
 
     this.root.querySelector<HTMLSelectElement>('#clients-status-filter')?.addEventListener('change', (e) => {
@@ -2529,8 +2978,11 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector<HTMLInputElement>('#msg-search-input')?.addEventListener('input', (e) => {
-      this.messageSearch = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.messageSearch = input.value;
+      const cursor = input.selectionStart;
       refreshMessagesView();
+      this.keepSearchFocus('#msg-search-input', cursor);
     });
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-chat-thread]').forEach((btn) => {
@@ -2617,6 +3069,77 @@ export class ReceiptAdminPage {
     });
   }
 
+  private shiftHeatmap(days: number): void {
+    const next = Math.max(0, this.heatmapEndOffset + days);
+    if (next === this.heatmapEndOffset) return;
+    this.heatmapEndOffset = next;
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
+  }
+
+  private heatmapIsCompact(): boolean {
+    return this.sidebarCollapsed || window.matchMedia('(max-width: 1023px)').matches;
+  }
+
+  private bindHeatmapEvents(): void {
+    const grid = this.root.querySelector<HTMLElement>('#sidebar-heatmap');
+    const activity = this.root.querySelector<HTMLElement>('.admin-side-activity');
+    activity?.querySelectorAll<HTMLButtonElement>('[data-heatmap-day]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (this.heatmapDragged) return;
+        this.heatmapPopupDay = button.dataset.heatmapDay ?? null;
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+      });
+    });
+    grid?.addEventListener('pointerdown', (event) => {
+      if (this.heatmapIsCompact()) return;
+      const startX = event.clientX;
+      this.heatmapDragged = false;
+      const move = (moveEvent: PointerEvent) => {
+        if (Math.abs(moveEvent.clientX - startX) > 18) this.heatmapDragged = true;
+      };
+      const up = (upEvent: PointerEvent) => {
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        const delta = upEvent.clientX - startX;
+        if (Math.abs(delta) < 28) return;
+        this.shiftHeatmap(delta > 0 ? 7 : -7);
+      };
+      window.addEventListener('pointermove', move);
+      window.addEventListener('pointerup', up);
+    });
+    this.root.querySelector('#heatmap-day-close')?.addEventListener('click', () => {
+      this.heatmapPopupDay = null;
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.root.querySelector('#heatmap-day-popup')?.addEventListener('click', (event) => {
+      if (event.target !== event.currentTarget) return;
+      this.heatmapPopupDay = null;
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+  }
+
+  private bindDatePickers(): void {
+    this.root.querySelectorAll<HTMLInputElement>('input[type="date"]').forEach((input) => {
+      if (input.dataset.pickerBound === '1') return;
+      input.dataset.pickerBound = '1';
+      input.addEventListener('click', () => {
+        try {
+          input.showPicker();
+        } catch {
+          input.focus();
+        }
+      });
+    });
+  }
+
   private bindPeriodAndReportEvents(): void {
     const rerenderPeriodViews = () => {
       const ovSlot = this.root.querySelector('#overview-tab-slot');
@@ -2626,7 +3149,8 @@ export class ReceiptAdminPage {
           this.stats,
           this.periodFilter,
           this.overviewAcctFilter,
-          [...this.overviewOpenDetails]
+          [...this.overviewOpenDetails],
+          this.overviewPeriodOpen
         );
       }
       const histSlot = this.root.querySelector('#history-tab-slot');
@@ -2635,11 +3159,13 @@ export class ReceiptAdminPage {
           this.history,
           this.historyFilters,
           Boolean(getSupabaseClient(this.settings)),
-          this.periodFilter
+          this.periodFilter,
+          this.historyPeriodOpen
         );
         this.bindHistoryEvents();
       }
       this.bindPeriodAndReportEvents();
+      this.bindDatePickers();
     };
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-acct-filter]').forEach((btn) => {
@@ -2657,6 +3183,15 @@ export class ReceiptAdminPage {
         if (key === 'MARGINS') {
           this.root.querySelector('#margin-graph-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-period-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const scope = btn.dataset.periodToggle;
+        if (scope === 'ov') this.overviewPeriodOpen = !this.overviewPeriodOpen;
+        if (scope === 'hist') this.historyPeriodOpen = !this.historyPeriodOpen;
+        rerenderPeriodViews();
       });
     });
 
@@ -2733,16 +3268,21 @@ export class ReceiptAdminPage {
           this.history,
           this.historyFilters,
           Boolean(getSupabaseClient(this.settings)),
-          this.periodFilter
+          this.periodFilter,
+          this.historyPeriodOpen
         );
         this.bindHistoryEvents();
         this.bindPeriodAndReportEvents();
+        this.bindDatePickers();
       }
     };
 
     this.root.querySelector<HTMLInputElement>('#history-filter-query')?.addEventListener('input', (e) => {
-      this.historyFilters.query = (e.target as HTMLInputElement).value;
+      const input = e.target as HTMLInputElement;
+      this.historyFilters.query = input.value;
+      const cursor = input.selectionStart;
       refreshHistoryView();
+      this.keepSearchFocus('#history-filter-query', cursor);
     });
     this.root.querySelector<HTMLInputElement>('#history-filter-date')?.addEventListener('change', (e) => {
       this.historyFilters.date = (e.target as HTMLInputElement).value;
@@ -2799,9 +3339,10 @@ export class ReceiptAdminPage {
         this.receiptNumber = row.receipt_number;
         this.editingExisting = true;
         this.issuedAt = new Date(row.created_at);
-        this.activeTab = 'facturier';
+        this.activeTab =
+          row.service_type === 'SORTIES' || row.receipt_number.startsWith('SOR-') ? 'sorties' : 'facturier';
         this.showErrors = false;
-        saveDraft(this.form);
+        this.persistInvoiceDraft();
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
@@ -3159,8 +3700,11 @@ export class ReceiptAdminPage {
           this.editingExisting = true;
           this.issuedAt = new Date(dup.existing.created_at);
           this.isSaving = false;
-          this.activeTab = 'facturier';
-          saveDraft(this.form);
+          this.activeTab =
+            dup.existing.service_type === 'SORTIES' || dup.existing.receipt_number.startsWith('SOR-')
+              ? 'sorties'
+              : 'facturier';
+          this.persistInvoiceDraft();
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
@@ -3172,13 +3716,13 @@ export class ReceiptAdminPage {
           );
           return;
         } else {
-          this.form = clearDraft();
+          this.form = this.isSortiesMode() ? clearSortiesDraft() : clearDraft();
           this.editingExisting = false;
           this.issuedAt = new Date();
           this.isSaving = false;
+          this.activeTab = this.isSortiesMode() ? 'sorties' : 'facturier';
           this.syncReceiptNumberFromHistory();
-          this.activeTab = 'facturier';
-          saveDraft(this.form);
+          this.persistInvoiceDraft();
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
@@ -3211,6 +3755,7 @@ export class ReceiptAdminPage {
           receiptNumber: this.receiptNumber,
           issuedAt: this.issuedAt,
           controlCode,
+          serviceType: this.isSortiesMode() ? 'SORTIES' : undefined,
           duplicateNote,
           form: this.form,
           breakdown,
@@ -3244,10 +3789,15 @@ export class ReceiptAdminPage {
 
       // 4. Rafraîchissement des compteurs COUNT, historique Supabase & numéro affiché
       await this.refreshSupabaseData();
-      this.receiptNumber = nextReceiptNumberFromSaved(
-        this.history.map((row) => row.receipt_number),
-        this.issuedAt
-      );
+      this.receiptNumber = this.isSortiesMode()
+        ? nextSortieNumberFromSaved(
+            this.history.map((row) => row.receipt_number),
+            this.issuedAt
+          )
+        : nextReceiptNumberFromSaved(
+            this.history.map((row) => row.receipt_number),
+            this.issuedAt
+          );
       const statsSlot = this.root.querySelector('#stats-bar-slot');
       if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
       const histTabBtn = this.root.querySelector('[data-admin-tab="history"]');
@@ -3397,7 +3947,7 @@ export class ReceiptAdminPage {
     const breakdown = this.getBreakdown();
     const cardSlot = this.root.querySelector('#commission-card-slot');
     if (cardSlot) {
-      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel, this.form.actualCostEur);
+      cardSlot.innerHTML = renderCommissionCard(breakdown, this.form.channel, this.form.actualCostEur, this.isSortiesMode());
     }
 
     const previewSlot = this.root.querySelector('#receipt-preview-slot');
@@ -3409,6 +3959,7 @@ export class ReceiptAdminPage {
         controlCode: this.getControlCode(),
         issuedAt: this.issuedAt,
         assets: this.assets,
+        sortie: this.isSortiesMode(),
       });
       this.applyResponsivePreviewScale();
     }

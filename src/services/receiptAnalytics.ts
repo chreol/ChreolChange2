@@ -24,6 +24,7 @@ export interface FinancialReport {
 
 export function resolveReceiptServiceType(row: SupabaseReceiptRow): ReceiptServiceType {
   if (row.service_type) return row.service_type;
+  if (row.receipt_number.startsWith('SOR-')) return 'SORTIES';
   if (row.receipt_number.startsWith('RET-')) return 'MM_RETRAIT';
   if (row.receipt_number.startsWith('B2B-')) return 'B2B';
   if (row.canal === 'paypal') return 'PAYPAL';
@@ -67,6 +68,12 @@ const SERVICE_META: Array<{
     shortLabel: 'Virement',
     color: '#3B82F6',
   },
+  {
+    type: 'SORTIES',
+    label: 'F. Sorties',
+    shortLabel: 'Sorties',
+    color: '#F87171',
+  },
 ];
 
 export type AccountingFilterKey = 'TRANSACTIONS' | 'MARGINS' | 'BONUSES' | 'LOSSES_ERRORS';
@@ -104,11 +111,15 @@ export function computeAccountingSummary(rows: SupabaseReceiptRow[]): Accounting
 
     if (!row.is_accounting_only) {
       transactionsCount += 1;
-      commissionsTotalEur += Number(row.commission) || 0;
-      const m = Number(row.margin_eur) || 0;
-      if (m !== 0) {
-        marginsCount += 1;
-        marginsTotalEur += m;
+      if (resolveReceiptServiceType(row) === 'SORTIES') {
+        commissionsTotalEur -= Number(row.amount_eur) || 0;
+      } else {
+        commissionsTotalEur += Number(row.commission) || 0;
+        const m = Number(row.margin_eur) || 0;
+        if (m !== 0) {
+          marginsCount += 1;
+          marginsTotalEur += m;
+        }
       }
     }
 
@@ -201,6 +212,15 @@ export function computeFinancialReport(rows: SupabaseReceiptRow[]): FinancialRep
     if (!bucket) continue;
 
     const gross = Number(row.amount_eur) || 0;
+    if (st === 'SORTIES') {
+      bucket.count += 1;
+      bucket.grossEur = Number((bucket.grossEur + gross).toFixed(2));
+      bucket.commissionEur = Number((bucket.commissionEur - gross).toFixed(2));
+      bucket.netEur = Number((bucket.netEur + gross).toFixed(2));
+      totalCount += 1;
+      totalCommission -= gross;
+      continue;
+    }
     const comm = Number(row.commission) || 0;
     const net = Number(row.net_amount) || 0;
     const margin = Number(row.margin_eur) || 0;

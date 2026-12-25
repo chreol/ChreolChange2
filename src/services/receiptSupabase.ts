@@ -84,7 +84,9 @@ export async function saveReceiptToSupabase(
 
   const inferredServiceType: ReceiptServiceType =
     input.serviceType ??
-    (input.receiptNumber.startsWith('RET-')
+    (input.receiptNumber.startsWith('SOR-')
+      ? 'SORTIES'
+      : input.receiptNumber.startsWith('RET-')
       ? 'MM_RETRAIT'
       : input.receiptNumber.startsWith('B2B-')
         ? 'B2B'

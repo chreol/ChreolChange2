@@ -859,13 +859,68 @@ header {
     padding-bottom: 0.4rem;
   }
 }
-.admin-sidebar-collapsed aside nav button > span:first-child {
-  width: 1.5rem;
-  overflow: hidden;
-  display: inline-block;
-  white-space: nowrap;
+input[type="date"] {
+  color-scheme: dark;
 }
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.9;
+  filter: invert(0.85);
+}
+
+.admin-side-icon {
+  width: 1.35rem;
+  text-align: center;
+  flex: 0 0 auto;
+}
+.admin-sidebar-collapsed .admin-sidebar {
+  padding-left: 0.4rem;
+  padding-right: 0.4rem;
+}
+.admin-sidebar-collapsed .admin-side-text,
 .admin-sidebar-collapsed .admin-side-label { display: none !important; }
+.heatmap-today-only { display: none; }
+.admin-sidebar-collapsed .admin-side-activity { display: block !important; }
+.admin-sidebar-collapsed .heatmap-full,
+.admin-sidebar-collapsed .heatmap-range,
+.admin-sidebar-collapsed .heatmap-hint { display: none !important; }
+.admin-sidebar-collapsed .heatmap-today-only { display: inline-flex; align-items: center; justify-content: center; }
+@media (max-width: 1023px) {
+  .heatmap-full,
+  .heatmap-range,
+  .heatmap-hint { display: none !important; }
+  .heatmap-today-only { display: inline-flex; align-items: center; justify-content: center; }
+}
+.admin-sidebar-collapsed aside nav button,
+.admin-sidebar-collapsed #btn-admin-logout,
+.admin-sidebar-collapsed aside .admin-side-settings {
+  justify-content: center;
+  position: relative;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.2rem;
+}
+.admin-sidebar-collapsed #admin-side-nav {
+  justify-content: flex-start;
+}
+.admin-sidebar-collapsed .admin-side-icon {
+  font-size: 1.15rem;
+}
+.admin-collapse-btn {
+  box-shadow: 0 0 0 2px rgba(197, 154, 74, 0.35);
+}
+.admin-sidebar-collapsed .admin-collapse-btn {
+  margin-inline: auto;
+}
+.admin-sidebar-collapsed .admin-side-badge {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 0.95rem;
+  padding: 0 0.2rem;
+  line-height: 0.95rem;
+  text-align: center;
+}
 #invoice-progress-dock .invoice-progress-compact ul {
   max-height: 2.4rem;
   overflow: auto;
@@ -1040,6 +1095,32 @@ header {
 .admin-stagger > *:nth-child(6) { animation-delay: 265ms; }
 .admin-stagger > *:nth-child(7) { animation-delay: 310ms; }
 .admin-stagger > *:nth-child(8) { animation-delay: 355ms; }
+
+.admin-layout-handle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(197, 154, 74, 0.55);
+  background: #171310;
+  color: #fde68a;
+  font-size: 11px;
+  line-height: 1;
+  cursor: grab;
+}
+.admin-layout-block {
+  position: relative;
+}
+.admin-layout-tab {
+  cursor: grab;
+}
+.admin-layout-dragging {
+  opacity: 0.72;
+  outline: 1px dashed rgba(197, 154, 74, 0.8);
+}
 
 /* Pilule pleine glissante (façon Tessel shared-element pill) */
 .admin-tab-slider {
