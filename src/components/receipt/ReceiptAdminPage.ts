@@ -132,6 +132,12 @@ import type { BaumeFulfillment, BaumeProductId } from '@/services/baumeSale';
 import type { AcceptedPaymentMethod } from '@/components/PaymentMethods';
 import { renderAdminClientsTab, type ClientsTabFilter } from '@/components/receipt/AdminClientsTab';
 import { renderAdminLoyaltyTab } from '@/components/receipt/AdminLoyaltyTab';
+import { bindAdminBulkSelection } from '@/components/receipt/adminBulkSelect';
+import {
+  formatBulkMutationMessage,
+  isLoyaltyAdminStatus,
+  runBulkMutations,
+} from '@/services/adminBulkMutations';
 import {
   adminAdjustLoyaltyPoints,
   adminAttachLoyaltyOrder,
@@ -139,8 +145,14 @@ import {
   adminGetLoyaltyCard,
   adminListLoyalty,
   adminResendLoyaltyCard,
+  adminDeleteLoyaltyAccount,
+  adminSetLoyaltyAccountActive,
+  adminSetLoyaltyAccountBlocked,
+  adminSetLoyaltyAccountStatus,
   adminSetLoyaltyCardActive,
   adminSetLoyaltyCardBlocked,
+  adminSetLoyaltyCardStatus,
+  adminUpdateLoyaltyAccount,
   adminUpdateLoyaltyCard,
   decodeLoyaltyQrFromFile,
   decodeLoyaltyQrFromVideo,
@@ -265,6 +277,13 @@ export class ReceiptAdminPage {
   private loyaltyLoading = false;
   private loyaltyScanMessage = '';
   private loyaltyCamera: MediaStream | null = null;
+  private selectedOrderIds = new Set<string>();
+  private selectedBaumeOrderIds = new Set<string>();
+  private selectedReceiptIds = new Set<string>();
+  private selectedLoyaltyCardNumbers = new Set<string>();
+  private selectedLoyaltyAccountIds = new Set<string>();
+  private loyaltyEditingAccountId: string | null = null;
+  private loyaltyEditingCardNumber: string | null = null;
   private contactSenders: ContactSender[] = [];
   private contactBeneficiaries: ContactBeneficiary[] = [];
   private contactLinks: ContactLink[] = [];
@@ -1170,6 +1189,9 @@ export class ReceiptAdminPage {
               ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history, {
                 orderId: this.editingOrderId,
                 baumeOrderId: this.editingBaumeOrderId,
+              }, {
+                orderIds: this.selectedOrderIds,
+                baumeOrderIds: this.selectedBaumeOrderIds,
               })}
             </div>
           </section>
@@ -1220,6 +1242,10 @@ export class ReceiptAdminPage {
                 selected: this.loyaltySelected,
                 loading: this.loyaltyLoading,
                 scanMessage: this.loyaltyScanMessage,
+                selectedCardNumbers: this.selectedLoyaltyCardNumbers,
+                selectedAccountIds: this.selectedLoyaltyAccountIds,
+                editingAccountId: this.loyaltyEditingAccountId,
+                editingCardNumber: this.loyaltyEditingCardNumber,
               })}
             </div>
           </section>
@@ -1627,7 +1653,7 @@ export class ReceiptAdminPage {
         <!-- Onglet 3 : Historique Supabase -->
         <section data-admin-panel="history" class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
-            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter, this.historyPeriodOpen, this.editingReceiptId)}
+            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter, this.historyPeriodOpen, this.editingReceiptId, this.selectedReceiptIds)}
           </div>
         </section>
 
@@ -2498,10 +2524,21 @@ export class ReceiptAdminPage {
         slot.innerHTML = renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history, {
           orderId: this.editingOrderId,
           baumeOrderId: this.editingBaumeOrderId,
+        }, {
+          orderIds: this.selectedOrderIds,
+          baumeOrderIds: this.selectedBaumeOrderIds,
         });
         this.bindOrdersEvents();
       }
     };
+
+    const ordersSlot = this.root.querySelector<HTMLElement>('#orders-tab-slot') ?? this.root;
+    bindAdminBulkSelection(
+      ordersSlot,
+      { orders: this.selectedOrderIds, 'baume-orders': this.selectedBaumeOrderIds },
+      refreshOrdersView
+    );
+    this.bindOrderBulkActions();
 
     this.root.querySelector('#btn-refresh-orders')?.addEventListener('click', async () => {
       await this.refreshSupabaseData();
@@ -2970,6 +3007,10 @@ export class ReceiptAdminPage {
       selected: this.loyaltySelected,
       loading: this.loyaltyLoading,
       scanMessage: this.loyaltyScanMessage,
+      selectedCardNumbers: this.selectedLoyaltyCardNumbers,
+      selectedAccountIds: this.selectedLoyaltyAccountIds,
+      editingAccountId: this.loyaltyEditingAccountId,
+      editingCardNumber: this.loyaltyEditingCardNumber,
     });
     this.bindLoyaltyEvents();
   }
@@ -3022,6 +3063,17 @@ export class ReceiptAdminPage {
   }
 
   private bindLoyaltyEvents(): void {
+    const loyaltySlot = this.root.querySelector<HTMLElement>('#loyalty-tab-slot') ?? this.root;
+    bindAdminBulkSelection(
+      loyaltySlot,
+      {
+        'loyalty-cards': this.selectedLoyaltyCardNumbers,
+        'loyalty-accounts': this.selectedLoyaltyAccountIds,
+      },
+      () => this.rerenderLoyaltyTab()
+    );
+    this.bindLoyaltyRowAndBulkActions();
+
     this.root.querySelector('#loyalty-admin-refresh')?.addEventListener('click', () => {
       void this.refreshLoyaltyAdmin();
     });
@@ -3208,6 +3260,16 @@ export class ReceiptAdminPage {
       }
     });
 
+    this.root.querySelector('#loyalty-admin-copy')?.addEventListener('click', async () => {
+      if (!this.loyaltySelected) return;
+      try {
+        await navigator.clipboard.writeText(this.loyaltySelected.cardNumber);
+        this.showToast(`Code ${this.loyaltySelected.cardNumber} copié.`);
+      } catch {
+        this.showToast('Copie impossible.', 'error');
+      }
+    });
+
     this.root.querySelector('#loyalty-admin-resend')?.addEventListener('click', async () => {
       if (!this.loyaltySelected) return;
       try {
@@ -3229,6 +3291,411 @@ export class ReceiptAdminPage {
       } catch (err) {
         this.showToast(err instanceof Error ? err.message : 'Suppression impossible', 'error');
       }
+    });
+  }
+
+  private bindOrderBulkActions(): void {
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-apply-status="orders"]')?.addEventListener('click', async () => {
+      const status = this.root.querySelector<HTMLSelectElement>('[data-bulk-status="orders"]')?.value as ClientOrderStatus | '';
+      if (!status) {
+        this.showToast('Choisissez un état à appliquer.', 'error');
+        return;
+      }
+      const result = await runBulkMutations([...this.selectedOrderIds], async (id) => {
+        await updateClientOrderStatus(id, status);
+      });
+      this.selectedOrderIds.clear();
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(formatBulkMutationMessage('État des commandes', result), result.failed.length ? 'error' : 'success');
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-delete="orders"]')?.addEventListener('click', async () => {
+      const count = this.selectedOrderIds.size;
+      if (!count || !window.confirm(`Supprimer ${count} commande${count > 1 ? 's' : ''} client ?`)) return;
+      const result = await runBulkMutations([...this.selectedOrderIds], async (id) => {
+        const order = this.clientOrders.find((row) => row.id === id);
+        if (!order) throw new Error('Commande introuvable.');
+        const linked = resolveLinkedReceiptNumber(order.order_number, order.linked_receipt_number, this.history);
+        if (linked) {
+          const receipt = this.history.find((row) => row.receipt_number === linked);
+          if (receipt) await deleteReceiptFromSupabase(receipt, this.settings);
+          await unlinkReceiptFromOrders(linked);
+        }
+        await deleteClientOrder(order.id);
+      });
+      this.selectedOrderIds.clear();
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(formatBulkMutationMessage('Suppression des commandes', result), result.failed.length ? 'error' : 'info');
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-apply-status="baume-orders"]')?.addEventListener('click', async () => {
+      const status = this.root.querySelector<HTMLSelectElement>('[data-bulk-status="baume-orders"]')?.value as
+        | BaumeOrderStatus
+        | '';
+      if (!status) {
+        this.showToast('Choisissez un état à appliquer.', 'error');
+        return;
+      }
+      const result = await runBulkMutations([...this.selectedBaumeOrderIds], async (id) => {
+        await updateBaumeOrderStatus(id, status);
+      });
+      this.selectedBaumeOrderIds.clear();
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(formatBulkMutationMessage('État des commandes baume', result), result.failed.length ? 'error' : 'success');
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-delete="baume-orders"]')?.addEventListener('click', async () => {
+      const count = this.selectedBaumeOrderIds.size;
+      if (!count || !window.confirm(`Supprimer ${count} commande${count > 1 ? 's' : ''} baume ?`)) return;
+      const result = await runBulkMutations([...this.selectedBaumeOrderIds], async (id) => {
+        const order = this.baumeOrders.find((row) => row.id === id);
+        if (!order) throw new Error('Commande baume introuvable.');
+        const linked = resolveLinkedReceiptNumber(order.order_number, order.linked_receipt_number, this.history);
+        if (linked) {
+          const receipt = this.history.find((row) => row.receipt_number === linked);
+          if (receipt) await deleteReceiptFromSupabase(receipt, this.settings);
+          await unlinkReceiptFromOrders(linked);
+        }
+        await deleteBaumeOrder(order.id);
+      });
+      this.selectedBaumeOrderIds.clear();
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(formatBulkMutationMessage('Suppression des commandes baume', result), result.failed.length ? 'error' : 'info');
+    });
+  }
+
+  private bindHistoryBulkActions(): void {
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-apply-status="receipts"]')?.addEventListener('click', async () => {
+      const status = this.root.querySelector<HTMLSelectElement>('[data-bulk-status="receipts"]')?.value as
+        | SupabaseReceiptRow['status']
+        | '';
+      if (!status) {
+        this.showToast('Choisissez un état à appliquer.', 'error');
+        return;
+      }
+      const result = await runBulkMutations([...this.selectedReceiptIds], async (id) => {
+        const row = this.history.find((item) => item.id === id);
+        if (!row) throw new Error('Facture introuvable.');
+        await updateReceiptStatusInSupabase(row, status, this.settings);
+      });
+      this.selectedReceiptIds.clear();
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(formatBulkMutationMessage('État des factures', result), result.failed.length ? 'error' : 'success');
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-delete="receipts"]')?.addEventListener('click', async () => {
+      const count = this.selectedReceiptIds.size;
+      if (!count || !window.confirm(`Supprimer ${count} facture${count > 1 ? 's' : ''} / reçu${count > 1 ? 's' : ''} ?`)) return;
+      const result = await runBulkMutations([...this.selectedReceiptIds], async (id) => {
+        const row = this.history.find((item) => item.id === id);
+        if (!row) throw new Error('Facture introuvable.');
+        await deleteReceiptFromSupabase(row, this.settings);
+        await unlinkReceiptFromOrders(row.receipt_number);
+      });
+      this.selectedReceiptIds.clear();
+      await this.refreshSupabaseData();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+      this.showToast(formatBulkMutationMessage('Suppression des factures', result), result.failed.length ? 'error' : 'info');
+    });
+  }
+
+  private bindLoyaltyRowAndBulkActions(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-edit]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cardNumber = btn.dataset.loyaltyCardEdit ?? '';
+        this.loyaltyEditingCardNumber = this.loyaltyEditingCardNumber === cardNumber ? null : cardNumber;
+        try {
+          if (this.loyaltyEditingCardNumber) await this.openLoyaltyCard(cardNumber);
+          else this.rerenderLoyaltyTab();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Carte introuvable', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLFormElement>('[data-loyalty-card-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const cardNumber = form.dataset.loyaltyCardEditForm ?? '';
+        const data = new FormData(form);
+        try {
+          this.loyaltySelected = await adminUpdateLoyaltyCard({
+            cardNumber,
+            fullName: String(data.get('fullName') ?? ''),
+            phone: String(data.get('phone') ?? ''),
+            email: String(data.get('email') ?? ''),
+          });
+          this.loyaltyEditingCardNumber = null;
+          this.showToast('Carte modifiée.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Modification impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLSelectElement>('[data-loyalty-card-status]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const cardNumber = sel.dataset.loyaltyCardStatus ?? '';
+        if (!cardNumber || !isLoyaltyAdminStatus(sel.value)) return;
+        try {
+          this.loyaltySelected = await adminSetLoyaltyCardStatus(cardNumber, sel.value);
+          this.showToast('État de la carte mis à jour.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Changement d’état impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-block]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cardNumber = btn.dataset.loyaltyCardBlock ?? '';
+        const nextBlocked = btn.dataset.blocked !== '1';
+        try {
+          this.loyaltySelected = await adminSetLoyaltyCardBlocked(cardNumber, nextBlocked);
+          this.showToast(nextBlocked ? 'Carte bloquée.' : 'Carte débloquée.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Blocage impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-active]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cardNumber = btn.dataset.loyaltyCardActive ?? '';
+        const nextActive = btn.dataset.active !== '1';
+        try {
+          this.loyaltySelected = await adminSetLoyaltyCardActive(cardNumber, nextActive);
+          this.showToast(nextActive ? 'Carte activée.' : 'Carte désactivée.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Activation impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-copy]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cardNumber = btn.dataset.loyaltyCardCopy ?? '';
+        try {
+          await navigator.clipboard.writeText(cardNumber);
+          this.showToast(`Code ${cardNumber} copié.`);
+        } catch {
+          this.showToast('Copie impossible.', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-adjust]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await this.openLoyaltyCard(btn.dataset.loyaltyCardAdjust ?? '');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Carte introuvable', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-resend]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        try {
+          await adminResendLoyaltyCard(btn.dataset.loyaltyCardResend ?? '');
+          this.showToast('Carte renvoyée par email.');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Envoi impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-card-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const cardNumber = btn.dataset.loyaltyCardDelete ?? '';
+        if (!cardNumber || !window.confirm(`Supprimer définitivement la carte ${cardNumber} ?`)) return;
+        try {
+          await adminDeleteLoyaltyCard(cardNumber);
+          if (this.loyaltySelected?.cardNumber === cardNumber) this.loyaltySelected = null;
+          this.selectedLoyaltyCardNumbers.delete(cardNumber);
+          this.showToast('Carte supprimée de la base.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Suppression impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-account-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.loyaltyAccountEdit ?? null;
+        this.loyaltyEditingAccountId = this.loyaltyEditingAccountId === id ? null : id;
+        this.rerenderLoyaltyTab();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLFormElement>('[data-loyalty-account-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const accountId = form.dataset.loyaltyAccountEditForm ?? '';
+        const data = new FormData(form);
+        try {
+          await adminUpdateLoyaltyAccount({
+            accountId,
+            fullName: String(data.get('fullName') ?? ''),
+            phone: String(data.get('phone') ?? ''),
+            email: String(data.get('email') ?? '') || null,
+            adminNotes: String(data.get('adminNotes') ?? '') || null,
+          });
+          this.loyaltyEditingAccountId = null;
+          this.showToast('Compte modifié.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Modification du compte impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLSelectElement>('[data-loyalty-account-status]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const accountId = sel.dataset.loyaltyAccountStatus ?? '';
+        if (!accountId || !isLoyaltyAdminStatus(sel.value)) return;
+        try {
+          await adminSetLoyaltyAccountStatus(accountId, sel.value);
+          this.showToast('État du compte mis à jour.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Changement d’état impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-account-block]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const accountId = btn.dataset.loyaltyAccountBlock ?? '';
+        const nextBlocked = btn.dataset.blocked !== '1';
+        try {
+          await adminSetLoyaltyAccountBlocked(accountId, nextBlocked);
+          this.showToast(nextBlocked ? 'Compte bloqué.' : 'Compte débloqué.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Blocage du compte impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-account-active]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const accountId = btn.dataset.loyaltyAccountActive ?? '';
+        const nextActive = btn.dataset.active !== '1';
+        try {
+          await adminSetLoyaltyAccountActive(accountId, nextActive);
+          this.showToast(nextActive ? 'Compte activé.' : 'Compte désactivé.');
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Activation du compte impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-loyalty-account-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const accountId = btn.dataset.loyaltyAccountDelete ?? '';
+        const label = btn.dataset.accountLabel ?? accountId;
+        if (!accountId || !window.confirm(`Supprimer définitivement le compte ${label} ?`)) return;
+        try {
+          await adminDeleteLoyaltyAccount(accountId);
+          this.selectedLoyaltyAccountIds.delete(accountId);
+          this.showToast(`Compte ${label} supprimé.`);
+          await this.refreshLoyaltyAdmin();
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Suppression du compte impossible', 'error');
+        }
+      });
+    });
+
+    const applyLoyaltyBulkStatus = async (list: 'loyalty-cards' | 'loyalty-accounts') => {
+      const status = this.root.querySelector<HTMLSelectElement>(`[data-bulk-status="${list}"]`)?.value ?? '';
+      if (!isLoyaltyAdminStatus(status)) {
+        this.showToast('Choisissez un état à appliquer.', 'error');
+        return;
+      }
+      const ids = list === 'loyalty-cards' ? [...this.selectedLoyaltyCardNumbers] : [...this.selectedLoyaltyAccountIds];
+      const result = await runBulkMutations(ids, async (id) => {
+        if (list === 'loyalty-cards') await adminSetLoyaltyCardStatus(id, status);
+        else await adminSetLoyaltyAccountStatus(id, status);
+      });
+      if (list === 'loyalty-cards') this.selectedLoyaltyCardNumbers.clear();
+      else this.selectedLoyaltyAccountIds.clear();
+      this.showToast(formatBulkMutationMessage('Changement d’état', result), result.failed.length ? 'error' : 'success');
+      await this.refreshLoyaltyAdmin();
+    };
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-apply-status="loyalty-cards"]')?.addEventListener('click', () => {
+      void applyLoyaltyBulkStatus('loyalty-cards');
+    });
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-apply-status="loyalty-accounts"]')?.addEventListener('click', () => {
+      void applyLoyaltyBulkStatus('loyalty-accounts');
+    });
+
+    const bindLoyaltyBulkFlag = (
+      selector: string,
+      list: 'loyalty-cards' | 'loyalty-accounts',
+      worker: (id: string) => Promise<void>,
+      label: string
+    ) => {
+      this.root.querySelector<HTMLButtonElement>(selector)?.addEventListener('click', async () => {
+        const ids = list === 'loyalty-cards' ? [...this.selectedLoyaltyCardNumbers] : [...this.selectedLoyaltyAccountIds];
+        const result = await runBulkMutations(ids, worker);
+        if (list === 'loyalty-cards') this.selectedLoyaltyCardNumbers.clear();
+        else this.selectedLoyaltyAccountIds.clear();
+        this.showToast(formatBulkMutationMessage(label, result), result.failed.length ? 'error' : 'success');
+        await this.refreshLoyaltyAdmin();
+      });
+    };
+
+    bindLoyaltyBulkFlag('[data-bulk-block="loyalty-cards"]', 'loyalty-cards', (id) => adminSetLoyaltyCardBlocked(id, true).then(() => undefined), 'Blocage des cartes');
+    bindLoyaltyBulkFlag('[data-bulk-unblock="loyalty-cards"]', 'loyalty-cards', (id) => adminSetLoyaltyCardBlocked(id, false).then(() => undefined), 'Déblocage des cartes');
+    bindLoyaltyBulkFlag('[data-bulk-activate="loyalty-cards"]', 'loyalty-cards', (id) => adminSetLoyaltyCardActive(id, true).then(() => undefined), 'Activation des cartes');
+    bindLoyaltyBulkFlag('[data-bulk-deactivate="loyalty-cards"]', 'loyalty-cards', (id) => adminSetLoyaltyCardActive(id, false).then(() => undefined), 'Désactivation des cartes');
+    bindLoyaltyBulkFlag('[data-bulk-block="loyalty-accounts"]', 'loyalty-accounts', (id) => adminSetLoyaltyAccountBlocked(id, true).then(() => undefined), 'Blocage des comptes');
+    bindLoyaltyBulkFlag('[data-bulk-unblock="loyalty-accounts"]', 'loyalty-accounts', (id) => adminSetLoyaltyAccountBlocked(id, false).then(() => undefined), 'Déblocage des comptes');
+    bindLoyaltyBulkFlag('[data-bulk-activate="loyalty-accounts"]', 'loyalty-accounts', (id) => adminSetLoyaltyAccountActive(id, true).then(() => undefined), 'Activation des comptes');
+    bindLoyaltyBulkFlag('[data-bulk-deactivate="loyalty-accounts"]', 'loyalty-accounts', (id) => adminSetLoyaltyAccountActive(id, false).then(() => undefined), 'Désactivation des comptes');
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-delete="loyalty-cards"]')?.addEventListener('click', async () => {
+      const count = this.selectedLoyaltyCardNumbers.size;
+      if (!count || !window.confirm(`Supprimer ${count} carte${count > 1 ? 's' : ''} de fidélité ?`)) return;
+      const result = await runBulkMutations([...this.selectedLoyaltyCardNumbers], (id) => adminDeleteLoyaltyCard(id));
+      this.selectedLoyaltyCardNumbers.clear();
+      this.loyaltySelected = null;
+      this.showToast(formatBulkMutationMessage('Suppression des cartes', result), result.failed.length ? 'error' : 'info');
+      await this.refreshLoyaltyAdmin();
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-delete="loyalty-accounts"]')?.addEventListener('click', async () => {
+      const count = this.selectedLoyaltyAccountIds.size;
+      if (!count || !window.confirm(`Supprimer ${count} compte${count > 1 ? 's' : ''} client ?`)) return;
+      const result = await runBulkMutations([...this.selectedLoyaltyAccountIds], (id) => adminDeleteLoyaltyAccount(id));
+      this.selectedLoyaltyAccountIds.clear();
+      this.showToast(formatBulkMutationMessage('Suppression des comptes', result), result.failed.length ? 'error' : 'info');
+      await this.refreshLoyaltyAdmin();
     });
   }
 
@@ -3437,7 +3904,9 @@ export class ReceiptAdminPage {
           this.historyFilters,
           Boolean(getSupabaseClient(this.settings)),
           this.periodFilter,
-          this.historyPeriodOpen
+          this.historyPeriodOpen,
+          this.editingReceiptId,
+          this.selectedReceiptIds
         );
         this.bindHistoryEvents();
       }
@@ -3547,13 +4016,18 @@ export class ReceiptAdminPage {
           Boolean(getSupabaseClient(this.settings)),
           this.periodFilter,
           this.historyPeriodOpen,
-          this.editingReceiptId
+          this.editingReceiptId,
+          this.selectedReceiptIds
         );
         this.bindHistoryEvents();
         this.bindPeriodAndReportEvents();
         this.bindDatePickers();
       }
     };
+
+    const historySlot = this.root.querySelector<HTMLElement>('#history-tab-slot') ?? this.root;
+    bindAdminBulkSelection(historySlot, { receipts: this.selectedReceiptIds }, refreshHistoryView);
+    this.bindHistoryBulkActions();
 
     this.root.querySelector<HTMLInputElement>('#history-filter-query')?.addEventListener('input', (e) => {
       const input = e.target as HTMLInputElement;
@@ -3830,7 +4304,8 @@ export class ReceiptAdminPage {
             Boolean(getSupabaseClient(this.settings)),
             this.periodFilter,
             this.historyPeriodOpen,
-            this.editingReceiptId
+            this.editingReceiptId,
+            this.selectedReceiptIds
           );
           this.bindHistoryEvents();
           this.bindPeriodAndReportEvents();
@@ -3850,7 +4325,8 @@ export class ReceiptAdminPage {
             Boolean(getSupabaseClient(this.settings)),
             this.periodFilter,
             this.historyPeriodOpen,
-            this.editingReceiptId
+            this.editingReceiptId,
+            this.selectedReceiptIds
           );
           this.bindHistoryEvents();
           this.bindPeriodAndReportEvents();

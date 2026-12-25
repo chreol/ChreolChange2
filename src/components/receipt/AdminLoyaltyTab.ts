@@ -1,4 +1,14 @@
 import type { LoyaltyAdminAccount, LoyaltyAdminCard } from '@/services/loyalty';
+import {
+  LOYALTY_ADMIN_STATUS_LABEL,
+  loyaltyAdminStatus,
+  type LoyaltyAdminStatus,
+} from '@/services/adminBulkMutations';
+import {
+  renderBulkActionBar,
+  renderRowSelectCheckbox,
+  renderSelectAllCheckbox,
+} from '@/components/receipt/adminBulkSelect';
 
 function esc(v: unknown): string {
   return String(v ?? '')
@@ -9,6 +19,31 @@ function esc(v: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+const LOYALTY_STATUS_OPTIONS = (Object.keys(LOYALTY_ADMIN_STATUS_LABEL) as LoyaltyAdminStatus[]).map((value) => ({
+  value,
+  label: LOYALTY_ADMIN_STATUS_LABEL[value],
+}));
+
+function loyaltyBulkButtons(list: string): string {
+  return `
+    <button type="button" data-bulk-block="${esc(list)}" class="px-3 py-1.5 rounded-lg border border-amber-500/50 text-xs font-bold text-amber-300 cursor-pointer">Bloquer</button>
+    <button type="button" data-bulk-unblock="${esc(list)}" class="px-3 py-1.5 rounded-lg border border-emerald-500/50 text-xs font-bold text-emerald-300 cursor-pointer">Débloquer</button>
+    <button type="button" data-bulk-activate="${esc(list)}" class="px-3 py-1.5 rounded-lg border border-emerald-500/50 text-xs font-bold text-emerald-300 cursor-pointer">Activer</button>
+    <button type="button" data-bulk-deactivate="${esc(list)}" class="px-3 py-1.5 rounded-lg border border-amber-500/50 text-xs font-bold text-amber-300 cursor-pointer">Désactiver</button>
+  `;
+}
+
+function statusSelect(kind: 'card' | 'account', id: string, status: LoyaltyAdminStatus): string {
+  const attr = kind === 'card' ? 'data-loyalty-card-status' : 'data-loyalty-account-status';
+  return `
+    <select ${attr}="${esc(id)}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1 text-[11px] font-bold text-white">
+      ${LOYALTY_STATUS_OPTIONS.map(
+        (option) => `<option value="${option.value}" ${status === option.value ? 'selected' : ''}>${option.label}</option>`
+      ).join('')}
+    </select>
+  `;
+}
+
 export function renderAdminLoyaltyTab(input: {
   query: string;
   cards: LoyaltyAdminCard[];
@@ -17,8 +52,17 @@ export function renderAdminLoyaltyTab(input: {
   selected: LoyaltyAdminCard | null;
   loading: boolean;
   scanMessage: string;
+  selectedCardNumbers?: Iterable<string>;
+  selectedAccountIds?: Iterable<string>;
+  editingAccountId?: string | null;
+  editingCardNumber?: string | null;
 }): string {
   const selected = input.selected;
+  const selectedCardNumbers = new Set(input.selectedCardNumbers ?? []);
+  const selectedAccountIds = new Set(input.selectedAccountIds ?? []);
+  const editingAccountId = input.editingAccountId ?? null;
+  const editingCardNumber = input.editingCardNumber ?? null;
+
   return `
     <div class="space-y-5">
       <div class="rounded-2xl border border-[#C59A4A]/35 bg-[#171310] p-5 space-y-4">
@@ -64,7 +108,7 @@ export function renderAdminLoyaltyTab(input: {
                 <div>
                   <div class="font-mono text-xl font-extrabold text-[#C59A4A]">${esc(selected.cardNumber)}</div>
                   <div class="text-sm text-[#FAF6EE]">${esc(selected.fullName)} · ${esc(selected.phone)} · ${esc(selected.email)}</div>
-                  <div class="text-xs text-[#E8D8B8]/70">Inscription ${new Date(selected.registeredAt).toLocaleDateString('fr-FR')}${selected.memberNumber ? ` · Compte #${selected.memberNumber}` : ' · Sans compte lié'}${selected.accountBlocked ? ' · Compte bloqué' : ''}</div>
+                  <div class="text-xs text-[#E8D8B8]/70">Inscription ${new Date(selected.registeredAt).toLocaleDateString('fr-FR')}${selected.memberNumber ? ` · Compte #${selected.memberNumber}` : ' · Sans compte lié'}${selected.accountBlocked ? ' · Compte bloqué' : ''}${selected.accountActive === false ? ' · Compte désactivé' : ''}</div>
                   <div class="text-xs ${selected.cardBlocked || !selected.cardActive ? 'text-red-300' : 'text-emerald-300'}">Carte ${selected.cardBlocked ? 'bloquée' : 'débloquée'} · ${selected.cardActive ? 'active' : 'désactivée'}</div>
                   <div class="text-xs text-[#E8D8B8]/70">Parrain : ${selected.referredBy ? esc(selected.referredBy) : 'aucun'} · Récompense : ${selected.referralRewarded ? 'déjà versée' : 'en attente ou absente'}</div>
                 </div>
@@ -102,6 +146,7 @@ export function renderAdminLoyaltyTab(input: {
               </form>
 
               <div class="flex flex-wrap gap-2">
+                ${statusSelect('card', selected.cardNumber, loyaltyAdminStatus({ blocked: selected.cardBlocked, active: selected.cardActive }))}
                 <button type="button" id="loyalty-admin-toggle-block" class="px-3 py-2 rounded-lg border text-xs font-bold cursor-pointer ${
                   selected.cardBlocked
                     ? 'border-emerald-500/50 text-emerald-300'
@@ -112,6 +157,7 @@ export function renderAdminLoyaltyTab(input: {
                     ? 'border-amber-500/50 text-amber-300'
                     : 'border-emerald-500/50 text-emerald-300'
                 }">${selected.cardActive ? 'Désactiver la carte' : 'Réactiver la carte'}</button>
+                <button type="button" id="loyalty-admin-copy" class="px-3 py-2 rounded-lg border border-[#C59A4A]/40 text-xs font-bold text-[#E8D8B8] cursor-pointer">Copier le code</button>
                 <button type="button" id="loyalty-admin-resend" class="px-3 py-2 rounded-lg border border-[#C59A4A]/40 text-xs font-bold text-[#E8D8B8] cursor-pointer">Renvoyer par email</button>
                 <button type="button" id="loyalty-admin-delete" class="px-3 py-2 rounded-lg border border-red-400/50 text-xs font-bold text-red-300 cursor-pointer">Supprimer de la base</button>
               </div>
@@ -151,25 +197,79 @@ export function renderAdminLoyaltyTab(input: {
 
       <div class="grid grid-cols-1 xl:grid-cols-2 gap-4">
         <div class="rounded-2xl border border-[#C59A4A]/25 bg-[#171310] p-4 space-y-2">
-          <div class="text-sm font-extrabold text-[#FAF6EE]">Cartes de fidélité</div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-sm font-extrabold text-[#FAF6EE]">Cartes de fidélité</div>
+            ${renderSelectAllCheckbox(
+              'loyalty-cards',
+              input.cards.map((card) => card.cardNumber),
+              selectedCardNumbers
+            )}
+          </div>
+          ${renderBulkActionBar({
+            list: 'loyalty-cards',
+            count: selectedCardNumbers.size,
+            statusOptions: LOYALTY_STATUS_OPTIONS,
+            extraButtons: loyaltyBulkButtons('loyalty-cards'),
+          })}
           ${
             input.loading
               ? '<div class="text-xs text-[#E8D8B8]/70">Chargement…</div>'
               : input.cards.length
                 ? input.cards
-                    .map(
-                      (card) => `
-                        <button type="button" data-loyalty-open="${esc(card.cardNumber)}" class="w-full text-left rounded-xl border ${selected?.cardNumber === card.cardNumber ? 'border-[#C59A4A]' : 'border-white/10'} bg-[#0e0b09] p-3 cursor-pointer">
-                          <div class="font-mono text-xs font-extrabold text-[#C59A4A]">${esc(card.cardNumber)} · ${card.pointsBalance} pts${card.cardBlocked ? ' · bloquée' : ''}${card.cardActive ? '' : ' · désactivée'}</div>
-                          <div class="text-xs text-[#E8D8B8]">${esc(card.fullName)} · ${esc(card.phone)} · ${esc(card.email)}</div>
-                        </button>`
-                    )
+                    .map((card) => {
+                      const status = loyaltyAdminStatus({ blocked: card.cardBlocked, active: card.cardActive });
+                      const isEditing = editingCardNumber === card.cardNumber;
+                      return `
+                        <div class="rounded-xl border ${selected?.cardNumber === card.cardNumber ? 'border-[#C59A4A]' : 'border-white/10'} bg-[#0e0b09] p-3 space-y-2">
+                          <div class="flex items-start gap-2">
+                            ${renderRowSelectCheckbox('loyalty-cards', card.cardNumber, selectedCardNumbers.has(card.cardNumber))}
+                            <button type="button" data-loyalty-open="${esc(card.cardNumber)}" class="flex-1 text-left cursor-pointer">
+                              <div class="font-mono text-xs font-extrabold text-[#C59A4A]">${esc(card.cardNumber)} · ${card.pointsBalance} pts · ${LOYALTY_ADMIN_STATUS_LABEL[status]}</div>
+                              <div class="text-xs text-[#E8D8B8]">${esc(card.fullName)} · ${esc(card.phone)} · ${esc(card.email)}</div>
+                            </button>
+                          </div>
+                          <div class="flex flex-wrap gap-1.5">
+                            <button type="button" data-loyalty-open="${esc(card.cardNumber)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/40 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">Voir</button>
+                            <button type="button" data-loyalty-card-edit="${esc(card.cardNumber)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/40 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
+                            ${statusSelect('card', card.cardNumber, status)}
+                            <button type="button" data-loyalty-card-block="${esc(card.cardNumber)}" data-blocked="${card.cardBlocked ? '1' : '0'}" class="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${card.cardBlocked ? 'border-emerald-500/50 text-emerald-300' : 'border-amber-500/50 text-amber-300'}">${card.cardBlocked ? 'Débloquer' : 'Bloquer'}</button>
+                            <button type="button" data-loyalty-card-active="${esc(card.cardNumber)}" data-active="${card.cardActive ? '1' : '0'}" class="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${card.cardActive ? 'border-amber-500/50 text-amber-300' : 'border-emerald-500/50 text-emerald-300'}">${card.cardActive ? 'Désactiver' : 'Activer'}</button>
+                            <button type="button" data-loyalty-card-copy="${esc(card.cardNumber)}" class="px-2 py-1 rounded-lg border border-white/15 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">Copier</button>
+                            <button type="button" data-loyalty-card-adjust="${esc(card.cardNumber)}" class="px-2 py-1 rounded-lg border border-white/15 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">Points</button>
+                            <button type="button" data-loyalty-card-resend="${esc(card.cardNumber)}" class="px-2 py-1 rounded-lg border border-white/15 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">Email</button>
+                            <button type="button" data-loyalty-card-delete="${esc(card.cardNumber)}" class="px-2 py-1 rounded-lg border border-red-400/50 text-[11px] font-bold text-red-300 cursor-pointer">Supprimer</button>
+                          </div>
+                          ${
+                            isEditing
+                              ? `<form data-loyalty-card-edit-form="${esc(card.cardNumber)}" class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                  <input name="fullName" required value="${esc(card.fullName)}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                  <input name="phone" required value="${esc(card.phone)}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                  <input name="email" type="email" required value="${esc(card.email)}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                  <button type="submit" class="sm:col-span-3 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold py-1.5 cursor-pointer">Enregistrer la carte</button>
+                                </form>`
+                              : ''
+                          }
+                        </div>`;
+                    })
                     .join('')
                 : '<div class="text-xs text-[#E8D8B8]/70">Aucune carte.</div>'
           }
         </div>
         <div class="rounded-2xl border border-[#C59A4A]/25 bg-[#171310] p-4 space-y-2">
-          <div class="text-sm font-extrabold text-[#FAF6EE]">Comptes clients</div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-sm font-extrabold text-[#FAF6EE]">Comptes clients</div>
+            ${renderSelectAllCheckbox(
+              'loyalty-accounts',
+              input.accounts.map((account) => account.id),
+              selectedAccountIds
+            )}
+          </div>
+          ${renderBulkActionBar({
+            list: 'loyalty-accounts',
+            count: selectedAccountIds.size,
+            statusOptions: LOYALTY_STATUS_OPTIONS,
+            extraButtons: loyaltyBulkButtons('loyalty-accounts'),
+          })}
           ${
             input.accounts.length
               ? input.accounts
@@ -177,11 +277,41 @@ export function renderAdminLoyaltyTab(input: {
                     const card = input.cards.find(
                       (item) => item.clientId === account.id || (account.email && item.email === account.email.toLowerCase())
                     );
+                    const status = loyaltyAdminStatus({
+                      blocked: account.is_blocked,
+                      active: account.is_active !== false,
+                    });
+                    const isEditing = editingAccountId === account.id;
                     return `
-                      <button type="button" data-loyalty-account="${esc(card?.cardNumber ?? '')}" data-loyalty-account-query="${esc(account.email || account.phone)}" class="w-full text-left rounded-xl border border-white/10 bg-[#0e0b09] p-3 cursor-pointer">
-                        <div class="text-xs font-extrabold text-white">#${account.member_number} · ${esc(account.full_name)}${account.is_blocked ? ' · bloqué' : ''}</div>
-                        <div class="text-xs text-[#E8D8B8]">${esc(account.phone)} · ${esc(account.email ?? 'sans email')} · ${card ? esc(card.cardNumber) : 'pas encore de carte'}</div>
-                      </button>`;
+                      <div class="rounded-xl border border-white/10 bg-[#0e0b09] p-3 space-y-2">
+                        <div class="flex items-start gap-2">
+                          ${renderRowSelectCheckbox('loyalty-accounts', account.id, selectedAccountIds.has(account.id))}
+                          <button type="button" data-loyalty-account="${esc(card?.cardNumber ?? '')}" data-loyalty-account-query="${esc(account.email || account.phone)}" class="flex-1 text-left cursor-pointer">
+                            <div class="text-xs font-extrabold text-white">#${account.member_number} · ${esc(account.full_name)} · ${LOYALTY_ADMIN_STATUS_LABEL[status]}</div>
+                            <div class="text-xs text-[#E8D8B8]">${esc(account.phone)} · ${esc(account.email ?? 'sans email')} · ${card ? esc(card.cardNumber) : 'pas encore de carte'}</div>
+                            ${account.admin_notes ? `<div class="text-[11px] text-amber-300/85">Note : ${esc(account.admin_notes)}</div>` : ''}
+                          </button>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <button type="button" data-loyalty-account="${esc(card?.cardNumber ?? '')}" data-loyalty-account-query="${esc(account.email || account.phone)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/40 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">Voir</button>
+                          <button type="button" data-loyalty-account-edit="${esc(account.id)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/40 text-[11px] font-bold text-[#E8D8B8] cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
+                          ${statusSelect('account', account.id, status)}
+                          <button type="button" data-loyalty-account-block="${esc(account.id)}" data-blocked="${account.is_blocked ? '1' : '0'}" class="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${account.is_blocked ? 'border-emerald-500/50 text-emerald-300' : 'border-amber-500/50 text-amber-300'}">${account.is_blocked ? 'Débloquer' : 'Bloquer'}</button>
+                          <button type="button" data-loyalty-account-active="${esc(account.id)}" data-active="${account.is_active === false ? '0' : '1'}" class="px-2 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${account.is_active === false ? 'border-emerald-500/50 text-emerald-300' : 'border-amber-500/50 text-amber-300'}">${account.is_active === false ? 'Activer' : 'Désactiver'}</button>
+                          <button type="button" data-loyalty-account-delete="${esc(account.id)}" data-account-label="#${esc(account.member_number)} ${esc(account.full_name)}" class="px-2 py-1 rounded-lg border border-red-400/50 text-[11px] font-bold text-red-300 cursor-pointer">Supprimer</button>
+                        </div>
+                        ${
+                          isEditing
+                            ? `<form data-loyalty-account-edit-form="${esc(account.id)}" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <input name="fullName" required value="${esc(account.full_name)}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                <input name="phone" required value="${esc(account.phone)}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                <input name="email" type="email" value="${esc(account.email ?? '')}" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                <input name="adminNotes" value="${esc(account.admin_notes ?? '')}" placeholder="Notes admin" class="rounded-lg border border-[#C59A4A]/35 bg-[#171310] px-2 py-1.5 text-xs text-white" />
+                                <button type="submit" class="sm:col-span-2 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold py-1.5 cursor-pointer">Enregistrer le compte</button>
+                              </form>`
+                            : ''
+                        }
+                      </div>`;
                   })
                   .join('')
               : '<div class="text-xs text-[#E8D8B8]/70">Aucun compte.</div>'

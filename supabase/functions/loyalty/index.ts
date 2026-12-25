@@ -6,6 +6,7 @@ import { detailTable, escEmail, premiumEmail } from '../_shared/premiumEmail.ts'
 import {
   ensureLoyaltyCard,
   findLoyaltyCard,
+  loyaltyAccountHoldReason,
   loyaltyCardHoldReason,
   loyaltyDigits,
   type LoyaltyCardRow,
@@ -155,6 +156,51 @@ function cardHoldReason(card: CardRow): string | null {
   return loyaltyCardHoldReason(card);
 }
 
+async function accountHoldReason(supabase: SupabaseClient, clientId: string | null | undefined): Promise<string | null> {
+  if (!clientId) return null;
+  const { data } = await supabase
+    .from('client_profiles')
+    .select('is_blocked, is_active')
+    .eq('id', clientId)
+    .maybeSingle<{ is_blocked: boolean; is_active: boolean | null }>();
+  return loyaltyAccountHoldReason(data);
+}
+
+async function fullHoldReason(supabase: SupabaseClient, card: CardRow): Promise<string | null> {
+  return cardHoldReason(card) ?? (await accountHoldReason(supabase, card.client_id));
+}
+
+function loyaltyStatusFlags(status: string): { is_blocked: boolean; is_active: boolean } | null {
+  if (status === 'ACTIF') return { is_blocked: false, is_active: true };
+  if (status === 'BLOQUE') return { is_blocked: true, is_active: true };
+  if (status === 'DESACTIVE') return { is_blocked: false, is_active: false };
+  return null;
+}
+
+function adminAccountPayload(profile: {
+  id: string;
+  member_number: number;
+  full_name: string;
+  phone: string;
+  email: string | null;
+  is_blocked: boolean;
+  is_active?: boolean | null;
+  admin_notes?: string | null;
+  auth_provider: string;
+}) {
+  return {
+    id: profile.id,
+    member_number: profile.member_number,
+    full_name: profile.full_name,
+    phone: profile.phone,
+    email: profile.email,
+    is_blocked: Boolean(profile.is_blocked),
+    is_active: profile.is_active !== false,
+    admin_notes: profile.admin_notes ?? null,
+    auth_provider: profile.auth_provider,
+  };
+}
+
 function ownerMatches(card: CardRow, phone?: string, email?: string): boolean {
   const phoneOk = phone ? digits(phone) === card.phone_digits || digits(phone).endsWith(card.phone_digits) || card.phone_digits.endsWith(digits(phone)) : false;
   const emailOk = email ? email.trim().toLowerCase() === card.email : false;
@@ -201,7 +247,7 @@ async function applyReferral(
 ): Promise<CardRow> {
   const code = normalizeReferralCode(referralCode);
   if (!code) return card;
-  const hold = cardHoldReason(card);
+  const hold = await fullHoldReason(supabase, card);
   if (hold) throw new Error(hold);
   if (card.referred_by || card.referral_rewarded) {
     throw new Error('Un code de parrainage est déjà enregistré sur cette carte.');
@@ -242,6 +288,8 @@ async function ensureCard(
     referralCode?: string;
   }
 ): Promise<CardRow> {
+  const accountHold = await accountHoldReason(supabase, input.clientId);
+  if (accountHold) throw new Error(accountHold);
   const referralCode = normalizeReferralCode(input.referralCode);
   if (referralCode) {
     const referrer = await findCard(supabase, { cardNumber: referralCode });
@@ -284,7 +332,7 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
 
   const { data: card } = await supabase.from('loyalty_cards').select('*').eq('id', order.loyalty_card_id).maybeSingle<CardRow>();
   if (!card) return;
-  if (cardHoldReason(card)) return;
+  if (await fullHoldReason(supabase, card)) return;
 
   const points = Math.floor(sentEur(order));
   if (points > 0) {
@@ -309,7 +357,7 @@ async function creditPaidOrder(supabase: SupabaseClient, orderId: string): Promi
       return;
     }
     const { data: referrer } = await supabase.from('loyalty_cards').select('*').eq('id', current.referred_by).maybeSingle<CardRow>();
-    if (referrer && !cardHoldReason(referrer)) {
+    if (referrer && !(await fullHoldReason(supabase, referrer))) {
       const { error: rewardErr } = await supabase
         .from('loyalty_cards')
         .update({ referral_rewarded: true, updated_at: new Date().toISOString() })
@@ -350,7 +398,7 @@ async function adminCardPayload(supabase: SupabaseClient, card: CardRow) {
     card.client_id
       ? supabase
           .from('client_profiles')
-          .select('id, member_number, full_name, phone, email, is_blocked, auth_provider')
+          .select('id, member_number, full_name, phone, email, is_blocked, is_active, admin_notes, auth_provider')
           .eq('id', card.client_id)
           .maybeSingle()
       : Promise.resolve({ data: null }),
@@ -362,6 +410,8 @@ async function adminCardPayload(supabase: SupabaseClient, card: CardRow) {
     phone: string;
     email: string | null;
     is_blocked: boolean;
+    is_active?: boolean | null;
+    admin_notes?: string | null;
     auth_provider: string;
   } | null;
   return {
@@ -377,6 +427,7 @@ async function adminCardPayload(supabase: SupabaseClient, card: CardRow) {
     cardActive: card.is_active !== false,
     memberNumber: profile?.member_number ?? null,
     accountBlocked: profile?.is_blocked ?? false,
+    accountActive: profile ? profile.is_active !== false : true,
     authProvider: profile?.auth_provider ?? null,
     orders: orders ?? [],
     ledger: ledger ?? [],
@@ -397,6 +448,8 @@ Deno.serve(async (req) => {
     if (action === 'ensure_card') {
       if (!body.fullName || !body.phone || !body.email) return json({ error: 'Nom, téléphone et email obligatoires.' }, 400);
       const card = await ensureCard(supabase, body);
+      const ensureHold = await fullHoldReason(supabase, card);
+      if (ensureHold) return json({ error: ensureHold }, 403);
       return json({ card: publicCard(card), pointsBalance: card.points_balance });
     }
 
@@ -436,7 +489,7 @@ Deno.serve(async (req) => {
         ledger: ledger ?? [],
         referredBy,
         referralRewarded: card.referral_rewarded,
-        canApplyReferral: !card.referred_by && !card.referral_rewarded && !cardHoldReason(card),
+        canApplyReferral: !card.referred_by && !card.referral_rewarded && !(await fullHoldReason(supabase, card)),
         cardBlocked: Boolean(card.is_blocked),
         cardActive: card.is_active !== false,
       });
@@ -450,7 +503,7 @@ Deno.serve(async (req) => {
       if (body.clientId && card.client_id && card.client_id !== body.clientId) {
         return json({ error: 'Cette carte appartient à un autre compte.' }, 403);
       }
-      const hold = cardHoldReason(card);
+      const hold = await fullHoldReason(supabase, card);
       if (hold) return json({ error: hold }, 403);
       const updated = await applyReferral(supabase, card, String(body.referralCode ?? ''));
       return json({
@@ -467,7 +520,7 @@ Deno.serve(async (req) => {
       if (!body.clientId && !ownerMatches(card, body.phone, body.email)) {
         return json({ error: 'Téléphone ou email différent de la carte.' }, 403);
       }
-      const attachHold = cardHoldReason(card);
+      const attachHold = await fullHoldReason(supabase, card);
       if (attachHold) return json({ error: attachHold }, 403);
       const { data: order } = await supabase
         .from('client_orders')
@@ -487,7 +540,7 @@ Deno.serve(async (req) => {
     if (action === 'claim_orders') {
       const card = await findCard(supabase, body);
       if (!card || !ownerMatches(card, body.phone, body.email)) return json({ error: 'Identité non reconnue pour cette carte.' }, 403);
-      const claimHold = cardHoldReason(card);
+      const claimHold = await fullHoldReason(supabase, card);
       if (claimHold) return json({ error: claimHold }, 403);
       const since = new Date(Date.now() - CLAIM_MAX_AGE_DAYS * 86400000).toISOString();
       let query = supabase
@@ -517,7 +570,7 @@ Deno.serve(async (req) => {
       if (!card || (!body.clientId && !ownerMatches(card, body.phone, body.email))) {
         return json({ error: 'Carte introuvable.' }, 404);
       }
-      const redeemHold = cardHoldReason(card);
+      const redeemHold = await fullHoldReason(supabase, card);
       if (redeemHold) return json({ error: redeemHold }, 403);
       const euros = Math.floor(Number(body.euros) || 0);
       if (euros <= 0) return json({ error: 'Indiquez un montant en euros entiers.' }, 400);
@@ -541,7 +594,7 @@ Deno.serve(async (req) => {
     if (action === 'transfer') {
       const from = await findCard(supabase, { cardNumber: body.fromCard, clientId: body.clientId, phone: body.phone, email: body.email });
       if (!from || (!body.clientId && !ownerMatches(from, body.phone, body.email))) return json({ error: 'Carte source introuvable.' }, 404);
-      const fromHold = cardHoldReason(from);
+      const fromHold = await fullHoldReason(supabase, from);
       if (fromHold) return json({ error: fromHold }, 403);
       const points = Math.floor(Number(body.points) || 0);
       if (points < POINTS_PER_EURO || points % POINTS_PER_EURO !== 0) {
@@ -564,7 +617,7 @@ Deno.serve(async (req) => {
       });
       if (!to) return json({ error: 'Destinataire introuvable.' }, 404);
       if (to.id === from.id) return json({ error: 'Choisissez une autre carte.' }, 400);
-      const toHold = cardHoldReason(to);
+      const toHold = await fullHoldReason(supabase, to);
       if (toHold) return json({ error: 'La carte destinataire est bloquée ou désactivée.' }, 403);
       const updatedFrom = await addLedger(supabase, from, 'TRANSFER_OUT', -points, `Transfert vers ${to.card_number}`);
       await addLedger(supabase, to, 'TRANSFER_IN', points, `Transfert depuis ${from.card_number}`);
@@ -614,7 +667,7 @@ Deno.serve(async (req) => {
       return json({ ok: true });
     }
 
-    if (action === 'admin_search' || action === 'admin_list' || action === 'admin_get' || action === 'admin_adjust' || action === 'admin_bonus' || action === 'admin_update' || action === 'admin_delete' || action === 'admin_attach' || action === 'admin_resend' || action === 'admin_scan' || action === 'admin_set_blocked' || action === 'admin_set_active') {
+    if (action === 'admin_search' || action === 'admin_list' || action === 'admin_get' || action === 'admin_adjust' || action === 'admin_bonus' || action === 'admin_update' || action === 'admin_delete' || action === 'admin_attach' || action === 'admin_resend' || action === 'admin_scan' || action === 'admin_set_blocked' || action === 'admin_set_active' || action === 'admin_set_card_status' || action === 'admin_update_account' || action === 'admin_set_account_blocked' || action === 'admin_set_account_active' || action === 'admin_set_account_status' || action === 'admin_delete_account') {
       if (!(await requireAdmin(supabase, body.token))) {
         return json({ error: 'Session admin invalide.' }, 401);
       }
@@ -632,7 +685,7 @@ Deno.serve(async (req) => {
         cardQuery,
         supabase
           .from('client_profiles')
-          .select('id, member_number, full_name, phone, email, is_blocked, auth_provider, created_at')
+          .select('id, member_number, full_name, phone, email, is_blocked, is_active, admin_notes, auth_provider, created_at')
           .order('member_number', { ascending: false })
           .limit(200),
       ]);
@@ -649,12 +702,16 @@ Deno.serve(async (req) => {
         phone: string;
         email: string | null;
         is_blocked: boolean;
+        is_active?: boolean | null;
+        admin_notes?: string | null;
         auth_provider: string;
-      }>).filter((profile) => {
-        if (q.length < 2) return true;
-        const hay = `#${profile.member_number} ${profile.full_name} ${profile.phone} ${profile.email ?? ''}`.toLowerCase();
-        return hay.includes(q.toLowerCase());
-      });
+      }>)
+        .filter((profile) => {
+          if (q.length < 2) return true;
+          const hay = `#${profile.member_number} ${profile.full_name} ${profile.phone} ${profile.email ?? ''}`.toLowerCase();
+          return hay.includes(q.toLowerCase());
+        })
+        .map((profile) => adminAccountPayload(profile));
       const accountsWithoutCard = accounts.filter((profile) => {
         if (cardClientIds.has(profile.id)) return false;
         if (profile.email && cardEmails.has(profile.email.toLowerCase())) return false;
@@ -750,7 +807,7 @@ Deno.serve(async (req) => {
     if (action === 'admin_attach') {
       const card = await findCard(supabase, { cardNumber: body.cardNumber });
       if (!card) return json({ error: 'Carte introuvable.' }, 404);
-      const adminHold = cardHoldReason(card);
+      const adminHold = await fullHoldReason(supabase, card);
       if (adminHold) return json({ error: adminHold }, 403);
       const { data: order } = await supabase
         .from('client_orders')
@@ -766,6 +823,71 @@ Deno.serve(async (req) => {
       if (order.status === 'PAYE') await creditPaidOrder(supabase, order.id);
       const refreshed = await findCard(supabase, { cardNumber: card.card_number });
       return json({ ok: true, card: refreshed ? await adminCardPayload(supabase, refreshed) : null });
+    }
+
+    if (action === 'admin_set_card_status') {
+      const card = await findCard(supabase, { cardNumber: body.cardNumber });
+      if (!card) return json({ error: 'Carte introuvable.' }, 404);
+      const flags = loyaltyStatusFlags(String(body.status ?? ''));
+      if (!flags) return json({ error: 'État de carte invalide.' }, 400);
+      const { data, error } = await supabase
+        .from('loyalty_cards')
+        .update({ ...flags, updated_at: new Date().toISOString() })
+        .eq('id', card.id)
+        .select('*')
+        .single<CardRow>();
+      if (error || !data) return json({ error: error?.message ?? 'Mise à jour de l’état impossible.' }, 500);
+      return json({ card: await adminCardPayload(supabase, data) });
+    }
+
+    if (action === 'admin_update_account' || action === 'admin_set_account_blocked' || action === 'admin_set_account_active' || action === 'admin_set_account_status' || action === 'admin_delete_account') {
+      const accountId = String(body.accountId ?? '').trim();
+      if (!accountId) return json({ error: 'Compte introuvable.' }, 400);
+      const { data: profile } = await supabase.from('client_profiles').select('*').eq('id', accountId).maybeSingle();
+      if (!profile) return json({ error: 'Compte introuvable.' }, 404);
+
+      if (action === 'admin_delete_account') {
+        const { error } = await supabase.from('client_profiles').delete().eq('id', accountId);
+        if (error) return json({ error: error.message }, 500);
+        return json({ ok: true });
+      }
+
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (action === 'admin_update_account') {
+        const fullName = String(body.fullName ?? profile.full_name).trim();
+        const phone = String(body.phone ?? profile.phone).trim();
+        const emailRaw = body.email === undefined ? profile.email : body.email;
+        const email = emailRaw ? String(emailRaw).trim().toLowerCase() : null;
+        if (!fullName || !phone) return json({ error: 'Nom et téléphone obligatoires.' }, 400);
+        patch.full_name = fullName;
+        patch.phone = phone;
+        patch.phone_digits = digits(phone);
+        patch.email = email;
+        if (body.adminNotes !== undefined) patch.admin_notes = String(body.adminNotes ?? '').trim() || null;
+      }
+      if (action === 'admin_set_account_blocked') {
+        if (typeof body.blocked !== 'boolean') return json({ error: 'Indiquez si le compte doit être bloqué ou débloqué.' }, 400);
+        patch.is_blocked = body.blocked;
+      }
+      if (action === 'admin_set_account_active') {
+        if (typeof body.active !== 'boolean') return json({ error: 'Indiquez si le compte doit être activé ou désactivé.' }, 400);
+        patch.is_active = body.active;
+      }
+      if (action === 'admin_set_account_status') {
+        const flags = loyaltyStatusFlags(String(body.status ?? ''));
+        if (!flags) return json({ error: 'État de compte invalide.' }, 400);
+        patch.is_blocked = flags.is_blocked;
+        patch.is_active = flags.is_active;
+      }
+
+      const { data, error } = await supabase
+        .from('client_profiles')
+        .update(patch)
+        .eq('id', accountId)
+        .select('id, member_number, full_name, phone, email, is_blocked, is_active, admin_notes, auth_provider')
+        .single();
+      if (error || !data) return json({ error: error?.message ?? 'Mise à jour du compte impossible.' }, 500);
+      return json({ account: adminAccountPayload(data) });
     }
 
     if (action === 'admin_resend') {

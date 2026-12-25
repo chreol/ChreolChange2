@@ -70,6 +70,16 @@ export function loyaltyCardHoldReason(card: LoyaltyCardRow): string | null {
   return null;
 }
 
+export function loyaltyAccountHoldReason(profile: {
+  is_blocked?: boolean | null;
+  is_active?: boolean | null;
+} | null): string | null {
+  if (!profile) return null;
+  if (profile.is_blocked) return 'Ce compte client est bloqué.';
+  if (profile.is_active === false) return 'Ce compte client est désactivé.';
+  return null;
+}
+
 export function loyaltyCardStatusLabel(card: Pick<LoyaltyCardRow, 'is_blocked' | 'is_active'>): string {
   if (card.is_blocked) return 'Bloquée';
   if (card.is_active === false) return 'Désactivée';

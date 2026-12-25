@@ -37,6 +37,7 @@ export interface LoyaltyAdminCard extends LoyaltyPublicCard {
   cardActive: boolean;
   memberNumber: number | null;
   accountBlocked: boolean;
+  accountActive: boolean;
   authProvider: string | null;
   orders: Array<Record<string, unknown>>;
   ledger: Array<{ kind: string; points: number; balance_after: number; note: string | null; created_at: string }>;
@@ -49,6 +50,8 @@ export interface LoyaltyAdminAccount {
   phone: string;
   email: string | null;
   is_blocked: boolean;
+  is_active: boolean;
+  admin_notes: string | null;
   auth_provider: string;
 }
 
@@ -418,4 +421,69 @@ export async function adminSetLoyaltyCardActive(cardNumber: string, active: bool
     token: adminToken(),
   });
   return res.card;
+}
+
+export async function adminSetLoyaltyCardStatus(
+  cardNumber: string,
+  status: 'ACTIF' | 'BLOQUE' | 'DESACTIVE'
+): Promise<LoyaltyAdminCard> {
+  const res = await callLoyalty<{ card: LoyaltyAdminCard }>({
+    action: 'admin_set_card_status',
+    cardNumber,
+    status,
+    token: adminToken(),
+  });
+  return res.card;
+}
+
+export async function adminUpdateLoyaltyAccount(input: {
+  accountId: string;
+  fullName: string;
+  phone: string;
+  email: string | null;
+  adminNotes?: string | null;
+}): Promise<LoyaltyAdminAccount> {
+  const res = await callLoyalty<{ account: LoyaltyAdminAccount }>({
+    action: 'admin_update_account',
+    ...input,
+    token: adminToken(),
+  });
+  return res.account;
+}
+
+export async function adminSetLoyaltyAccountBlocked(accountId: string, blocked: boolean): Promise<LoyaltyAdminAccount> {
+  const res = await callLoyalty<{ account: LoyaltyAdminAccount }>({
+    action: 'admin_set_account_blocked',
+    accountId,
+    blocked,
+    token: adminToken(),
+  });
+  return res.account;
+}
+
+export async function adminSetLoyaltyAccountActive(accountId: string, active: boolean): Promise<LoyaltyAdminAccount> {
+  const res = await callLoyalty<{ account: LoyaltyAdminAccount }>({
+    action: 'admin_set_account_active',
+    accountId,
+    active,
+    token: adminToken(),
+  });
+  return res.account;
+}
+
+export async function adminSetLoyaltyAccountStatus(
+  accountId: string,
+  status: 'ACTIF' | 'BLOQUE' | 'DESACTIVE'
+): Promise<LoyaltyAdminAccount> {
+  const res = await callLoyalty<{ account: LoyaltyAdminAccount }>({
+    action: 'admin_set_account_status',
+    accountId,
+    status,
+    token: adminToken(),
+  });
+  return res.account;
+}
+
+export async function adminDeleteLoyaltyAccount(accountId: string): Promise<void> {
+  await callLoyalty({ action: 'admin_delete_account', accountId, token: adminToken() });
 }

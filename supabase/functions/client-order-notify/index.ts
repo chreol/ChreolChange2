@@ -103,6 +103,7 @@ interface ProfileRow {
   auth_provider: string;
   wants_email_updates: boolean;
   is_blocked: boolean;
+  is_active?: boolean;
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -322,6 +323,9 @@ Deno.serve(async (req: Request) => {
       if (existing) {
         if (existing.is_blocked) {
           return jsonResponse({ error: 'Votre compte a été suspendu. Contactez le support.' }, 403);
+        }
+        if (existing.is_active === false) {
+          return jsonResponse({ error: 'Votre compte a été désactivé. Contactez le support.' }, 403);
         }
         const patch: Record<string, unknown> = {
           google_sub: gData.sub,

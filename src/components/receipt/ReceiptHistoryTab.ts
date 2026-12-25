@@ -4,6 +4,11 @@ import { commissionDeltaForRow, resolveReceiptServiceType } from '@/services/rec
 import { filterRowsByPeriod, type PeriodFilter } from '@/services/receiptReportExport';
 import { renderPeriodSelectorBar } from '@/components/receipt/DashboardOverviewTab';
 import { receiptEditDefaults } from '@/services/adminRecordMutations';
+import {
+  renderBulkActionBar,
+  renderRowSelectCheckbox,
+  renderSelectAllCheckbox,
+} from '@/components/receipt/adminBulkSelect';
 
 export interface HistoryFilters {
   query: string;
@@ -160,9 +165,11 @@ export function renderHistoryTab(
   supabaseConfigured: boolean,
   periodFilter: PeriodFilter,
   periodOpen = false,
-  editingReceiptId: string | null = null
+  editingReceiptId: string | null = null,
+  selectedReceiptIds: Iterable<string> = []
 ): string {
   const filtered = filterSupabaseReceipts(rows, filters, periodFilter);
+  const selectedIds = new Set(selectedReceiptIds);
 
   const servicePill = (val: ReceiptServiceType | 'ALL', label: string) =>
     `<button type="button" data-history-service="${val}" class="px-3 py-1 rounded-full text-xs font-bold border transition-all cursor-pointer ${
@@ -239,6 +246,22 @@ export function renderHistoryTab(
         </select>
       </div>
 
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        ${renderSelectAllCheckbox(
+          'receipts',
+          filtered.map((row) => row.id),
+          selectedIds
+        )}
+      </div>
+      ${renderBulkActionBar({
+        list: 'receipts',
+        count: selectedIds.size,
+        statusOptions: RECEIPT_STATUSES.map((status) => ({
+          value: status,
+          label: STATUS_META[status].shortLabel,
+        })),
+      })}
+
       <!-- Liste -->
       ${
         filtered.length === 0
@@ -267,6 +290,7 @@ export function renderHistoryTab(
                      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
+                           ${renderRowSelectCheckbox('receipts', row.id, selectedIds.has(row.id))}
                            <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${escapeHtml(row.receipt_number)}</span>
                            <span class="px-2 py-0.5 rounded border text-[11px] font-bold ${svcMeta.cls}">
                              ${svcMeta.label}

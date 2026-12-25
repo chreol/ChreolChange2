@@ -32,6 +32,14 @@ import { receiptEditDefaults } from '@/services/adminRecordMutations';
 import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/PaymentMethods';
 import { linkPublicOrderToReceipt, resolveLinkedReceiptNumber } from '@/services/orderInvoice';
 import { getOrderProofSignedUrl } from '@/services/clientOrders';
+import {
+  bindAdminBulkSelection,
+  renderBulkActionBar,
+  renderRowSelectCheckbox,
+  renderSelectAllCheckbox,
+} from '@/components/receipt/adminBulkSelect';
+import { formatBulkMutationMessage, runBulkMutations } from '@/services/adminBulkMutations';
+import { STATUS_META } from '@/components/receipt/StatusBadge';
 
 const INTL_PHONE_RE = /^\+?[1-9]\d{6,14}$/;
 
@@ -61,6 +69,8 @@ export class BaumeSaleController {
   private editingOrderId: string | null = null;
   private editingSaleId: string | null = null;
   private editingReceiptNumber: string | null = null;
+  private selectedOrderIds = new Set<string>();
+  private selectedSaleIds = new Set<string>();
 
   constructor(
     container: HTMLElement,
@@ -181,6 +191,18 @@ export class BaumeSaleController {
           <div id="baume-preview-slot" class="flex justify-center">${this.renderPreview(total)}</div>
           <div class="rounded-2xl border border-[#27272A] bg-[#121214] p-4 space-y-2">
             <h3 class="text-sm font-extrabold text-white">Commandes publiques</h3>
+            ${renderSelectAllCheckbox(
+              'baume-tab-orders',
+              this.publicOrders.map((order) => order.id),
+              this.selectedOrderIds
+            )}
+            ${renderBulkActionBar({
+              list: 'baume-tab-orders',
+              count: this.selectedOrderIds.size,
+              statusOptions: (['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as BaumeOrderStatus[]).map(
+                (status) => ({ value: status, label: BAUME_ORDER_STATUS_LABEL[status] })
+              ),
+            })}
             ${
               this.publicOrders.length === 0
                 ? '<p class="text-xs text-zinc-400">Aucune commande baume publique pour le moment.</p>'
@@ -193,7 +215,7 @@ export class BaumeSaleController {
                       );
                       const isEditing = this.editingOrderId === order.id;
                       return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-1">
-                        <div class="flex justify-between gap-2"><span class="font-mono text-[#C59A4A]">${esc(order.order_number)}</span><span>${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span></div>
+                        <div class="flex justify-between gap-2 items-center"><span class="inline-flex items-center gap-2">${renderRowSelectCheckbox('baume-tab-orders', order.id, this.selectedOrderIds.has(order.id))}<span class="font-mono text-[#C59A4A]">${esc(order.order_number)}</span></span><span>${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span></div>
                         <div>${esc(order.client_name)} · ${esc(order.product_name)} × ${order.quantity} · ${Number(order.total_eur).toFixed(2)} €</div>
                         <div class="text-zinc-400">${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address ?? '')}` : `Retrait : ${esc(order.pickup_place ?? 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
                         ${
@@ -243,6 +265,19 @@ export class BaumeSaleController {
           </div>
           <div class="rounded-2xl border border-[#27272A] bg-[#121214] p-4 space-y-2">
             <h3 class="text-sm font-extrabold text-white">Ventes enregistrées</h3>
+            ${renderSelectAllCheckbox(
+              'baume-sales',
+              sales.slice(0, 20).map((row) => row.id),
+              this.selectedSaleIds
+            )}
+            ${renderBulkActionBar({
+              list: 'baume-sales',
+              count: this.selectedSaleIds.size,
+              statusOptions: (['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as ReceiptStatus[]).map((status) => ({
+                value: status,
+                label: STATUS_META[status].shortLabel,
+              })),
+            })}
             ${
               sales.length === 0
                 ? '<p class="text-xs text-zinc-400">Aucune vente de baume pour le moment.</p>'
@@ -253,7 +288,7 @@ export class BaumeSaleController {
                       const values = receiptEditDefaults(row);
                       return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-1">
                         <div class="flex justify-between gap-2">
-                          <span>${esc(row.receipt_number)} · ${esc(row.sender_name || 'Client')} · ${esc(row.status)}</span>
+                          <span class="inline-flex items-center gap-2">${renderRowSelectCheckbox('baume-sales', row.id, this.selectedSaleIds.has(row.id))}${esc(row.receipt_number)} · ${esc(row.sender_name || 'Client')} · ${esc(row.status)}</span>
                           <span class="text-emerald-300 font-bold">+${Number(row.amount_eur).toFixed(2)} €</span>
                         </div>
                         <div class="flex flex-wrap gap-1.5">
@@ -355,6 +390,13 @@ export class BaumeSaleController {
     this.container.querySelector('#baume-admin-save')?.addEventListener('click', () => {
       void this.saveSale();
     });
+
+    bindAdminBulkSelection(
+      this.container,
+      { 'baume-tab-orders': this.selectedOrderIds, 'baume-sales': this.selectedSaleIds },
+      () => this.render()
+    );
+    this.bindBaumeBulkActions();
 
     this.container.querySelectorAll<HTMLButtonElement>('[data-baume-open-proof]').forEach((button) => {
       button.addEventListener('click', async () => {
@@ -525,6 +567,73 @@ export class BaumeSaleController {
           this.onToast(err instanceof Error ? err.message : 'Suppression facture impossible', 'error');
         }
       });
+    });
+  }
+
+  private bindBaumeBulkActions(): void {
+    this.container.querySelector<HTMLButtonElement>('[data-bulk-apply-status="baume-tab-orders"]')?.addEventListener('click', async () => {
+      const status = this.container.querySelector<HTMLSelectElement>('[data-bulk-status="baume-tab-orders"]')?.value as
+        | BaumeOrderStatus
+        | '';
+      if (!status) {
+        this.onToast('Choisissez un état à appliquer.', 'error');
+        return;
+      }
+      const result = await runBulkMutations([...this.selectedOrderIds], async (id) => {
+        await updateBaumeOrderStatus(id, status);
+      });
+      this.selectedOrderIds.clear();
+      this.onToast(formatBulkMutationMessage('État des commandes baume', result), result.failed.length ? 'error' : 'success');
+      await this.onSaved();
+    });
+
+    this.container.querySelector<HTMLButtonElement>('[data-bulk-delete="baume-tab-orders"]')?.addEventListener('click', async () => {
+      const count = this.selectedOrderIds.size;
+      if (!count || !window.confirm(`Supprimer ${count} commande${count > 1 ? 's' : ''} baume ?`)) return;
+      const result = await runBulkMutations([...this.selectedOrderIds], async (id) => {
+        const order = this.publicOrders.find((row) => row.id === id);
+        if (!order) throw new Error('Commande introuvable.');
+        const linked = resolveLinkedReceiptNumber(order.order_number, order.linked_receipt_number, this.history);
+        if (linked) {
+          const receipt = this.history.find((row) => row.receipt_number === linked);
+          if (receipt) await deleteReceiptFromSupabase(receipt, loadDispatchSettings());
+        }
+        await deleteBaumeOrder(order.id);
+      });
+      this.selectedOrderIds.clear();
+      this.onToast(formatBulkMutationMessage('Suppression des commandes baume', result), result.failed.length ? 'error' : 'info');
+      await this.onSaved();
+    });
+
+    this.container.querySelector<HTMLButtonElement>('[data-bulk-apply-status="baume-sales"]')?.addEventListener('click', async () => {
+      const status = this.container.querySelector<HTMLSelectElement>('[data-bulk-status="baume-sales"]')?.value as
+        | ReceiptStatus
+        | '';
+      if (!status) {
+        this.onToast('Choisissez un état à appliquer.', 'error');
+        return;
+      }
+      const result = await runBulkMutations([...this.selectedSaleIds], async (id) => {
+        const row = this.history.find((item) => item.id === id);
+        if (!row) throw new Error('Facture introuvable.');
+        await updateReceiptStatusInSupabase(row, status, loadDispatchSettings());
+      });
+      this.selectedSaleIds.clear();
+      this.onToast(formatBulkMutationMessage('État des ventes baume', result), result.failed.length ? 'error' : 'success');
+      await this.onSaved();
+    });
+
+    this.container.querySelector<HTMLButtonElement>('[data-bulk-delete="baume-sales"]')?.addEventListener('click', async () => {
+      const count = this.selectedSaleIds.size;
+      if (!count || !window.confirm(`Supprimer ${count} facture${count > 1 ? 's' : ''} baume ?`)) return;
+      const result = await runBulkMutations([...this.selectedSaleIds], async (id) => {
+        const row = this.history.find((item) => item.id === id);
+        if (!row) throw new Error('Facture introuvable.');
+        await deleteReceiptFromSupabase(row, loadDispatchSettings());
+      });
+      this.selectedSaleIds.clear();
+      this.onToast(formatBulkMutationMessage('Suppression des ventes baume', result), result.failed.length ? 'error' : 'info');
+      await this.onSaved();
     });
   }
 

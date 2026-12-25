@@ -12,6 +12,11 @@ import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/Payme
 import { resolveLinkedReceiptNumber } from '@/services/orderInvoice';
 import { BAUME_PRODUCTS } from '@/services/baumeSale';
 import type { SupabaseReceiptRow } from '@/types/receipt';
+import {
+  renderBulkActionBar,
+  renderRowSelectCheckbox,
+  renderSelectAllCheckbox,
+} from '@/components/receipt/adminBulkSelect';
 
 export interface OrdersFilter {
   query: string;
@@ -207,9 +212,12 @@ export function renderAdminOrdersTab(
   filter: OrdersFilter,
   baumeOrders: BaumeOrder[] = [],
   history: SupabaseReceiptRow[] = [],
-  editing: OrdersEditState = { orderId: null, baumeOrderId: null }
+  editing: OrdersEditState = { orderId: null, baumeOrderId: null },
+  selection: { orderIds?: Iterable<string>; baumeOrderIds?: Iterable<string> } = {}
 ): string {
   const filtered = filterClientOrders(orders, filter);
+  const selectedOrderIds = new Set(selection.orderIds ?? []);
+  const selectedBaumeOrderIds = new Set(selection.baumeOrderIds ?? []);
   const statusOptions: ClientOrderStatus[] = [
     'EN_ATTENTE',
     'ENCAISSE',
@@ -218,6 +226,10 @@ export function renderAdminOrdersTab(
     'PAYE',
     'ANNULE',
   ];
+  const orderStatusChoices = statusOptions.map((status) => ({
+    value: status,
+    label: ORDER_STATUS_META[status].label,
+  }));
 
   return `
     <div class="bg-[#141418] border border-[#27272A] rounded-2xl p-5 space-y-4 shadow-xl">
@@ -255,6 +267,19 @@ export function renderAdminOrdersTab(
         </select>
       </div>
 
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        ${renderSelectAllCheckbox(
+          'orders',
+          filtered.map((order) => order.id),
+          selectedOrderIds
+        )}
+      </div>
+      ${renderBulkActionBar({
+        list: 'orders',
+        count: selectedOrderIds.size,
+        statusOptions: orderStatusChoices,
+      })}
+
       ${
         filtered.length === 0
           ? `<div class="py-10 text-center text-sm text-zinc-500 border border-dashed border-[#27272A] rounded-xl">
@@ -282,6 +307,7 @@ export function renderAdminOrdersTab(
                        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
+                           ${renderRowSelectCheckbox('orders', o.id, selectedOrderIds.has(o.id))}
                            <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(o.order_number)}</span>
                            <span class="px-2 py-0.5 rounded-full border text-[11px] font-bold ${st.cls}">${st.label}</span>
                            <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(o.service_type)}</span>
@@ -372,14 +398,20 @@ export function renderAdminOrdersTab(
              </div>`
       }
     </div>
-    ${renderBaumeOrdersPanel(filterBaumeOrders(baumeOrders, filter), history, editing.baumeOrderId)}
+    ${renderBaumeOrdersPanel(
+      filterBaumeOrders(baumeOrders, filter),
+      history,
+      editing.baumeOrderId,
+      selectedBaumeOrderIds
+    )}
   `;
 }
 
 function renderBaumeOrdersPanel(
   baumeOrders: BaumeOrder[],
   history: SupabaseReceiptRow[],
-  editingBaumeOrderId: string | null
+  editingBaumeOrderId: string | null,
+  selectedBaumeOrderIds: Set<string>
 ): string {
   const statuses: BaumeOrderStatus[] = ['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
   return `
@@ -388,6 +420,18 @@ function renderBaumeOrdersPanel(
         <h2 class="text-base font-extrabold text-white">🧴 Commandes baumes</h2>
         <p class="text-xs text-zinc-400">${baumeOrders.length} commande(s) publique(s) · Modifier, changer l’état ou supprimer · livraison 2 € dans un rayon de 5 km autour de Platia Amerikis, ou retrait sur place.</p>
       </div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        ${renderSelectAllCheckbox(
+          'baume-orders',
+          baumeOrders.map((order) => order.id),
+          selectedBaumeOrderIds
+        )}
+      </div>
+      ${renderBulkActionBar({
+        list: 'baume-orders',
+        count: selectedBaumeOrderIds.size,
+        statusOptions: statuses.map((status) => ({ value: status, label: BAUME_ORDER_STATUS_LABEL[status] })),
+      })}
       ${
         baumeOrders.length === 0
           ? `<div class="py-8 text-center text-sm text-zinc-500 border border-dashed border-[#27272A] rounded-xl">Aucune commande baume enregistrée.</div>`
@@ -405,6 +449,7 @@ function renderBaumeOrdersPanel(
                       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div class="space-y-1">
                         <div class="flex flex-wrap items-center gap-2">
+                          ${renderRowSelectCheckbox('baume-orders', order.id, selectedBaumeOrderIds.has(order.id))}
                           <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(order.order_number)}</span>
                           <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span>
                           <span class="text-xs text-zinc-500">${new Date(order.created_at).toLocaleString('fr-FR')}</span>

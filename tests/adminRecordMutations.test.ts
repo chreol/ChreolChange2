@@ -3,7 +3,9 @@ import {
   buildBaumeOrderPatch,
   buildClientOrderPatch,
   buildReceiptAdminPatch,
+  formatBulkMutationMessage,
   recalculateClientOrderTotals,
+  runBulkMutations,
 } from '../src/services/adminRecordMutations';
 import type { ClientOrder } from '../src/services/clientOrders';
 import type { SupabaseReceiptRow } from '../src/types/receipt';
@@ -149,5 +151,15 @@ describe('admin record mutations', () => {
     expect(patch.amount_eur).toBe(200);
     expect(patch.commission).toBe(6);
     expect(patch.net_amount).toBe(194);
+  });
+
+  it('applies a bulk mutation and reports partial failures', async () => {
+    const result = await runBulkMutations(['a', 'b', 'c'], async (id) => {
+      if (id === 'b') throw new Error('échec b');
+    });
+    expect(result.ok).toBe(2);
+    expect(result.failed).toEqual([{ id: 'b', error: 'échec b' }]);
+    expect(formatBulkMutationMessage('Suppression', result)).toContain('2 réussis');
+    expect(formatBulkMutationMessage('Suppression', result)).toContain('1 échec');
   });
 });

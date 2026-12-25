@@ -224,6 +224,12 @@ function recipientNameFromForm(form: ReceiptFormData | undefined, channel: Recei
   return form.mmRecipientName ?? '';
 }
 
+export {
+  formatBulkMutationMessage,
+  runBulkMutations,
+  type BulkMutationResult,
+} from '@/services/adminBulkMutations';
+
 export function receiptEditDefaults(row: SupabaseReceiptRow): ReceiptAdminEditInput {
   const form = row.recipient_data?.form;
   return {

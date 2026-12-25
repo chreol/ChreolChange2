@@ -25,6 +25,7 @@ export interface ClientProfile {
   auth_provider: 'google' | 'local';
   wants_email_updates: boolean;
   is_blocked: boolean;
+  is_active?: boolean;
   admin_notes?: string | null;
   created_at: string;
 }
@@ -87,7 +88,12 @@ export function getStoredClientProfile(): ClientProfile | null {
   try {
     const raw = localStorage.getItem(CLIENT_SESSION_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as ClientProfile;
+    const profile = JSON.parse(raw) as ClientProfile;
+    if (profile.is_blocked || profile.is_active === false) {
+      setStoredClientProfile(null);
+      return null;
+    }
+    return profile;
   } catch {
     return null;
   }
@@ -114,7 +120,13 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 const PROFILE_COLUMNS =
-  'id, member_number, email, full_name, phone, avatar_url, auth_provider, wants_email_updates, is_blocked, admin_notes, created_at';
+  'id, member_number, email, full_name, phone, avatar_url, auth_provider, wants_email_updates, is_blocked, is_active, admin_notes, created_at';
+
+function accountHoldMessage(profile: { is_blocked?: boolean | null; is_active?: boolean | null }): string | null {
+  if (profile.is_blocked) return 'Votre compte a été suspendu par l’administrateur. Contactez le support.';
+  if (profile.is_active === false) return 'Votre compte a été désactivé par l’administrateur. Contactez le support.';
+  return null;
+}
 
 export async function registerLocalClientAccount(input: {
   fullName: string;
@@ -261,8 +273,9 @@ export async function loginLocalClientAccount(input: {
   if (!data) {
     throw new Error('Compte introuvable (vérifiez votre téléphone ou email).');
   }
-  if (data.is_blocked) {
-    throw new Error('Votre compte a été suspendu par l’administrateur. Contactez le support.');
+  const loginHold = accountHoldMessage(data);
+  if (loginHold) {
+    throw new Error(loginHold);
   }
   if (!data.password_hash) {
     throw new Error('Ce compte se connecte avec Google. Utilisez « Continuer avec Google ».');
@@ -281,6 +294,7 @@ export async function loginLocalClientAccount(input: {
     auth_provider: data.auth_provider,
     wants_email_updates: data.wants_email_updates,
     is_blocked: data.is_blocked,
+    is_active: data.is_active !== false,
     admin_notes: data.admin_notes,
     created_at: data.created_at,
   };
@@ -316,8 +330,9 @@ export async function authenticateWithGoogleIdToken(
   };
   if (res.error) throw new Error(res.error);
   if (res.profile) {
-    if (res.profile.is_blocked) {
-      throw new Error('Votre compte a été suspendu. Contactez le support.');
+    const googleHold = accountHoldMessage(res.profile);
+    if (googleHold) {
+      throw new Error(googleHold);
     }
     setStoredClientProfile(res.profile);
   }
@@ -333,6 +348,7 @@ export async function updateClientAccountDetails(
     wantsEmailUpdates?: boolean;
     newPassword?: string;
     isBlocked?: boolean;
+    isActive?: boolean;
     adminNotes?: string | null;
   }
 ): Promise<ClientProfile> {
@@ -347,6 +363,7 @@ export async function updateClientAccountDetails(
   if (updates.email !== undefined) patch.email = updates.email ? updates.email.trim().toLowerCase() : null;
   if (updates.wantsEmailUpdates !== undefined) patch.wants_email_updates = updates.wantsEmailUpdates;
   if (updates.isBlocked !== undefined) patch.is_blocked = updates.isBlocked;
+  if (updates.isActive !== undefined) patch.is_active = updates.isActive;
   if (updates.adminNotes !== undefined) patch.admin_notes = updates.adminNotes;
   if (updates.newPassword && updates.newPassword.trim().length >= 4) {
     patch.password_hash = await sha256Hex(updates.newPassword.trim());
