@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { buildBaumeOrderPatch, type BaumeOrderEditInput } from '@/services/adminRecordMutations';
 import { getDateKey } from '@/services/receiptStorage';
 import {
   BAUME_DELIVERY_FEE_EUR,
@@ -232,6 +233,35 @@ export async function updateBaumeOrderStatus(orderId: string, status: BaumeOrder
   }
   await notifyBaumeOrder(data, 'status_updated');
   return data;
+}
+
+export async function updateBaumeOrder(
+  orderId: string,
+  input: BaumeOrderEditInput
+): Promise<BaumeOrder> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+  const patch = buildBaumeOrderPatch(input);
+  const { data, error } = await client
+    .from('baume_orders')
+    .update(patch)
+    .eq('id', orderId)
+    .select('*')
+    .single<BaumeOrder>();
+  if (error || !data) {
+    throw new Error(`Modification de la commande baume impossible : ${error?.message ?? 'Erreur'}`);
+  }
+  await notifyBaumeOrder(data, 'status_updated');
+  return data;
+}
+
+export async function deleteBaumeOrder(orderId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+  const { error } = await client.from('baume_orders').delete().eq('id', orderId);
+  if (error) {
+    throw new Error(`Suppression de la commande baume impossible : ${error.message}`);
+  }
 }
 
 async function notifyBaumeOrder(

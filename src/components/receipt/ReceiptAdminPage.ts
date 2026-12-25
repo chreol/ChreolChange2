@@ -67,6 +67,8 @@ import {
   getReceiptByIdFromSupabase,
   invokeReceiptNotifications,
   saveReceiptToSupabase,
+  updateReceiptRecordInSupabase,
+  updateReceiptStatusInSupabase,
 } from '@/services/receiptSupabase';
 import { renderCommissionCard } from '@/components/receipt/CommissionCard';
 import { renderReceiptPreview } from '@/components/receipt/ReceiptPreview';
@@ -106,6 +108,8 @@ import {
   markThreadReadByAdmin,
   sendAdminChatReply,
   updateClientAccountDetails,
+  deleteClientOrder,
+  updateClientOrder,
   updateClientOrderDisbursed,
   updateClientOrderStatus,
   type ClientMessage,
@@ -114,13 +118,18 @@ import {
   type ClientProfile,
 } from '@/services/clientOrders';
 import {
+  deleteBaumeOrder,
   fetchAllBaumeOrders,
+  updateBaumeOrder,
   updateBaumeOrderStatus,
   type BaumeOrder,
   type BaumeOrderStatus,
 } from '@/services/baumeOrders';
-import { linkPublicOrderToReceipt } from '@/services/orderInvoice';
+import { linkPublicOrderToReceipt, resolveLinkedReceiptNumber, unlinkReceiptFromOrders } from '@/services/orderInvoice';
 import { renderAdminOrdersTab, type OrdersFilter } from '@/components/receipt/AdminOrdersTab';
+import { resolveReceiptServiceType } from '@/services/receiptAnalytics';
+import type { BaumeFulfillment, BaumeProductId } from '@/services/baumeSale';
+import type { AcceptedPaymentMethod } from '@/components/PaymentMethods';
 import { renderAdminClientsTab, type ClientsTabFilter } from '@/components/receipt/AdminClientsTab';
 import { renderAdminLoyaltyTab } from '@/components/receipt/AdminLoyaltyTab';
 import {
@@ -241,6 +250,10 @@ export class ReceiptAdminPage {
   private historyPeriodOpen = false;
   private freshNotices: Array<{ key: string; kind: AdminNoticeKind; label: string }> = [];
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
+  private editingOrderId: string | null = null;
+  private editingBaumeOrderId: string | null = null;
+  private editingReceiptId: string | null = null;
+  private pendingBaumeSaleReload: SupabaseReceiptRow | null = null;
   private clientsFilter: ClientsTabFilter = { search: '', status: 'ALL' };
   private editingClientId: string | null = null;
   private loyaltyQuery = '';
@@ -1154,7 +1167,10 @@ export class ReceiptAdminPage {
           <!-- Onglet Commandes Clients -->
           <section data-admin-panel="orders" class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="orders-tab-slot" class="${this.animateTabTransition && this.activeTab === 'orders' ? 'admin-stagger' : ''}">
-              ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history)}
+              ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history, {
+                orderId: this.editingOrderId,
+                baumeOrderId: this.editingBaumeOrderId,
+              })}
             </div>
           </section>
 
@@ -1611,7 +1627,7 @@ export class ReceiptAdminPage {
         <!-- Onglet 3 : Historique Supabase -->
         <section data-admin-panel="history" class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
-            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter, this.historyPeriodOpen)}
+            ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter, this.historyPeriodOpen, this.editingReceiptId)}
           </div>
         </section>
 
@@ -2434,6 +2450,10 @@ export class ReceiptAdminPage {
       if (this.pendingBaumeInvoiceOrder) {
         this.baumeController.loadFromPublicOrder(this.pendingBaumeInvoiceOrder);
       }
+      if (this.pendingBaumeSaleReload) {
+        this.baumeController.loadFromSale(this.pendingBaumeSaleReload);
+        this.pendingBaumeSaleReload = null;
+      }
     }
 
     const b2bSlot = this.root.querySelector<HTMLElement>('#b2b-tab-slot');
@@ -2475,7 +2495,10 @@ export class ReceiptAdminPage {
     const refreshOrdersView = () => {
       const slot = this.root.querySelector('#orders-tab-slot');
       if (slot) {
-        slot.innerHTML = renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history);
+        slot.innerHTML = renderAdminOrdersTab(this.clientOrders, this.ordersFilter, this.baumeOrders, this.history, {
+          orderId: this.editingOrderId,
+          baumeOrderId: this.editingBaumeOrderId,
+        });
         this.bindOrdersEvents();
       }
     };
@@ -2531,6 +2554,152 @@ export class ReceiptAdminPage {
           this.showToast('Statut de commande baume mis à jour.');
         } catch (err) {
           this.showToast(err instanceof Error ? err.message : 'Erreur statut baume', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.orderEdit ?? null;
+        this.editingOrderId = this.editingOrderId === id ? null : id;
+        this.editingBaumeOrderId = null;
+        refreshOrdersView();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-edit-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingOrderId = null;
+        refreshOrdersView();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLFormElement>('[data-order-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const orderId = form.dataset.orderEditForm;
+        const order = this.clientOrders.find((row) => row.id === orderId);
+        if (!order) return;
+        const data = new FormData(form);
+        try {
+          await updateClientOrder(order, {
+            client_name: String(data.get('client_name') ?? ''),
+            client_phone: String(data.get('client_phone') ?? ''),
+            client_email: String(data.get('client_email') ?? '') || null,
+            country: String(data.get('country') ?? '') || null,
+            operator_name: String(data.get('operator_name') ?? '') || null,
+            beneficiary_name: String(data.get('beneficiary_name') ?? '') || null,
+            beneficiary_contact: String(data.get('beneficiary_contact') ?? '') || null,
+            amount_sent: Number(data.get('amount_sent') ?? order.amount_sent),
+            notes: String(data.get('notes') ?? '') || null,
+            status: String(data.get('status') ?? order.status) as ClientOrderStatus,
+          });
+          this.editingOrderId = null;
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Commande ${order.order_number} mise à jour.`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Modification impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-order-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const order = this.clientOrders.find((row) => row.id === btn.dataset.orderDelete);
+        if (!order) return;
+        const linked = resolveLinkedReceiptNumber(order.order_number, order.linked_receipt_number, this.history);
+        const extra = linked ? ` La facture liée ${linked} sera aussi supprimée.` : '';
+        if (!window.confirm(`Supprimer la commande ${order.order_number} ?${extra}`)) return;
+        try {
+          if (linked) {
+            const receipt = this.history.find((row) => row.receipt_number === linked);
+            if (receipt) await deleteReceiptFromSupabase(receipt, this.settings);
+            await unlinkReceiptFromOrders(linked);
+          }
+          await deleteClientOrder(order.id);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Commande ${order.order_number} supprimée.`, 'info');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Suppression impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-baume-order-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.baumeOrderEdit ?? null;
+        this.editingBaumeOrderId = this.editingBaumeOrderId === id ? null : id;
+        this.editingOrderId = null;
+        refreshOrdersView();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-baume-order-edit-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingBaumeOrderId = null;
+        refreshOrdersView();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLFormElement>('[data-baume-order-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const orderId = form.dataset.baumeOrderEditForm;
+        const order = this.baumeOrders.find((row) => row.id === orderId);
+        if (!order) return;
+        const data = new FormData(form);
+        try {
+          await updateBaumeOrder(order.id, {
+            client_name: String(data.get('client_name') ?? ''),
+            client_phone: String(data.get('client_phone') ?? ''),
+            client_email: String(data.get('client_email') ?? '') || null,
+            product_id: String(data.get('product_id') ?? order.product_id) as BaumeProductId,
+            quantity: Number(data.get('quantity') ?? order.quantity),
+            fulfillment: String(data.get('fulfillment') ?? order.fulfillment) as BaumeFulfillment,
+            delivery_address: String(data.get('delivery_address') ?? '') || null,
+            payment_method: String(data.get('payment_method') ?? order.payment_method) as AcceptedPaymentMethod,
+            notes: String(data.get('notes') ?? '') || null,
+            status: String(data.get('status') ?? order.status) as BaumeOrderStatus,
+          });
+          this.editingBaumeOrderId = null;
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Commande ${order.order_number} mise à jour.`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Modification baume impossible', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('#orders-tab-slot [data-baume-order-delete]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const order = this.baumeOrders.find((row) => row.id === btn.dataset.baumeOrderDelete);
+        if (!order) return;
+        const linked = resolveLinkedReceiptNumber(order.order_number, order.linked_receipt_number, this.history);
+        const extra = linked ? ` La facture liée ${linked} sera aussi supprimée.` : '';
+        if (!window.confirm(`Supprimer la commande ${order.order_number} ?${extra}`)) return;
+        try {
+          if (linked) {
+            const receipt = this.history.find((row) => row.receipt_number === linked);
+            if (receipt) await deleteReceiptFromSupabase(receipt, this.settings);
+            await unlinkReceiptFromOrders(linked);
+          }
+          await deleteBaumeOrder(order.id);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Commande ${order.order_number} supprimée.`, 'info');
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Suppression baume impossible', 'error');
         }
       });
     });
@@ -3377,7 +3546,8 @@ export class ReceiptAdminPage {
           this.historyFilters,
           Boolean(getSupabaseClient(this.settings)),
           this.periodFilter,
-          this.historyPeriodOpen
+          this.historyPeriodOpen,
+          this.editingReceiptId
         );
         this.bindHistoryEvents();
         this.bindPeriodAndReportEvents();
@@ -3443,12 +3613,22 @@ export class ReceiptAdminPage {
           this.showToast('Reçu introuvable dans Supabase.', 'error');
           return;
         }
+        const serviceType = resolveReceiptServiceType(row);
+        if (serviceType === 'BAUME') {
+          this.pendingBaumeSaleReload = row;
+          this.activeTab = 'baume';
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Vente ${row.receipt_number} rechargée dans Baumes.`, 'info');
+          return;
+        }
         this.form = { ...row.recipient_data.form, statusChosen: true };
         this.receiptNumber = row.receipt_number;
         this.editingExisting = true;
         this.issuedAt = new Date(row.created_at);
         this.activeTab =
-          row.service_type === 'SORTIES' || row.receipt_number.startsWith('SOR-') ? 'sorties' : 'facturier';
+          serviceType === 'SORTIES' || row.receipt_number.startsWith('SOR-') ? 'sorties' : 'facturier';
         this.showErrors = false;
         this.persistInvoiceDraft();
         this.renderShell();
@@ -3609,13 +3789,105 @@ export class ReceiptAdminPage {
         }
         try {
           await deleteReceiptFromSupabase(row, this.settings);
+          await unlinkReceiptFromOrders(row.receipt_number);
           await this.refreshSupabaseData();
           this.renderShell();
           this.bindEvents();
           this.updateLiveRegions();
-          this.showToast(`Reçu ${row.receipt_number} supprimé.`, 'info');
+          this.showToast(`Reçu ${row.receipt_number} supprimé. Les commandes liées ont été déliées.`, 'info');
         } catch (err) {
           this.showToast(err instanceof Error ? err.message : 'Erreur suppression', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLSelectElement>('[data-receipt-status]').forEach((sel) => {
+      sel.addEventListener('change', async () => {
+        const row = this.history.find((item) => item.id === sel.dataset.receiptStatus);
+        if (!row) return;
+        try {
+          await updateReceiptStatusInSupabase(row, sel.value as typeof row.status, this.settings);
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`État de ${row.receipt_number} mis à jour. Rechargez pour régénérer le visuel.`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Erreur état facture', 'error');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-receipt-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.receiptEdit ?? null;
+        this.editingReceiptId = this.editingReceiptId === id ? null : id;
+        const slot = this.root.querySelector('#history-tab-slot');
+        if (slot) {
+          slot.innerHTML = renderHistoryTab(
+            this.history,
+            this.historyFilters,
+            Boolean(getSupabaseClient(this.settings)),
+            this.periodFilter,
+            this.historyPeriodOpen,
+            this.editingReceiptId
+          );
+          this.bindHistoryEvents();
+          this.bindPeriodAndReportEvents();
+          this.bindDatePickers();
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-receipt-edit-cancel]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.editingReceiptId = null;
+        const slot = this.root.querySelector('#history-tab-slot');
+        if (slot) {
+          slot.innerHTML = renderHistoryTab(
+            this.history,
+            this.historyFilters,
+            Boolean(getSupabaseClient(this.settings)),
+            this.periodFilter,
+            this.historyPeriodOpen,
+            this.editingReceiptId
+          );
+          this.bindHistoryEvents();
+          this.bindPeriodAndReportEvents();
+          this.bindDatePickers();
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLFormElement>('[data-receipt-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const row = this.history.find((item) => item.id === form.dataset.receiptEditForm);
+        if (!row) return;
+        const data = new FormData(form);
+        try {
+          await updateReceiptRecordInSupabase(
+            row,
+            {
+              status: String(data.get('status') ?? row.status) as typeof row.status,
+              senderName: String(data.get('senderName') ?? ''),
+              senderPhone: String(data.get('senderPhone') ?? ''),
+              amountEur: Number(data.get('amountEur') ?? row.amount_eur),
+              operatorName: String(data.get('operatorName') ?? ''),
+              operatorNote: String(data.get('operatorNote') ?? ''),
+              recipientName: String(data.get('recipientName') ?? ''),
+              recipientContact: String(data.get('recipientContact') ?? ''),
+            },
+            this.settings
+          );
+          this.editingReceiptId = null;
+          await this.refreshSupabaseData();
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+          this.showToast(`Facture ${row.receipt_number} mise à jour. Rechargez pour régénérer le PNG/PDF.`);
+        } catch (err) {
+          this.showToast(err instanceof Error ? err.message : 'Modification facture impossible', 'error');
         }
       });
     });

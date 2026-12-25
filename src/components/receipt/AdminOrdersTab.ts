@@ -8,13 +8,19 @@ import {
   type BaumeOrder,
   type BaumeOrderStatus,
 } from '@/services/baumeOrders';
-import { paymentMethodLabel } from '@/components/PaymentMethods';
+import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/PaymentMethods';
 import { resolveLinkedReceiptNumber } from '@/services/orderInvoice';
+import { BAUME_PRODUCTS } from '@/services/baumeSale';
 import type { SupabaseReceiptRow } from '@/types/receipt';
 
 export interface OrdersFilter {
   query: string;
   status: ClientOrderStatus | 'ALL';
+}
+
+export interface OrdersEditState {
+  orderId: string | null;
+  baumeOrderId: string | null;
 }
 
 const ORDER_STATUS_META: Record<ClientOrderStatus, { label: string; cls: string }> = {
@@ -25,6 +31,10 @@ const ORDER_STATUS_META: Record<ClientOrderStatus, { label: string; cls: string 
   PAYE: { label: 'Payé', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' },
   ANNULE: { label: 'Annulé', cls: 'bg-red-500/20 text-red-300 border-red-500/50' },
 };
+
+const inputCls =
+  'w-full rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs text-white focus:border-[#C59A4A] focus:outline-none';
+const labelCls = 'block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1';
 
 function esc(text: unknown): string {
   return String(text ?? '')
@@ -62,11 +72,142 @@ export function filterBaumeOrders(orders: BaumeOrder[], filter: OrdersFilter): B
   });
 }
 
+function renderClientOrderEditForm(order: ClientOrder): string {
+  const statuses: ClientOrderStatus[] = ['EN_ATTENTE', 'ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
+  return `
+    <form data-order-edit-form="${esc(order.id)}" class="mt-3 rounded-xl border border-[#C59A4A]/35 bg-[#141418] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div>
+        <label class="${labelCls}">Nom client</label>
+        <input name="client_name" required value="${esc(order.client_name)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Téléphone</label>
+        <input name="client_phone" required value="${esc(order.client_phone)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Email</label>
+        <input name="client_email" type="email" value="${esc(order.client_email ?? '')}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Bénéficiaire</label>
+        <input name="beneficiary_name" value="${esc(order.beneficiary_name ?? '')}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Contact bénéficiaire</label>
+        <input name="beneficiary_contact" value="${esc(order.beneficiary_contact ?? '')}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Montant envoyé (${esc(order.currency_sent)})</label>
+        <input name="amount_sent" type="number" min="0.01" step="0.01" required value="${esc(order.amount_sent)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Pays</label>
+        <input name="country" value="${esc(order.country ?? '')}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Opérateur / canal</label>
+        <input name="operator_name" value="${esc(order.operator_name ?? '')}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">État</label>
+        <select name="status" class="${inputCls}">
+          ${statuses
+            .map((s) => `<option value="${s}" ${order.status === s ? 'selected' : ''}>${ORDER_STATUS_META[s].label}</option>`)
+            .join('')}
+        </select>
+      </div>
+      <div class="sm:col-span-2 lg:col-span-3">
+        <label class="${labelCls}">Notes</label>
+        <input name="notes" value="${esc(order.notes ?? '')}" class="${inputCls}" />
+      </div>
+      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-zinc-400">Le changement de montant recalcule la commission et le net à recevoir.</p>
+      <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
+        <button type="button" data-order-edit-cancel="${esc(order.id)}" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-bold text-zinc-300 cursor-pointer">Annuler</button>
+      </div>
+    </form>
+  `;
+}
+
+function renderBaumeOrderEditForm(order: BaumeOrder): string {
+  const statuses: BaumeOrderStatus[] = ['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
+  return `
+    <form data-baume-order-edit-form="${esc(order.id)}" class="mt-3 rounded-xl border border-[#C59A4A]/35 bg-[#141418] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div>
+        <label class="${labelCls}">Nom client</label>
+        <input name="client_name" required value="${esc(order.client_name)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">WhatsApp</label>
+        <input name="client_phone" required value="${esc(order.client_phone)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Email</label>
+        <input name="client_email" type="email" value="${esc(order.client_email ?? '')}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Produit</label>
+        <select name="product_id" class="${inputCls}">
+          ${BAUME_PRODUCTS.map(
+            (product) =>
+              `<option value="${product.id}" ${order.product_id === product.id ? 'selected' : ''}>${product.name}</option>`
+          ).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="${labelCls}">Quantité</label>
+        <input name="quantity" type="number" min="1" max="99" required value="${esc(order.quantity)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Paiement</label>
+        <select name="payment_method" class="${inputCls}">
+          ${ACCEPTED_PAYMENT_METHODS.map(
+            (method) =>
+              `<option value="${method.id}" ${order.payment_method === method.id ? 'selected' : ''}>${method.label}</option>`
+          ).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="${labelCls}">Retrait / livraison</label>
+        <select name="fulfillment" class="${inputCls}">
+          <option value="RETRAIT" ${order.fulfillment === 'RETRAIT' ? 'selected' : ''}>Retrait</option>
+          <option value="LIVRAISON" ${order.fulfillment === 'LIVRAISON' ? 'selected' : ''}>Livraison</option>
+        </select>
+      </div>
+      <div>
+        <label class="${labelCls}">État</label>
+        <select name="status" class="${inputCls}">
+          ${statuses
+            .map(
+              (status) =>
+                `<option value="${status}" ${order.status === status ? 'selected' : ''}>${BAUME_ORDER_STATUS_LABEL[status]}</option>`
+            )
+            .join('')}
+        </select>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="${labelCls}">Adresse de livraison</label>
+        <input name="delivery_address" value="${esc(order.delivery_address ?? '')}" class="${inputCls}" />
+      </div>
+      <div class="sm:col-span-2 lg:col-span-3">
+        <label class="${labelCls}">Notes</label>
+        <input name="notes" value="${esc(order.notes ?? '')}" class="${inputCls}" />
+      </div>
+      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-zinc-400">Le total est recalculé : 5 € × quantité + 2 € si livraison.</p>
+      <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
+        <button type="button" data-baume-order-edit-cancel="${esc(order.id)}" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-bold text-zinc-300 cursor-pointer">Annuler</button>
+      </div>
+    </form>
+  `;
+}
+
 export function renderAdminOrdersTab(
   orders: ClientOrder[],
   filter: OrdersFilter,
   baumeOrders: BaumeOrder[] = [],
-  history: SupabaseReceiptRow[] = []
+  history: SupabaseReceiptRow[] = [],
+  editing: OrdersEditState = { orderId: null, baumeOrderId: null }
 ): string {
   const filtered = filterClientOrders(orders, filter);
   const statusOptions: ClientOrderStatus[] = [
@@ -84,7 +225,7 @@ export function renderAdminOrdersTab(
         <div>
           <h2 class="text-base font-extrabold text-white">🛒 Commandes clients (plateforme en ligne)</h2>
           <p class="text-xs text-zinc-400">
-            ${filtered.length} commande(s) transfert affichée(s) sur ${orders.length} · ${baumeOrders.length} commande(s) baume · Le changement de statut notifie le client par email s'il en a fourni un.
+            ${filtered.length} commande(s) transfert affichée(s) sur ${orders.length} · ${baumeOrders.length} commande(s) baume · Modifier, changer l’état ou supprimer. Le changement de statut notifie le client par email s'il en a fourni un.
           </p>
         </div>
         <button type="button" id="btn-refresh-orders" class="px-3 py-1.5 rounded-lg bg-[#C59A4A]/20 border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/30 cursor-pointer">
@@ -135,8 +276,10 @@ export function renderAdminOrdersTab(
                      o.linked_receipt_number,
                      history
                    );
+                   const isEditing = editing.orderId === o.id;
                    return `
-                     <div data-order-id="${esc(o.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                     <div data-order-id="${esc(o.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 space-y-3">
+                       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
                            <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(o.order_number)}</span>
@@ -210,10 +353,18 @@ export function renderAdminOrdersTab(
                              )
                              .join('')}
                          </select>
+                         <button type="button" data-order-edit="${esc(o.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer">
+                           ${isEditing ? '✖ Fermer' : '✏️ Modifier'}
+                         </button>
+                         <button type="button" data-order-delete="${esc(o.id)}" class="px-2.5 py-1.5 rounded-lg border border-red-500/40 text-red-300 text-xs font-bold hover:bg-red-500/15 cursor-pointer">
+                           🗑️ Supprimer
+                         </button>
                          <button type="button" data-order-to-invoice="${esc(o.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
                            ⚡ ${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}
                          </button>
                        </div>
+                       </div>
+                       ${isEditing ? renderClientOrderEditForm(o) : ''}
                      </div>
                    `;
                  })
@@ -221,17 +372,21 @@ export function renderAdminOrdersTab(
              </div>`
       }
     </div>
-    ${renderBaumeOrdersPanel(filterBaumeOrders(baumeOrders, filter), history)}
+    ${renderBaumeOrdersPanel(filterBaumeOrders(baumeOrders, filter), history, editing.baumeOrderId)}
   `;
 }
 
-function renderBaumeOrdersPanel(baumeOrders: BaumeOrder[], history: SupabaseReceiptRow[]): string {
+function renderBaumeOrdersPanel(
+  baumeOrders: BaumeOrder[],
+  history: SupabaseReceiptRow[],
+  editingBaumeOrderId: string | null
+): string {
   const statuses: BaumeOrderStatus[] = ['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
   return `
     <div class="bg-[#141418] border border-[#27272A] rounded-2xl p-5 space-y-4 shadow-xl mt-5">
       <div>
         <h2 class="text-base font-extrabold text-white">🧴 Commandes baumes</h2>
-        <p class="text-xs text-zinc-400">${baumeOrders.length} commande(s) publique(s) · livraison 2 € dans un rayon de 5 km autour de Platia Amerikis, ou retrait sur place.</p>
+        <p class="text-xs text-zinc-400">${baumeOrders.length} commande(s) publique(s) · Modifier, changer l’état ou supprimer · livraison 2 € dans un rayon de 5 km autour de Platia Amerikis, ou retrait sur place.</p>
       </div>
       ${
         baumeOrders.length === 0
@@ -244,8 +399,10 @@ function renderBaumeOrdersPanel(baumeOrders: BaumeOrder[], history: SupabaseRece
                     order.linked_receipt_number,
                     history
                   );
+                  const isEditing = editingBaumeOrderId === order.id;
                   return `
-                    <div data-baume-order-id="${esc(order.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div data-baume-order-id="${esc(order.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 space-y-3">
+                      <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div class="space-y-1">
                         <div class="flex flex-wrap items-center gap-2">
                           <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(order.order_number)}</span>
@@ -277,10 +434,18 @@ function renderBaumeOrdersPanel(baumeOrders: BaumeOrder[], history: SupabaseRece
                             )
                             .join('')}
                         </select>
+                        <button type="button" data-baume-order-edit="${esc(order.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer">
+                          ${isEditing ? '✖ Fermer' : '✏️ Modifier'}
+                        </button>
+                        <button type="button" data-baume-order-delete="${esc(order.id)}" class="px-2.5 py-1.5 rounded-lg border border-red-500/40 text-red-300 text-xs font-bold hover:bg-red-500/15 cursor-pointer">
+                          🗑️ Supprimer
+                        </button>
                         <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
                           ⚡ ${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}
                         </button>
                       </div>
+                      </div>
+                      ${isEditing ? renderBaumeOrderEditForm(order) : ''}
                     </div>
                   `;
                 })

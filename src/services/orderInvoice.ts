@@ -55,3 +55,37 @@ export async function linkPublicOrderToReceipt(
     throw new Error(`Liaison facture ${receipt} impossible : ${error.message}`);
   }
 }
+
+export async function unlinkReceiptFromOrders(receiptNumber: string): Promise<void> {
+  const receipt = receiptNumber.trim();
+  if (!receipt) return;
+  const client = getSupabaseClient();
+  if (!client) return;
+
+  const patch = {
+    linked_receipt_number: null,
+    updated_at: new Date().toISOString(),
+  };
+
+  const clientOrders = await client
+    .from('client_orders')
+    .update(patch)
+    .eq('linked_receipt_number', receipt);
+  if (
+    clientOrders.error &&
+    !/linked_receipt_number|schema cache|column/i.test(clientOrders.error.message)
+  ) {
+    throw new Error(`Déliaison des commandes impossible : ${clientOrders.error.message}`);
+  }
+
+  const baumeOrders = await client
+    .from('baume_orders')
+    .update(patch)
+    .eq('linked_receipt_number', receipt);
+  if (
+    baumeOrders.error &&
+    !/linked_receipt_number|schema cache|column|does not exist|relation/i.test(baumeOrders.error.message)
+  ) {
+    throw new Error(`Déliaison des commandes baume impossible : ${baumeOrders.error.message}`);
+  }
+}

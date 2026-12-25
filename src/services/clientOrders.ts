@@ -1,5 +1,9 @@
 import { getSupabaseClient } from '@/services/supabaseClient';
 import { getDateKey } from '@/services/receiptStorage';
+import {
+  buildClientOrderPatch,
+  type ClientOrderEditInput,
+} from '@/services/adminRecordMutations';
 
 export type ClientOrderStatus =
   | 'EN_ATTENTE'
@@ -672,6 +676,49 @@ export async function updateClientOrderDisbursed(
   }
 
   return data;
+}
+
+export async function updateClientOrder(
+  order: ClientOrder,
+  input: ClientOrderEditInput
+): Promise<ClientOrder> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const patch = buildClientOrderPatch(order, input);
+  const { data, error } = await client
+    .from('client_orders')
+    .update(patch)
+    .eq('id', order.id)
+    .select('*')
+    .single<ClientOrder>();
+
+  if (error || !data) {
+    throw new Error(`Modification de la commande impossible : ${error?.message ?? 'Erreur'}`);
+  }
+
+  if (input.status !== order.status) {
+    await client.functions
+      .invoke('client-order-notify', {
+        body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated' },
+      })
+      .catch(() => undefined);
+    await client.functions
+      .invoke('loyalty', { body: { action: 'credit_status', orderId: data.id } })
+      .catch(() => undefined);
+  }
+
+  return data;
+}
+
+export async function deleteClientOrder(orderId: string): Promise<void> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error('Supabase non configuré.');
+
+  const { error } = await client.from('client_orders').delete().eq('id', orderId);
+  if (error) {
+    throw new Error(`Suppression de la commande impossible : ${error.message}`);
+  }
 }
 
 export async function sendClientInternalMessage(input: {

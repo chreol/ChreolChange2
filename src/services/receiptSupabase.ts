@@ -5,11 +5,16 @@ import type {
   ReceiptFormData,
   ReceiptServiceType,
   ReceiptStats,
+  ReceiptStatus,
   SupabaseReceiptRow,
 } from '@/types/receipt';
 import { getSupabaseClient } from '@/services/supabaseClient';
 import { getDateKey } from '@/services/receiptStorage';
 import { getTodayIsoDate } from '@/services/receiptStats';
+import {
+  buildReceiptAdminPatch,
+  type ReceiptAdminEditInput,
+} from '@/services/adminRecordMutations';
 
 const BUCKET_NAME = 'receipts-files';
 
@@ -257,6 +262,56 @@ export async function deleteReceiptFromSupabase(
   if (error) {
     throw new Error(`Suppression Supabase : ${error.message}`);
   }
+}
+
+export async function updateReceiptStatusInSupabase(
+  row: SupabaseReceiptRow,
+  status: ReceiptStatus,
+  settings: DispatchSettings
+): Promise<SupabaseReceiptRow> {
+  return updateReceiptRecordInSupabase(
+    row,
+    {
+      status,
+      senderName: row.sender_name || row.recipient_data?.form?.senderName || '',
+      senderPhone: row.sender_phone || row.recipient_data?.form?.senderPhone || '',
+      amountEur: Number(row.amount_eur) || 0,
+      operatorName: row.operator_name,
+      operatorNote: row.recipient_data?.form?.operatorNote ?? '',
+      recipientName: row.recipient_data?.recipientDisplayName ?? '',
+      recipientContact:
+        row.canal === 'paypal'
+          ? row.recipient_data?.form?.ppIdentifierValue ?? ''
+          : row.canal === 'virement'
+            ? row.recipient_data?.form?.virIban ?? ''
+            : row.recipient_data?.form?.mmRecipientPhone ?? '',
+    },
+    settings
+  );
+}
+
+export async function updateReceiptRecordInSupabase(
+  row: SupabaseReceiptRow,
+  input: ReceiptAdminEditInput,
+  settings: DispatchSettings
+): Promise<SupabaseReceiptRow> {
+  const client = getSupabaseClient(settings);
+  if (!client) {
+    throw new Error('Supabase non configuré.');
+  }
+
+  const patch = buildReceiptAdminPatch(row, input);
+  const { data, error } = await client
+    .from('receipts')
+    .update(patch)
+    .eq('id', row.id)
+    .select('*')
+    .single<SupabaseReceiptRow>();
+
+  if (error || !data) {
+    throw new Error(`Mise à jour de la facture impossible : ${error?.message ?? 'Erreur'}`);
+  }
+  return data;
 }
 
 export async function createAccountingEntryInSupabase(
