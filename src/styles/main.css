@@ -1041,6 +1041,32 @@ header {
 .admin-stagger > *:nth-child(7) { animation-delay: 310ms; }
 .admin-stagger > *:nth-child(8) { animation-delay: 355ms; }
 
+.admin-layout-handle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 6;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(197, 154, 74, 0.55);
+  background: #171310;
+  color: #fde68a;
+  font-size: 11px;
+  line-height: 1;
+  cursor: grab;
+}
+.admin-layout-block {
+  position: relative;
+}
+.admin-layout-tab {
+  cursor: grab;
+}
+.admin-layout-dragging {
+  opacity: 0.72;
+  outline: 1px dashed rgba(197, 154, 74, 0.8);
+}
+
 /* Pilule pleine glissante (façon Tessel shared-element pill) */
 .admin-tab-slider {
   position: absolute;

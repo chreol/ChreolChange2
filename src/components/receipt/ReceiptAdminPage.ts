@@ -133,6 +133,14 @@ import {
   renderAdminMessagingTab,
 } from '@/components/receipt/AdminMessagingTab';
 import { renderAdminContactsTab } from '@/components/receipt/AdminContactsTab';
+import { applyAdminLayoutDom, bindTabReorder, tabClickWasDrag } from '@/components/receipt/adminLayoutDom';
+import {
+  defaultAdminLayout,
+  loadAdminLayout,
+  normalizeTabOrder,
+  saveAdminLayout,
+  type AdminLayoutState,
+} from '@/services/adminLayout';
 import {
   applyBeneficiaryToForm,
   applySenderToForm,
@@ -232,6 +240,10 @@ export class ReceiptAdminPage {
   private editingBeneficiaryId: string | null = null;
   private selectedContactSenderId: string | null = null;
   private contactsBackfilled = false;
+  private adminLayout: AdminLayoutState = defaultAdminLayout();
+  private layoutObserver: MutationObserver | null = null;
+  private layoutApplying = false;
+  private layoutApplyTimer: number | null = null;
   private historyFilters: HistoryFilters = {
     query: '',
     date: '',
@@ -261,6 +273,7 @@ export class ReceiptAdminPage {
     } catch {
       this.sidebarCollapsed = false;
     }
+    this.adminLayout = loadAdminLayout();
   }
 
   public async mount(): Promise<void> {
@@ -273,6 +286,7 @@ export class ReceiptAdminPage {
     this.bindEvents();
     this.updateLiveRegions();
     window.addEventListener('resize', () => this.applyResponsivePreviewScale());
+    this.watchAdminLayout();
   }
 
   private applyResponsivePreviewScale(): void {
@@ -512,6 +526,88 @@ export class ReceiptAdminPage {
     });
   }
 
+  private renderSideTab(tab: AdminTab, sideItemCls: (tab: AdminTab) => string): string {
+    const unread = countUnreadMessages(this.clientMessages);
+    const labels: Record<AdminTab, string> = {
+      overview: '📊 Tableau de bord',
+      orders: '🛒 Commandes',
+      clients: '👥 Inscrits',
+      senders: '📤 Expéditeurs',
+      beneficiaries: '📥 Bénéficiaires',
+      facturier: '📝 Facturier Envoi',
+      withdrawal: '📲 Retrait Mobile Money',
+      b2b: '🏢 Facturier B2B',
+      history: '📚 Historique',
+      messages: '💬 Messagerie',
+      settings: '⚙️ Paramètres',
+      fidelite: '🎁 Fidélité',
+    };
+    const badges: Partial<Record<AdminTab, string>> = {
+      orders: `<span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">${this.clientOrders.length}</span>`,
+      clients: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>`,
+      senders: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactSenders.length}</span>`,
+      beneficiaries: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactBeneficiaries.length}</span>`,
+      history: `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold">${this.history.length}</span>`,
+      messages:
+        unread > 0
+          ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow">${unread}</span>`
+          : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold">0</span>`,
+      fidelite: `<span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCardCount}</span>`,
+    };
+    return `<button type="button" data-admin-tab="${tab}" class="${sideItemCls(tab)}"><span>${labels[tab]}</span>${badges[tab] ?? ''}</button>`;
+  }
+
+  private renderTopTab(tab: AdminTab, topTabCls: (tab: AdminTab) => string): string {
+    const unread = countUnreadMessages(this.clientMessages);
+    const labels: Record<AdminTab, string> = {
+      overview: "Vue d'ensemble",
+      orders: `Commandes (${this.clientOrders.length})`,
+      clients: `Inscrits (${this.clientProfiles.length})`,
+      senders: `Expéditeurs (${this.contactSenders.length})`,
+      beneficiaries: `Bénéficiaires (${this.contactBeneficiaries.length})`,
+      facturier: 'Envois',
+      withdrawal: 'Retraits MM',
+      b2b: 'B2B',
+      history: `Historique (${this.history.length})`,
+      messages: `Messagerie ${unread > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${unread}</span>` : ''}`,
+      settings: 'Paramètres',
+      fidelite: `Fidélité (${this.loyaltyCardCount})`,
+    };
+    return `<button type="button" data-admin-tab="${tab}" class="${topTabCls(tab)}">${labels[tab]}</button>`;
+  }
+
+  private persistAdminLayout(): void {
+    saveAdminLayout(this.adminLayout);
+  }
+
+  private applyAdminLayout(): void {
+    this.layoutApplying = true;
+    this.layoutObserver?.disconnect();
+    applyAdminLayoutDom(this.root, this.activeTab, this.adminLayout, (blocks) => {
+      this.adminLayout = { ...this.adminLayout, blocks };
+      this.persistAdminLayout();
+    });
+    bindTabReorder(this.root, this.adminLayout.locked, (order) => {
+      this.adminLayout = { ...this.adminLayout, tabOrder: normalizeTabOrder(order) };
+      this.persistAdminLayout();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.layoutObserver?.observe(this.root, { childList: true, subtree: true });
+    this.layoutApplying = false;
+  }
+
+  private watchAdminLayout(): void {
+    if (this.layoutObserver || typeof MutationObserver === 'undefined') return;
+    this.layoutObserver = new MutationObserver(() => {
+      if (this.layoutApplying) return;
+      if (this.layoutApplyTimer != null) window.clearTimeout(this.layoutApplyTimer);
+      this.layoutApplyTimer = window.setTimeout(() => this.applyAdminLayout(), 40);
+    });
+    this.layoutObserver.observe(this.root, { childList: true, subtree: true });
+  }
+
   private renderShell(): void {
     this.captureFactAccOpen();
     const inputCls =
@@ -609,53 +705,14 @@ export class ReceiptAdminPage {
             </div>
 
             <!-- Navigation principale -->
-            <nav class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
-              <button type="button" data-admin-tab="overview" class="${sideItemCls('overview')}">
-                <span>📊 Tableau de bord</span>
-              </button>
-              <button type="button" data-admin-tab="orders" class="${sideItemCls('orders')}">
-                <span>🛒 Commandes</span>
-                <span class="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">${this.clientOrders.length}</span>
-              </button>
-              <button type="button" data-admin-tab="clients" class="${sideItemCls('clients')}">
-                <span>👥 Inscrits</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.clientProfiles.length}</span>
-              </button>
-              <button type="button" data-admin-tab="senders" class="${sideItemCls('senders')}">
-                <span>📤 Expéditeurs</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactSenders.length}</span>
-              </button>
-              <button type="button" data-admin-tab="beneficiaries" class="${sideItemCls('beneficiaries')}">
-                <span>📥 Bénéficiaires</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.contactBeneficiaries.length}</span>
-              </button>
-              <button type="button" data-admin-tab="facturier" class="${sideItemCls('facturier')}">
-                <span>📝 Facturier Envoi</span>
-              </button>
-              <button type="button" data-admin-tab="withdrawal" class="${sideItemCls('withdrawal')}">
-                <span>📲 Retrait Mobile Money</span>
-              </button>
-              <button type="button" data-admin-tab="b2b" class="${sideItemCls('b2b')}">
-                <span>🏢 Facturier B2B</span>
-              </button>
-              <button type="button" data-admin-tab="history" class="${sideItemCls('history')}">
-                <span>📚 Historique</span>
-                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold">${this.history.length}</span>
-              </button>
-              <button type="button" data-admin-tab="messages" class="${sideItemCls('messages')}">
-                <span>💬 Messagerie</span>
-                ${(() => {
-                  const unread = countUnreadMessages(this.clientMessages);
-                  return unread > 0
-                    ? `<span class="px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow">${unread}</span>`
-                    : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold">0</span>`;
-                })()}
-              </button>
-              <button type="button" data-admin-tab="fidelite" class="${sideItemCls('fidelite')}">
-                <span>🎁 Fidélité</span>
-                <span class="px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold">${this.loyaltyCardCount}</span>
-              </button>
+            <nav id="admin-side-nav" class="flex lg:flex-col gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+              ${this.adminLayout.tabOrder.map((tab) => this.renderSideTab(tab, sideItemCls)).join('')}
             </nav>
+            ${
+              this.adminLayout.locked
+                ? ''
+                : '<p class="admin-side-label text-[11px] text-[#C59A4A]">Glissez un onglet ou une poignée pour organiser, puis verrouillez.</p>'
+            }
             ${
               invoiceTab
                 ? `<div id="sidebar-progress" class="admin-side-label hidden lg:block rounded-xl border border-[#27272A] bg-[#121214] p-3">
@@ -703,6 +760,14 @@ export class ReceiptAdminPage {
                 <button type="button" id="btn-global-refresh" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 bg-[#C59A4A]/15 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/25 transition-colors cursor-pointer" title="Actualiser les données Supabase">
                   ↻ Actualiser
                 </button>
+                <button type="button" id="btn-layout-lock" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/15 transition-colors cursor-pointer">
+                  ${this.adminLayout.locked ? 'Déverrouiller' : 'Verrouiller'}
+                </button>
+                ${
+                  this.adminLayout.locked
+                    ? ''
+                    : '<button type="button" id="btn-layout-reset" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer">Ordre d’origine</button>'
+                }
                 ${
                   invoiceTab
                     ? `<span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
@@ -728,20 +793,7 @@ export class ReceiptAdminPage {
             <!-- Sous-onglets horizontaux (pilule pleine glissante façon Tessel) -->
             <div id="admin-top-tabs" class="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-1 flex items-center gap-1.5 overflow-x-auto">
               <span id="admin-tab-slider" class="admin-tab-slider"></span>
-              <button type="button" data-admin-tab="overview" class="${topTabCls('overview')}">Vue d'ensemble</button>
-              <button type="button" data-admin-tab="orders" class="${topTabCls('orders')}">Commandes (${this.clientOrders.length})</button>
-              <button type="button" data-admin-tab="clients" class="${topTabCls('clients')}">Inscrits (${this.clientProfiles.length})</button>
-              <button type="button" data-admin-tab="senders" class="${topTabCls('senders')}">Expéditeurs (${this.contactSenders.length})</button>
-              <button type="button" data-admin-tab="beneficiaries" class="${topTabCls('beneficiaries')}">Bénéficiaires (${this.contactBeneficiaries.length})</button>
-              <button type="button" data-admin-tab="facturier" class="${topTabCls('facturier')}">Envois</button>
-              <button type="button" data-admin-tab="withdrawal" class="${topTabCls('withdrawal')}">Retraits MM</button>
-              <button type="button" data-admin-tab="b2b" class="${topTabCls('b2b')}">B2B</button>
-              <button type="button" data-admin-tab="history" class="${topTabCls('history')}">Historique (${this.history.length})</button>
-              <button type="button" data-admin-tab="messages" class="${topTabCls('messages')}">
-                Messagerie ${countUnreadMessages(this.clientMessages) > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${countUnreadMessages(this.clientMessages)}</span>` : ''}
-              </button>
-              <button type="button" data-admin-tab="settings" class="${topTabCls('settings')}">Paramètres</button>
-              <button type="button" data-admin-tab="fidelite" class="${topTabCls('fidelite')}">Fidélité (${this.loyaltyCardCount})</button>
+              ${this.adminLayout.tabOrder.map((tab) => this.renderTopTab(tab, topTabCls)).join('')}
             </div>
           </header>
 
@@ -749,25 +801,25 @@ export class ReceiptAdminPage {
           <div id="stats-bar-slot">${this.renderStatsBar()}</div>
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
-          <section id="overview-tab-slot" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section id="overview-tab-slot" data-admin-panel="overview" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails])}
           </section>
 
           <!-- Onglet Commandes Clients -->
-          <section class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="orders" class="${this.activeTab === 'orders' ? viewAnimCls('orders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="orders-tab-slot" class="${this.animateTabTransition && this.activeTab === 'orders' ? 'admin-stagger' : ''}">
               ${renderAdminOrdersTab(this.clientOrders, this.ordersFilter)}
             </div>
           </section>
 
           <!-- Onglet Clients Inscrits (#50001+) -->
-          <section class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="clients" class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="clients-tab-slot" class="${this.animateTabTransition && this.activeTab === 'clients' ? 'admin-stagger' : ''}">
               ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
             </div>
           </section>
 
-          <section class="${this.activeTab === 'senders' ? viewAnimCls('senders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="senders" class="${this.activeTab === 'senders' ? viewAnimCls('senders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderAdminContactsTab({
               mode: 'senders',
               query: this.contactQuery,
@@ -781,7 +833,7 @@ export class ReceiptAdminPage {
             })}
           </section>
 
-          <section class="${this.activeTab === 'beneficiaries' ? viewAnimCls('beneficiaries') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="beneficiaries" class="${this.activeTab === 'beneficiaries' ? viewAnimCls('beneficiaries') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             ${renderAdminContactsTab({
               mode: 'beneficiaries',
               query: this.contactQuery,
@@ -796,7 +848,7 @@ export class ReceiptAdminPage {
           </section>
 
           <!-- Onglet FIDELITE -->
-          <section class="${this.activeTab === 'fidelite' ? viewAnimCls('fidelite') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="fidelite" class="${this.activeTab === 'fidelite' ? viewAnimCls('fidelite') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="loyalty-tab-slot" class="${this.animateTabTransition && this.activeTab === 'fidelite' ? 'admin-stagger' : ''}">
               ${renderAdminLoyaltyTab({
                 query: this.loyaltyQuery,
@@ -811,14 +863,14 @@ export class ReceiptAdminPage {
           </section>
 
           <!-- Onglet Messagerie Interne -->
-          <section class="${this.activeTab === 'messages' ? viewAnimCls('messages') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+          <section data-admin-panel="messages" class="${this.activeTab === 'messages' ? viewAnimCls('messages') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="messages-tab-slot">
               ${renderAdminMessagingTab(this.clientMessages, this.clientProfiles, this.selectedThreadKey, this.messageSearch)}
             </div>
           </section>
 
         <!-- Onglet 1 : Facturier -->
-        <main class="${this.activeTab === 'facturier' ? viewAnimCls('facturier') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' ? viewAnimCls('facturier') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
           <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
             <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
@@ -1193,24 +1245,24 @@ export class ReceiptAdminPage {
         </main>
 
         <!-- Onglet 2 : Retrait Mobile Money -->
-        <section class="${this.activeTab === 'withdrawal' ? viewAnimCls('withdrawal') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="withdrawal" class="${this.activeTab === 'withdrawal' ? viewAnimCls('withdrawal') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="withdrawal-tab-slot"></div>
         </section>
 
         <!-- Onglet 3 : Facturier B2B indépendant -->
-        <section class="${this.activeTab === 'b2b' ? viewAnimCls('b2b') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="b2b" class="${this.activeTab === 'b2b' ? viewAnimCls('b2b') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="b2b-tab-slot"></div>
         </section>
 
         <!-- Onglet 3 : Historique Supabase -->
-        <section class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="history" class="${this.activeTab === 'history' ? viewAnimCls('history') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="history-tab-slot">
             ${renderHistoryTab(this.history, this.historyFilters, isSupaReady, this.periodFilter)}
           </div>
         </section>
 
         <!-- Onglet 3 : Paramètres -->
-        <section class="${this.activeTab === 'settings' ? viewAnimCls('settings') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+        <section data-admin-panel="settings" class="${this.activeTab === 'settings' ? viewAnimCls('settings') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="settings-tab-slot">
             ${this.assets ? renderSettingsTab(this.settings, this.assets) : ''}
           </div>
@@ -1572,8 +1624,24 @@ export class ReceiptAdminPage {
       });
     });
 
+    this.root.querySelector('#btn-layout-lock')?.addEventListener('click', () => {
+      this.adminLayout = { ...this.adminLayout, locked: !this.adminLayout.locked };
+      this.persistAdminLayout();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+    this.root.querySelector('#btn-layout-reset')?.addEventListener('click', () => {
+      this.adminLayout = { ...defaultAdminLayout(), locked: false };
+      this.persistAdminLayout();
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    });
+
     this.root.querySelectorAll<HTMLButtonElement>('[data-admin-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (tabClickWasDrag(btn)) return;
         const tab = btn.dataset.adminTab as AdminTab | undefined;
         if (!tab || tab === this.activeTab) return;
         const currentTopBtn = this.root.querySelector<HTMLButtonElement>(
@@ -1952,6 +2020,7 @@ export class ReceiptAdminPage {
 
     enhancePhoneInputs(this.root);
     if (this.form.mmRecipientPhone) this.syncMobileMoneyFromPhone(this.form.mmRecipientPhone);
+    this.applyAdminLayout();
   }
 
   private bindOrdersEvents(): void {
