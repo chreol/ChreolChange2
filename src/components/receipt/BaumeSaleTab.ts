@@ -1,7 +1,12 @@
 import type { ReceiptInlineAssets } from '@/services/receiptAssets';
 import { captureReceiptDataUrls } from '@/services/receiptExport';
 import { generateLocalControlCode, getDateKey } from '@/services/receiptStorage';
-import { saveReceiptToSupabase } from '@/services/receiptSupabase';
+import {
+  deleteReceiptFromSupabase,
+  saveReceiptToSupabase,
+  updateReceiptRecordInSupabase,
+  updateReceiptStatusInSupabase,
+} from '@/services/receiptSupabase';
 import { loadDispatchSettings } from '@/services/supabaseClient';
 import {
   BAUME_PRODUCTS,
@@ -15,10 +20,18 @@ import {
 } from '@/services/baumeSale';
 import type { CommissionBreakdown, ReceiptFormData, ReceiptStatus, SupabaseReceiptRow } from '@/types/receipt';
 import { createDefaultFormData } from '@/services/receiptStorage';
-import { BAUME_ORDER_STATUS_LABEL, type BaumeOrder } from '@/services/baumeOrders';
-import { getOrderProofSignedUrl } from '@/services/clientOrders';
-import { paymentMethodLabel } from '@/components/PaymentMethods';
+import {
+  BAUME_ORDER_STATUS_LABEL,
+  deleteBaumeOrder,
+  updateBaumeOrder,
+  updateBaumeOrderStatus,
+  type BaumeOrder,
+  type BaumeOrderStatus,
+} from '@/services/baumeOrders';
+import { receiptEditDefaults } from '@/services/adminRecordMutations';
+import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/PaymentMethods';
 import { linkPublicOrderToReceipt, resolveLinkedReceiptNumber } from '@/services/orderInvoice';
+import { getOrderProofSignedUrl } from '@/services/clientOrders';
 
 const INTL_PHONE_RE = /^\+?[1-9]\d{6,14}$/;
 
@@ -45,6 +58,9 @@ export class BaumeSaleController {
   private clientPhone = '';
   private extraFeeEur = 0;
   private pendingOrder: BaumeOrder | null = null;
+  private editingOrderId: string | null = null;
+  private editingSaleId: string | null = null;
+  private editingReceiptNumber: string | null = null;
 
   constructor(
     container: HTMLElement,
@@ -65,11 +81,28 @@ export class BaumeSaleController {
 
   public loadFromPublicOrder(order: BaumeOrder): void {
     this.pendingOrder = order;
+    this.editingReceiptNumber = null;
     this.productId = isBaumeProductId(order.product_id) ? order.product_id : 'francois';
     this.quantity = normalizeBaumeQuantity(order.quantity);
     this.extraFeeEur = Number(order.delivery_fee_eur) || 0;
     this.clientName = order.client_name;
     this.clientPhone = order.client_phone;
+    this.render();
+  }
+
+  public loadFromSale(row: SupabaseReceiptRow): void {
+    const form = row.recipient_data?.form;
+    this.pendingOrder = null;
+    this.editingReceiptNumber = row.receipt_number;
+    this.clientName = row.sender_name || form?.senderName || '';
+    this.clientPhone = row.sender_phone || form?.senderPhone || '';
+    const note = form?.operatorNote ?? row.recipient_data?.recipientDisplayName ?? '';
+    const qtyMatch = note.match(/×\s*(\d+)/);
+    this.quantity = normalizeBaumeQuantity(qtyMatch ? Number(qtyMatch[1]) : 1);
+    this.productId = /leon/i.test(note) || /leon/i.test(form?.receiptHeaderTitle ?? '') ? 'leon' : 'francois';
+    const feeMatch = note.match(/Livraison\s+([\d.,]+)/i);
+    this.extraFeeEur = feeMatch ? Number(feeMatch[1].replace(',', '.')) || 0 : 0;
+    this.receiptNumber = row.receipt_number;
     this.render();
   }
 
@@ -134,7 +167,13 @@ export class BaumeSaleController {
           }
           <p id="baume-admin-error" class="text-xs text-red-400 hidden"></p>
           <button type="button" id="baume-admin-save" class="w-full py-2.5 rounded-xl bg-[#C59A4A] text-[#171310] text-sm font-extrabold cursor-pointer">
-            ${this.pendingOrder ? 'Émettre la facture' : 'Enregistrer la vente'} · ${total.toFixed(2)} €
+            ${
+              this.editingReceiptNumber
+                ? `Mettre à jour ${this.editingReceiptNumber}`
+                : this.pendingOrder
+                  ? 'Émettre la facture'
+                  : 'Enregistrer la vente'
+            } · ${total.toFixed(2)} €
           </button>
         </section>
 
@@ -152,7 +191,8 @@ export class BaumeSaleController {
                         order.linked_receipt_number,
                         this.history
                       );
-                      return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-0.5">
+                      const isEditing = this.editingOrderId === order.id;
+                      return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-1">
                         <div class="flex justify-between gap-2"><span class="font-mono text-[#C59A4A]">${esc(order.order_number)}</span><span>${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span></div>
                         <div>${esc(order.client_name)} · ${esc(order.product_name)} × ${order.quantity} · ${Number(order.total_eur).toFixed(2)} €</div>
                         <div class="text-zinc-400">${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address ?? '')}` : `Retrait : ${esc(order.pickup_place ?? 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
@@ -166,7 +206,36 @@ export class BaumeSaleController {
                             ? `<button type="button" data-baume-open-proof="${esc(order.payment_proof_path)}" class="mt-1 px-2 py-1 rounded-lg border border-amber-400/50 text-amber-300 text-[11px] font-bold cursor-pointer">Voir la preuve</button>`
                             : '<div class="text-zinc-500">Aucune preuve de paiement</div>'
                         }
-                        <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="mt-1 px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-[11px] font-extrabold cursor-pointer">${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}</button>
+                        <div class="flex flex-wrap gap-1.5 pt-1">
+                          <select data-baume-tab-status="${esc(order.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2 py-1 text-[11px] font-bold text-white">
+                            ${(['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as BaumeOrderStatus[])
+                              .map(
+                                (status) =>
+                                  `<option value="${status}" ${order.status === status ? 'selected' : ''}>${BAUME_ORDER_STATUS_LABEL[status]}</option>`
+                              )
+                              .join('')}
+                          </select>
+                          <button type="button" data-baume-tab-edit="${esc(order.id)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-[11px] font-bold cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
+                          <button type="button" data-baume-tab-delete="${esc(order.id)}" class="px-2 py-1 rounded-lg border border-red-500/40 text-red-300 text-[11px] font-bold cursor-pointer">Supprimer</button>
+                          <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-[11px] font-extrabold cursor-pointer">${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}</button>
+                        </div>
+                        ${
+                          isEditing
+                            ? `<form data-baume-tab-edit-form="${esc(order.id)}" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-[#C59A4A]/30 p-2">
+                                <input name="client_name" value="${esc(order.client_name)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="client_phone" value="${esc(order.client_phone)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="client_email" value="${esc(order.client_email ?? '')}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <select name="product_id" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${BAUME_PRODUCTS.map((p) => `<option value="${p.id}" ${order.product_id === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
+                                <input name="quantity" type="number" min="1" max="99" value="${order.quantity}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <select name="payment_method" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${ACCEPTED_PAYMENT_METHODS.map((m) => `<option value="${m.id}" ${order.payment_method === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+                                <select name="fulfillment" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white"><option value="RETRAIT" ${order.fulfillment === 'RETRAIT' ? 'selected' : ''}>Retrait</option><option value="LIVRAISON" ${order.fulfillment === 'LIVRAISON' ? 'selected' : ''}>Livraison</option></select>
+                                <select name="status" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${(['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as BaumeOrderStatus[]).map((s) => `<option value="${s}" ${order.status === s ? 'selected' : ''}>${BAUME_ORDER_STATUS_LABEL[s]}</option>`).join('')}</select>
+                                <input name="delivery_address" value="${esc(order.delivery_address ?? '')}" placeholder="Adresse" class="sm:col-span-2 rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="notes" value="${esc(order.notes ?? '')}" placeholder="Notes" class="sm:col-span-2 rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <button type="submit" class="sm:col-span-2 px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] font-extrabold cursor-pointer">Enregistrer</button>
+                              </form>`
+                            : ''
+                        }
                       </div>`;
                     })
                     .join('')}</div>`
@@ -178,13 +247,42 @@ export class BaumeSaleController {
               sales.length === 0
                 ? '<p class="text-xs text-zinc-400">Aucune vente de baume pour le moment.</p>'
                 : sales
-                    .slice(0, 8)
-                    .map(
-                      (row) => `<div class="flex justify-between gap-2 text-xs text-zinc-200 border-b border-white/5 py-1.5">
-                        <span>${row.receipt_number} · ${row.sender_name || 'Client'}</span>
-                        <span class="text-emerald-300 font-bold">+${Number(row.amount_eur).toFixed(2)} €</span>
-                      </div>`
-                    )
+                    .slice(0, 20)
+                    .map((row) => {
+                      const isEditing = this.editingSaleId === row.id;
+                      const values = receiptEditDefaults(row);
+                      return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-1">
+                        <div class="flex justify-between gap-2">
+                          <span>${esc(row.receipt_number)} · ${esc(row.sender_name || 'Client')} · ${esc(row.status)}</span>
+                          <span class="text-emerald-300 font-bold">+${Number(row.amount_eur).toFixed(2)} €</span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                          <select data-baume-sale-status="${esc(row.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2 py-1 text-[11px] font-bold text-white">
+                            ${(['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as ReceiptStatus[])
+                              .map((status) => `<option value="${status}" ${row.status === status ? 'selected' : ''}>${status}</option>`)
+                              .join('')}
+                          </select>
+                          <button type="button" data-baume-sale-edit="${esc(row.id)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-[11px] font-bold cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
+                          <button type="button" data-baume-sale-reload="${esc(row.id)}" class="px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-[11px] font-extrabold cursor-pointer">Recharger</button>
+                          <button type="button" data-baume-sale-delete="${esc(row.id)}" class="px-2 py-1 rounded-lg border border-red-500/40 text-red-300 text-[11px] font-bold cursor-pointer">Supprimer</button>
+                        </div>
+                        ${
+                          isEditing
+                            ? `<form data-baume-sale-edit-form="${esc(row.id)}" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-[#C59A4A]/30 p-2">
+                                <input name="senderName" value="${esc(values.senderName)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="senderPhone" value="${esc(values.senderPhone)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="amountEur" type="number" min="0.01" step="0.01" value="${values.amountEur}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="recipientName" value="${esc(values.recipientName)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <input name="operatorName" value="${esc(values.operatorName)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <select name="status" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${(['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as ReceiptStatus[]).map((s) => `<option value="${s}" ${values.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+                                <input type="hidden" name="recipientContact" value="${esc(values.recipientContact)}" />
+                                <input name="operatorNote" value="${esc(values.operatorNote)}" class="sm:col-span-2 rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
+                                <button type="submit" class="sm:col-span-2 px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] font-extrabold cursor-pointer">Enregistrer</button>
+                              </form>`
+                            : ''
+                        }
+                      </div>`;
+                    })
                     .join('')
             }
           </div>
@@ -237,7 +335,13 @@ export class BaumeSaleController {
       if (slot) slot.innerHTML = this.renderPreview(total);
       const save = this.container.querySelector('#baume-admin-save');
       if (save) {
-        save.textContent = `${this.pendingOrder ? 'Émettre la facture' : 'Enregistrer la vente'} · ${total.toFixed(2)} €`;
+        save.textContent = `${
+          this.editingReceiptNumber
+            ? `Mettre à jour ${this.editingReceiptNumber}`
+            : this.pendingOrder
+              ? 'Émettre la facture'
+              : 'Enregistrer la vente'
+        } · ${total.toFixed(2)} €`;
       }
     });
 
@@ -274,6 +378,154 @@ export class BaumeSaleController {
         this.onToast(`Commande ${order.order_number} chargée pour émettre la facture.`, 'info');
       });
     });
+
+    this.container.querySelectorAll<HTMLSelectElement>('[data-baume-tab-status]').forEach((select) => {
+      select.addEventListener('change', async () => {
+        const orderId = select.dataset.baumeTabStatus;
+        if (!orderId) return;
+        try {
+          await updateBaumeOrderStatus(orderId, select.value as BaumeOrderStatus);
+          this.onToast('Statut de commande baume mis à jour.');
+          await this.onSaved();
+        } catch (err) {
+          this.onToast(err instanceof Error ? err.message : 'Erreur statut baume', 'error');
+        }
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-baume-tab-edit]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.baumeTabEdit ?? null;
+        this.editingOrderId = this.editingOrderId === id ? null : id;
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll<HTMLFormElement>('[data-baume-tab-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const orderId = form.dataset.baumeTabEditForm;
+        if (!orderId) return;
+        const data = new FormData(form);
+        try {
+          await updateBaumeOrder(orderId, {
+            client_name: String(data.get('client_name') ?? ''),
+            client_phone: String(data.get('client_phone') ?? ''),
+            client_email: String(data.get('client_email') ?? '') || null,
+            product_id: String(data.get('product_id') ?? 'francois') as BaumeOrder['product_id'],
+            quantity: Number(data.get('quantity') ?? 1),
+            fulfillment: String(data.get('fulfillment') ?? 'RETRAIT') as BaumeOrder['fulfillment'],
+            delivery_address: String(data.get('delivery_address') ?? '') || null,
+            payment_method: String(data.get('payment_method') ?? 'ESPECES') as BaumeOrder['payment_method'],
+            notes: String(data.get('notes') ?? '') || null,
+            status: String(data.get('status') ?? 'EN_ATTENTE') as BaumeOrderStatus,
+          });
+          this.editingOrderId = null;
+          this.onToast('Commande baume mise à jour.');
+          await this.onSaved();
+        } catch (err) {
+          this.onToast(err instanceof Error ? err.message : 'Modification baume impossible', 'error');
+        }
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-baume-tab-delete]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const orderId = button.dataset.baumeTabDelete;
+        const order = this.publicOrders.find((row) => row.id === orderId);
+        if (!order) return;
+        const linked = resolveLinkedReceiptNumber(order.order_number, order.linked_receipt_number, this.history);
+        const extra = linked ? ` La facture liée ${linked} sera aussi supprimée.` : '';
+        if (!window.confirm(`Supprimer la commande ${order.order_number} ?${extra}`)) return;
+        try {
+          if (linked) {
+            const receipt = this.history.find((row) => row.receipt_number === linked);
+            if (receipt) await deleteReceiptFromSupabase(receipt, loadDispatchSettings());
+          }
+          await deleteBaumeOrder(order.id);
+          this.onToast(`Commande ${order.order_number} supprimée.`, 'info');
+          await this.onSaved();
+        } catch (err) {
+          this.onToast(err instanceof Error ? err.message : 'Suppression baume impossible', 'error');
+        }
+      });
+    });
+
+    this.container.querySelectorAll<HTMLSelectElement>('[data-baume-sale-status]').forEach((select) => {
+      select.addEventListener('change', async () => {
+        const id = select.dataset.baumeSaleStatus;
+        const row = this.history.find((item) => item.id === id);
+        if (!row) return;
+        try {
+          await updateReceiptStatusInSupabase(row, select.value as ReceiptStatus, loadDispatchSettings());
+          this.onToast(`État de ${row.receipt_number} mis à jour.`);
+          await this.onSaved();
+        } catch (err) {
+          this.onToast(err instanceof Error ? err.message : 'Erreur état facture', 'error');
+        }
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-baume-sale-edit]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.baumeSaleEdit ?? null;
+        this.editingSaleId = this.editingSaleId === id ? null : id;
+        this.render();
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-baume-sale-reload]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const row = this.history.find((item) => item.id === button.dataset.baumeSaleReload);
+        if (!row) return;
+        this.loadFromSale(row);
+        this.onToast(`Vente ${row.receipt_number} rechargée pour modification.`, 'info');
+      });
+    });
+
+    this.container.querySelectorAll<HTMLFormElement>('[data-baume-sale-edit-form]').forEach((form) => {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const row = this.history.find((item) => item.id === form.dataset.baumeSaleEditForm);
+        if (!row) return;
+        const data = new FormData(form);
+        try {
+          await updateReceiptRecordInSupabase(
+            row,
+            {
+              status: String(data.get('status') ?? row.status) as ReceiptStatus,
+              senderName: String(data.get('senderName') ?? ''),
+              senderPhone: String(data.get('senderPhone') ?? ''),
+              amountEur: Number(data.get('amountEur') ?? row.amount_eur),
+              operatorName: String(data.get('operatorName') ?? ''),
+              operatorNote: String(data.get('operatorNote') ?? ''),
+              recipientName: String(data.get('recipientName') ?? ''),
+              recipientContact: String(data.get('recipientContact') ?? ''),
+            },
+            loadDispatchSettings()
+          );
+          this.editingSaleId = null;
+          this.onToast(`Facture ${row.receipt_number} mise à jour.`);
+          await this.onSaved();
+        } catch (err) {
+          this.onToast(err instanceof Error ? err.message : 'Modification facture impossible', 'error');
+        }
+      });
+    });
+
+    this.container.querySelectorAll<HTMLButtonElement>('[data-baume-sale-delete]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const row = this.history.find((item) => item.id === button.dataset.baumeSaleDelete);
+        if (!row || !window.confirm(`Supprimer la facture ${row.receipt_number} ?`)) return;
+        try {
+          await deleteReceiptFromSupabase(row, loadDispatchSettings());
+          this.onToast(`Facture ${row.receipt_number} supprimée.`, 'info');
+          await this.onSaved();
+        } catch (err) {
+          this.onToast(err instanceof Error ? err.message : 'Suppression facture impossible', 'error');
+        }
+      });
+    });
   }
 
   private async saveSale(): Promise<void> {
@@ -294,10 +546,14 @@ export class BaumeSaleController {
     const productName = baumeProductName(this.productId);
     const total = this.currentTotal();
     const issuedAt = new Date();
-    this.receiptNumber = nextBaumeNumberFromSaved(
-      this.history.map((row) => row.receipt_number),
-      issuedAt
-    );
+    if (this.editingReceiptNumber) {
+      this.receiptNumber = this.editingReceiptNumber;
+    } else {
+      this.receiptNumber = nextBaumeNumberFromSaved(
+        this.history.map((row) => row.receipt_number),
+        issuedAt
+      );
+    }
     const fulfillmentNote = this.pendingOrder
       ? this.pendingOrder.fulfillment === 'LIVRAISON'
         ? `Livraison : ${this.pendingOrder.delivery_address ?? ''}`
@@ -378,6 +634,7 @@ export class BaumeSaleController {
         'success'
       );
       this.pendingOrder = null;
+      this.editingReceiptNumber = null;
       this.extraFeeEur = 0;
       await this.onSaved();
     } catch (err) {

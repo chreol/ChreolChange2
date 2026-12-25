@@ -3,6 +3,7 @@ import { STATUS_META } from '@/components/receipt/StatusBadge';
 import { commissionDeltaForRow, resolveReceiptServiceType } from '@/services/receiptAnalytics';
 import { filterRowsByPeriod, type PeriodFilter } from '@/services/receiptReportExport';
 import { renderPeriodSelectorBar } from '@/components/receipt/DashboardOverviewTab';
+import { receiptEditDefaults } from '@/services/adminRecordMutations';
 
 export interface HistoryFilters {
   query: string;
@@ -96,12 +97,70 @@ export function filterSupabaseReceipts(
   });
 }
 
+const RECEIPT_STATUSES: ReceiptStatus[] = ['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
+
+function renderReceiptEditForm(row: SupabaseReceiptRow): string {
+  const values = receiptEditDefaults(row);
+  const inputCls =
+    'w-full rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs text-white focus:border-[#C59A4A] focus:outline-none';
+  const labelCls = 'block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1';
+  const contactLabel =
+    row.canal === 'paypal' ? 'Identifiant PayPal' : row.canal === 'virement' ? 'IBAN / compte' : 'Téléphone bénéficiaire';
+  return `
+    <form data-receipt-edit-form="${escapeHtml(row.id)}" class="mt-3 rounded-xl border border-[#C59A4A]/35 bg-[#141418] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+      <div>
+        <label class="${labelCls}">Expéditeur</label>
+        <input name="senderName" value="${escapeHtml(values.senderName)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Téléphone expéditeur</label>
+        <input name="senderPhone" required value="${escapeHtml(values.senderPhone)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Montant (€)</label>
+        <input name="amountEur" type="number" min="0.01" step="0.01" required value="${escapeHtml(String(values.amountEur))}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Bénéficiaire</label>
+        <input name="recipientName" value="${escapeHtml(values.recipientName)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">${contactLabel}</label>
+        <input name="recipientContact" value="${escapeHtml(values.recipientContact)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">Opérateur</label>
+        <input name="operatorName" value="${escapeHtml(values.operatorName)}" class="${inputCls}" />
+      </div>
+      <div>
+        <label class="${labelCls}">État</label>
+        <select name="status" class="${inputCls}">
+          ${RECEIPT_STATUSES.map(
+            (status) =>
+              `<option value="${status}" ${values.status === status ? 'selected' : ''}>${STATUS_META[status].shortLabel}</option>`
+          ).join('')}
+        </select>
+      </div>
+      <div class="sm:col-span-2">
+        <label class="${labelCls}">Note</label>
+        <input name="operatorNote" value="${escapeHtml(values.operatorNote)}" class="${inputCls}" />
+      </div>
+      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-zinc-400">L’enregistrement met à jour la base. Rechargez puis réenregistrez pour régénérer le PNG/PDF.</p>
+      <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
+        <button type="button" data-receipt-edit-cancel="${escapeHtml(row.id)}" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-bold text-zinc-300 cursor-pointer">Annuler</button>
+      </div>
+    </form>
+  `;
+}
+
 export function renderHistoryTab(
   rows: SupabaseReceiptRow[],
   filters: HistoryFilters,
   supabaseConfigured: boolean,
   periodFilter: PeriodFilter,
-  periodOpen = false
+  periodOpen = false,
+  editingReceiptId: string | null = null
 ): string {
   const filtered = filterSupabaseReceipts(rows, filters, periodFilter);
 
@@ -120,7 +179,7 @@ export function renderHistoryTab(
           <p class="text-xs text-zinc-400">
             ${
               supabaseConfigured
-                ? `${filtered.length} reçu(s) affiché(s) sur ${rows.length} enregistré(s)`
+                ? `${filtered.length} reçu(s) affiché(s) sur ${rows.length} enregistré(s) · Modifier, changer l’état ou supprimer une facture.`
                 : 'Supabase non configuré — vérifiez Paramètres.'
             }
           </p>
@@ -194,6 +253,7 @@ export function renderHistoryTab(
                    const svcMeta = SERVICE_BADGE[svcType];
                    const dateStr = new Date(row.created_at).toLocaleString('fr-FR');
                    const recipientName = row.recipient_data?.recipientDisplayName ?? 'Bénéficiaire';
+                   const isEditing = editingReceiptId === row.id;
                    const isWithdrawal = svcType === 'MM_RETRAIT';
                    const netDisplay =
                      !isWithdrawal && row.canal === 'mobile_money' && row.net_amount_fcfa !== null
@@ -203,7 +263,8 @@ export function renderHistoryTab(
                          : `${Number(row.net_amount).toFixed(2)} €${isWithdrawal ? ' (payé)' : ''}`;
 
                    return `
-                     <div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                     <div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-3.5 space-y-3">
+                     <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
                            <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${escapeHtml(row.receipt_number)}</span>
@@ -269,6 +330,15 @@ export function renderHistoryTab(
                        </div>
 
                        <div class="flex flex-wrap items-center gap-2">
+                         <select data-receipt-status="${escapeHtml(row.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#C59A4A] focus:outline-none">
+                           ${RECEIPT_STATUSES.map(
+                             (status) =>
+                               `<option value="${status}" ${row.status === status ? 'selected' : ''}>${STATUS_META[status].shortLabel}</option>`
+                           ).join('')}
+                         </select>
+                         <button type="button" data-receipt-edit="${escapeHtml(row.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer">
+                           ${isEditing ? '✖ Fermer' : '✏️ Modifier'}
+                         </button>
                          <button type="button" data-supa-reload="${escapeHtml(row.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold hover:bg-[#d8ad5d] cursor-pointer">
                            🔄 Recharger
                          </button>
@@ -300,9 +370,11 @@ export function renderHistoryTab(
                              : ''
                          }
                          <button type="button" data-supa-delete="${escapeHtml(row.id)}" class="px-2.5 py-1.5 rounded-lg border border-red-500/35 text-red-300 text-xs font-semibold hover:bg-red-500/15 cursor-pointer">
-                           🗑️
+                           🗑️ Supprimer
                          </button>
                        </div>
+                     </div>
+                     ${isEditing ? renderReceiptEditForm(row) : ''}
                      </div>
                    `;
                  })
