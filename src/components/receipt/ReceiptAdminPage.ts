@@ -719,9 +719,7 @@ export class ReceiptAdminPage {
       this.receiptNumber = nextSortieNumberFromSaved(numbers, this.issuedAt);
       return;
     }
-    const next = nextReceiptNumberFromSaved(numbers, this.issuedAt);
-    const alreadySaved = this.history.some((row) => row.receipt_number === this.receiptNumber);
-    if (alreadySaved || this.receiptNumber.startsWith('SOR-')) this.receiptNumber = next;
+    this.receiptNumber = nextReceiptNumberFromSaved(numbers, this.issuedAt);
   }
 
   private titleCaseName(value: string): string {
@@ -2359,9 +2357,10 @@ export class ReceiptAdminPage {
     this.root.querySelector('#btn-reset-counter')?.addEventListener('click', () => {
       if (!window.confirm('Remettre le compteur journalier des reçus à 0001 ?')) return;
       this.issuedAt = new Date();
-      this.receiptNumber = resetDailyCounter(this.issuedAt);
+      resetDailyCounter(this.issuedAt);
+      this.syncReceiptNumberFromHistory();
       this.updateLiveRegions();
-      this.showToast(`Compteur réinitialisé à ${this.receiptNumber}`, 'info');
+      this.showToast(`Compteur recalé sur les factures déjà émises : ${this.receiptNumber}`, 'info');
     });
 
     const logoutHandler = async () => {
@@ -2504,7 +2503,8 @@ export class ReceiptAdminPage {
           this.bindEvents();
           this.updateLiveRegions();
           this.showToast('Retraits & compteurs Supabase actualisés.', 'info');
-        }
+        },
+        this.history.map((row) => row.receipt_number)
       );
       this.withdrawalController.render();
       if (this.pendingWithdrawalOrder) {

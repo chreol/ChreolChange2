@@ -8,6 +8,7 @@ import {
   getChannelSvgIcon,
   renderReceiptStatusBadge,
 } from '@/components/receipt/StatusBadge';
+import { renderInvoiceHeader } from '@/components/receipt/invoiceHeader';
 
 export interface ReceiptPreviewProps {
   form: ReceiptFormData;
@@ -52,7 +53,7 @@ function fmtDateFr(date: Date): string {
 
 function renderRow(label: string, value: string, bold = false): string {
   return `
-    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:5px;font-size:12px;line-height:1.35;">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:3px;font-size:12px;line-height:1.28;">
       <span style="color:#6B5E4F;flex-shrink:0;">${escapeHtml(label)}</span>
       <span style="color:#171310;text-align:right;font-weight:${bold ? '700' : '600'};word-break:break-word;">${value}</span>
     </div>
@@ -88,7 +89,7 @@ function renderBeneficiaryRows(form: ReceiptFormData, assets: ReceiptInlineAsset
       ${renderRow('Pays', escapeHtml(countryLabel))}
       ${renderRow('Bénéficiaire', escapeHtml(form.mmRecipientName || '—'), true)}
       ${renderRow('Téléphone', escapeHtml(form.mmRecipientPhone || '—'))}
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;font-size:12px;line-height:1.35;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;font-size:12px;line-height:1.28;">
         <span style="color:#6B5E4F;flex-shrink:0;">Opérateur Mobile</span>
         <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
           ${renderLogoImg(opLogo, form.mmOperator)}
@@ -144,6 +145,16 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
       : `${breakdown.tranches} × ${breakdown.baseFeePerTranche} € = ${fmtEur(breakdown.appliedCommission)}`;
 
   const noteText = (form.operatorNote ?? '').trim();
+  const customHeaderTitle = (form.receiptHeaderTitle ?? '').trim();
+  const brandName =
+    sortie && (!customHeaderTitle || customHeaderTitle === 'CHREOL EMPIRE TRANSFERT')
+      ? 'SORTIES'
+      : customHeaderTitle || 'CHREOL EMPIRE TRANSFERT';
+  const documentTitle = sortie
+    ? 'Bon de sortie'
+    : receiptNumber.trim().toUpperCase().startsWith('BAU-')
+      ? 'Facture'
+      : 'Reçu officiel';
 
   return `
     <div
@@ -154,46 +165,32 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
         color: #171310;
         border: 2px solid #C59A4A;
         border-radius: 12px;
-        padding: 18px 22px 18px 22px;
+        padding: 14px 22px 12px 22px;
         font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         box-sizing: border-box;
+        overflow: hidden;
       "
     >
-      <!-- Bandeau sécurité supérieur -->
-      <div style="margin-bottom:10px;padding:4px 8px;background-color:#171310;color:#E8D8B8;border-radius:6px;display:flex;justify-content:space-between;align-items:center;font-size:9px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;">
-        <span>CHREOL EMPIRE · DOCUMENT CERTIFIÉ</span>
-        <span style="color:#C59A4A;">PREUVE HORODATÉE</span>
+      ${renderInvoiceHeader({
+        logoSrc: assets.logoDataUrl,
+        documentTitle,
+        reference: receiptNumber,
+        brandName,
+        bleedTop: 14,
+        bleedX: 22,
+        bleedBottom: 6,
+        certifiedStrip: true,
+      })}
+
+      <div style="margin-bottom:4px;">
+        ${renderReceiptStatusBadge(form.status)}
       </div>
-
-      <!-- En-tête -->
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
-        <div style="display:flex;align-items:center;gap:10px;">
-          <img
-            src="${assets.logoDataUrl}"
-            alt="Logo Chreol Empire"
-            style="width:44px;height:44px;object-fit:contain;border-radius:8px;border:1px solid #D9C398;background-color:#171310;padding:3px;flex-shrink:0;"
-          />
-          <div>
-            <div style="font-size:13px;font-weight:900;letter-spacing:0.08em;color:#92400E;line-height:1.15;">
-              ${escapeHtml(
-                sortie && (!(form.receiptHeaderTitle ?? '').trim() || (form.receiptHeaderTitle ?? '').trim() === 'CHREOL EMPIRE TRANSFERT')
-                  ? 'SORTIES'
-                  : (form.receiptHeaderTitle ?? '').trim() || 'CHREOL EMPIRE TRANSFERT'
-              )}
-            </div>
-            <div style="font-size:10.5px;font-style:italic;color:#6B5E4F;margin-top:2px;">
-              ${sortie ? 'Bon de sortie prélevé sur les commissions.' : "L'euro part d'ici. Le CFA arrive là-bas."}
-            </div>
-          </div>
-        </div>
-
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:5px;">
-          ${renderReceiptStatusBadge(form.status)}
-        </div>
+      <div style="font-size:10.5px;font-style:italic;color:#6B5E4F;margin-bottom:0;">
+        ${sortie ? 'Bon de sortie prélevé sur les commissions.' : "L'euro part d'ici. Le CFA arrive là-bas."}
       </div>
 
       <!-- Numéro & Date -->
-      <div style="margin-top:12px;padding-top:10px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div style="margin-top:6px;padding-top:6px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:center;gap:8px;">
         <div>
           <div style="font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:#6B5E4F;font-weight:700;">
             Reçu officiel N°
@@ -213,14 +210,14 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
       </div>
 
       <!-- Bloc Traçabilité & Canal -->
-      <div style="margin-top:12px;padding:10px 12px;background-color:#F3EBDC;border:1px solid #D9C398;border-radius:8px;">
-        <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:7px;">
+      <div style="margin-top:6px;padding:7px 10px;background-color:#F3EBDC;border:1px solid #D9C398;border-radius:8px;">
+        <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:4px;">
           Traçabilité &amp; Canal
         </div>
         ${renderRow('Service exécutant', escapeHtml(form.executingService.trim() || 'Chreol Empire Transfert'), true)}
         ${(form.issuingBank ?? '').trim() ? renderRow('Banque émettrice', escapeHtml((form.issuingBank ?? '').trim())) : ''}
         ${(form.transactionNumber ?? '').trim() ? renderRow('N° Transaction', escapeHtml((form.transactionNumber ?? '').trim()), true) : ''}
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:5px;font-size:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:3px;font-size:12px;">
           <span style="color:#6B5E4F;">Type d’opération</span>
           <span style="display:inline-flex;align-items:center;gap:6px;color:#171310;font-weight:700;">
             ${renderLogoImg(channelLogo, channelLabel)}
@@ -234,13 +231,13 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
       </div>
 
       <!-- Bloc Bénéficiaire & Détail de la transaction -->
-      <div style="margin-top:10px;padding:10px 12px;background-color:#FFFFFF;border:1px solid #D9C398;border-radius:8px;">
-        <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:7px;">
+      <div style="margin-top:6px;padding:7px 10px;background-color:#FFFFFF;border:1px solid #D9C398;border-radius:8px;">
+        <div style="font-size:10px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:#92400E;margin-bottom:4px;">
           Bénéficiaire &amp; Transaction
         </div>
         ${renderBeneficiaryRows(form, assets)}
 
-        <div style="margin:8px 0;border-top:1px dashed #C59A4A;"></div>
+        <div style="margin:5px 0;border-top:1px dashed #C59A4A;"></div>
 
         ${renderRow(sortie ? 'Montant de la sortie' : 'Montant total encaissé', fmtEur(breakdown.amountEur), true)}
         ${sortie ? '' : renderRow('Tranches appliquées', `${breakdown.tranches} tranche(s) de 100 €`)}
@@ -253,7 +250,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
             : ''
         }
 
-        <div style="margin-top:8px;padding-top:8px;border-top:1.5px solid #C59A4A;display:flex;justify-content:space-between;align-items:baseline;">
+        <div style="margin-top:5px;padding-top:5px;border-top:1.5px solid #C59A4A;display:flex;justify-content:space-between;align-items:baseline;">
           <span style="font-size:12px;font-weight:800;text-transform:uppercase;color:#171310;">
             ${sortie ? 'Montant sorti' : form.channel === 'virement' ? 'Montant Net Viré' : 'Montant Net à Envoyer'}
           </span>
@@ -265,14 +262,14 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
 
       ${
         noteText
-          ? `<div style="margin-top:8px;padding:7px 10px;background-color:#FFFBEB;border:1px solid #C59A4A;border-radius:7px;font-size:11px;color:#171310;">
+          ? `<div style="margin-top:6px;padding:5px 8px;background-color:#FFFBEB;border:1px solid #C59A4A;border-radius:7px;font-size:11px;color:#171310;">
                <strong style="color:#92400E;">Note :</strong> ${escapeHtml(noteText)}
              </div>`
           : ''
       }
 
       <!-- Bloc Code de contrôle + Code-barres SVG -->
-      <div style="margin-top:10px;padding:8px 12px;background-color:#F3EBDC;border:1px dashed #C59A4A;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+      <div style="margin-top:6px;padding:6px 10px;background-color:#F3EBDC;border:1px dashed #C59A4A;border-radius:8px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
         <div>
           <div style="font-size:10px;font-weight:800;letter-spacing:0.07em;text-transform:uppercase;color:#6B5E4F;">
             🔒 Code de contrôle
@@ -290,7 +287,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
       </div>
 
       <!-- Pied de page : Signature & Cachet -->
-      <div style="margin-top:12px;padding-top:10px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
+      <div style="margin-top:6px;padding-top:6px;border-top:1.5px dashed #C59A4A;display:flex;justify-content:space-between;align-items:flex-end;gap:12px;">
         <div style="text-align:left;">
           <div style="font-size:9.5px;text-transform:uppercase;letter-spacing:0.07em;color:#6B5E4F;margin-bottom:2px;">
             Signature opérateur
@@ -298,7 +295,7 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
           <img
             src="${assets.signatureDataUrl}"
             alt="Signature Chreol Empire"
-            style="height:38px;width:auto;object-fit:contain;"
+            style="height:32px;width:auto;object-fit:contain;"
           />
         </div>
 
@@ -306,17 +303,17 @@ export function renderReceiptPreview(props: ReceiptPreviewProps): string {
           <img
             src="${assets.cachetDataUrl}"
             alt="Cachet officiel Chreol Empire"
-            style="height:66px;width:66px;object-fit:contain;margin-left:auto;"
+            style="height:54px;width:54px;object-fit:contain;margin-left:auto;"
           />
         </div>
       </div>
 
       <!-- Message d'état + Mentions légales -->
-      <div style="margin-top:8px;padding:6px 9px;border-radius:6px;background-color:${statusMeta.bgColor};border:1px solid ${statusMeta.borderColor};color:${statusMeta.textColor};font-size:11px;font-weight:700;text-align:center;">
+      <div style="margin-top:6px;padding:4px 8px;border-radius:6px;background-color:${statusMeta.bgColor};border:1px solid ${statusMeta.borderColor};color:${statusMeta.textColor};font-size:11px;font-weight:700;text-align:center;">
         ${escapeHtml(statusMeta.footerMessage)}
       </div>
 
-      <div style="margin-top:8px;font-size:9.5px;line-height:1.4;color:#6B5E4F;text-align:center;">
+      <div style="margin-top:5px;font-size:9.5px;line-height:1.35;color:#6B5E4F;text-align:center;">
         ${
           (form.customFooterText ?? '').trim()
             ? escapeHtml((form.customFooterText ?? '').trim()).replace(/\n/g, '<br/>')

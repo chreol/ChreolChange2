@@ -96,9 +96,9 @@ export function baumeDeliveryAddressIssue(address: string): string | null {
 export function nextBaumeNumberFromSaved(receiptNumbers: string[], date: Date = new Date()): string {
   const dateKey = getDateKey(date);
   let maxSaved = 0;
-  const pattern = new RegExp(`^BAU-${dateKey}-(\\d+)$`);
+  const pattern = new RegExp(`^BAU-${dateKey}-(\\d+)$`, 'i');
   for (const receiptNumber of receiptNumbers) {
-    const match = receiptNumber.match(pattern);
+    const match = receiptNumber.trim().match(pattern);
     if (!match) continue;
     const seq = Number.parseInt(match[1], 10);
     if (Number.isFinite(seq)) maxSaved = Math.max(maxSaved, seq);

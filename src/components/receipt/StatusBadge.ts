@@ -49,7 +49,7 @@ export const STATUS_META: Record<ReceiptStatus, ReceiptStatusMeta> = {
 };
 
 function getStatusSvgIcon(status: ReceiptStatus): string {
-  const base = 'width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"';
+  const base = 'width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0"';
   switch (status) {
     case 'ENCAISSE':
       // Lucide Wallet
@@ -87,20 +87,24 @@ export function renderReceiptStatusBadge(status: ReceiptStatus): string {
   return `
     <div
       style="
-        display: inline-flex;
+        display: flex;
         align-items: center;
+        justify-content: center;
         gap: 6px;
-        padding: 5px 9px;
+        width: 100%;
+        height: 45px;
+        padding: 4px 10px;
         border-radius: 6px;
         background-color: ${meta.bgColor};
         color: ${meta.textColor};
         border: 1.5px solid ${meta.borderColor};
         font-size: 11px;
         font-weight: 800;
-        letter-spacing: 0.04em;
-        line-height: 1.15;
+        letter-spacing: 0.03em;
+        line-height: 1.05;
         text-transform: uppercase;
-        max-width: 225px;
+        box-sizing: border-box;
+        white-space: nowrap;
       "
     >
       ${getStatusSvgIcon(status)}

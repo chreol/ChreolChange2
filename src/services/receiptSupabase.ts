@@ -221,7 +221,7 @@ export async function fetchReceiptsFromSupabase(
     .from('receipts')
     .select('*')
     .order('created_at', { ascending: false })
-    .limit(200);
+    .limit(5000);
 
   if (error) {
     throw new Error(`Lecture historique Supabase : ${error.message}`);

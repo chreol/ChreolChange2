@@ -59,18 +59,54 @@ export function peekNextReceiptNumber(date: Date = new Date()): string {
   return formatReceiptNumber(dateKey, seq);
 }
 
-/** Prochain numéro de bon de sortie SOR du jour. */
-export function nextSortieNumberFromSaved(receiptNumbers: string[], date: Date = new Date()): string {
+export function maxSavedSequenceForPrefix(
+  prefix: string,
+  receiptNumbers: string[],
+  date: Date = new Date()
+): number {
   const dateKey = getDateKey(date);
+  const pattern = new RegExp(`^${prefix}-${dateKey}-(\\d+)$`, 'i');
   let maxSaved = 0;
-  const pattern = new RegExp(`^SOR-${dateKey}-(\\d+)$`);
   for (const receiptNumber of receiptNumbers) {
-    const match = receiptNumber.match(pattern);
+    const match = receiptNumber.trim().match(pattern);
     if (!match) continue;
     const seq = Number.parseInt(match[1], 10);
     if (Number.isFinite(seq)) maxSaved = Math.max(maxSaved, seq);
   }
-  return `SOR-${dateKey}-${String(Math.max(1, maxSaved + 1)).padStart(4, '0')}`;
+  return maxSaved;
+}
+
+export function nextPrefixedNumberFromSaved(
+  prefix: string,
+  receiptNumbers: string[],
+  date: Date = new Date()
+): string {
+  const dateKey = getDateKey(date);
+  const next = Math.max(1, maxSavedSequenceForPrefix(prefix, receiptNumbers, date) + 1);
+  return `${prefix}-${dateKey}-${String(next).padStart(4, '0')}`;
+}
+
+/** Prochain numéro de bon de sortie SOR du jour. */
+export function nextSortieNumberFromSaved(receiptNumbers: string[], date: Date = new Date()): string {
+  return nextPrefixedNumberFromSaved('SOR', receiptNumbers, date);
+}
+
+/** Prochain numéro de retrait RET du jour. */
+export function nextWithdrawalNumberFromSaved(
+  receiptNumbers: string[],
+  date: Date = new Date()
+): string {
+  const next = nextPrefixedNumberFromSaved('RET', receiptNumbers, date);
+  const dateKey = getDateKey(date);
+  try {
+    localStorage.setItem(
+      `chreol_mm_withdrawal_counter_${dateKey}`,
+      String(maxSavedSequenceForPrefix('RET', receiptNumbers, date) + 1)
+    );
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
 }
 
 export function saveSortiesDraft(data: ReceiptFormData): void {
@@ -103,18 +139,14 @@ export function clearSortiesDraft(): ReceiptFormData {
   return defaults;
 }
 
-/** Prochain numéro après la dernière facture CET du jour déjà enregistrée. */
+/**
+ * Prochain numéro CET : plus haut numéro déjà émis pour la série du jour, puis +1.
+ * Le format CET-YYYYMMDD-NNNN est conservé, car les factures déjà établies l'utilisent
+ * avec une séquence qui reprend à 0001 chaque jour.
+ */
 export function nextReceiptNumberFromSaved(receiptNumbers: string[], date: Date = new Date()): string {
   const dateKey = getDateKey(date);
-  let maxSaved = 0;
-  const pattern = new RegExp(`^CET-${dateKey}-(\\d+)$`);
-  for (const receiptNumber of receiptNumbers) {
-    const match = receiptNumber.match(pattern);
-    if (!match) continue;
-    const seq = Number.parseInt(match[1], 10);
-    if (Number.isFinite(seq)) maxSaved = Math.max(maxSaved, seq);
-  }
-  const next = Math.max(1, maxSaved + 1);
+  const next = Math.max(1, maxSavedSequenceForPrefix('CET', receiptNumbers, date) + 1);
   try {
     localStorage.setItem(`${COUNTER_PREFIX}${dateKey}`, String(next));
   } catch {

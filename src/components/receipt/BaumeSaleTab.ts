@@ -40,6 +40,7 @@ import {
 } from '@/components/receipt/adminBulkSelect';
 import { formatBulkMutationMessage, runBulkMutations } from '@/services/adminBulkMutations';
 import { STATUS_META } from '@/components/receipt/StatusBadge';
+import { renderInvoiceHeader } from '@/components/receipt/invoiceHeader';
 
 const INTL_PHONE_RE = /^\+?[1-9]\d{6,14}$/;
 
@@ -329,15 +330,19 @@ export class BaumeSaleController {
 
   private renderPreview(total: number): string {
     return `
-      <div id="baume-export-node" style="width:440px;background:#FAF6EE;color:#171310;border:2px solid #C59A4A;border-radius:12px;padding:18px 22px;font-family:Inter,system-ui,sans-serif;box-sizing:border-box;">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
-          <img src="${this.assets.logoDataUrl}" alt="CHREOL" style="width:44px;height:44px;object-fit:contain;border-radius:8px;background:#171310;padding:3px;" />
-          <div>
-            <div style="font-size:13px;font-weight:900;color:#92400E;">${baumeProductName(this.productId)}</div>
-            <div style="font-size:11px;color:#6B5E4F;">Vente sans commission · ajoutée aux commissions</div>
-          </div>
-        </div>
-        <div style="font-size:12px;line-height:1.6;">
+      <div id="baume-export-node" style="width:440px;background:#FAF6EE;color:#171310;border:2px solid #C59A4A;border-radius:12px;padding:14px 22px 12px;font-family:Inter,system-ui,sans-serif;box-sizing:border-box;overflow:hidden;">
+        ${renderInvoiceHeader({
+          logoSrc: this.assets.logoDataUrl,
+          documentTitle: 'Facture',
+          reference: this.receiptNumber,
+          brandName: 'CHREOL EMPIRE TRANSFERT',
+          bleedTop: 14,
+          bleedX: 22,
+          bleedBottom: 6,
+        })}
+        <div style="font-size:13px;font-weight:900;color:#92400E;margin-bottom:2px;">${baumeProductName(this.productId)}</div>
+        <div style="font-size:11px;color:#6B5E4F;margin-bottom:6px;">Vente sans commission · ajoutée aux commissions</div>
+        <div style="font-size:12px;line-height:1.4;">
           <div><strong>N°</strong> ${this.receiptNumber}</div>
           <div><strong>Prix unitaire</strong> ${BAUME_UNIT_PRICE_EUR.toFixed(2)} €</div>
           <div><strong>Quantité</strong> ${this.quantity}</div>

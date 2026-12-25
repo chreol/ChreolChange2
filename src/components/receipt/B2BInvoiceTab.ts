@@ -15,6 +15,7 @@ import {
   findRecentDuplicate,
   promptDuplicateJustification,
 } from '@/services/receiptDuplicateCheck';
+import { renderInvoiceHeader } from '@/components/receipt/invoiceHeader';
 
 export interface B2BInvoiceData {
   docTitle: string;
@@ -183,26 +184,21 @@ export function renderB2BPreview(data: B2BInvoiceData, assets: ReceiptInlineAsse
         padding: 32px 34px 26px 34px;
         font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         box-sizing: border-box;
+        overflow: hidden;
       "
     >
-      <!-- En-tête -->
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:16px;">
-        <div>
-          <div style="font-size:22px;font-weight:700;color:#111827;letter-spacing:-0.02em;line-height:1.15;">
-            ${escapeHtml(data.docTitle || 'Confirmation de paiement')}
-          </div>
-          <div style="font-size:10.5px;color:#4B5563;margin-top:5px;">
-            ${escapeHtml(data.generatedLabel)}${data.senderName.trim() ? ` · ${escapeHtml(data.senderName.trim())}` : ''}
-          </div>
-        </div>
+      ${renderInvoiceHeader({
+        logoSrc: assets.b2bLogoDataUrl,
+        documentTitle: data.docTitle || 'Confirmation de paiement',
+        reference: data.transactionId || '—',
+        brandName: 'CHREOL EMPIRE TRANSFERT',
+        bleedTop: 32,
+        bleedX: 34,
+        bleedBottom: 10,
+      })}
 
-        <div style="flex-shrink:0;">
-          <img
-            src="${assets.b2bLogoDataUrl}"
-            alt="CHREOL EMPIRE"
-            style="height:60px;width:60px;object-fit:cover;border-radius:9999px;display:block;"
-          />
-        </div>
+      <div style="font-size:10.5px;color:#4B5563;margin-top:2px;">
+        ${escapeHtml(data.generatedLabel)}${data.senderName.trim() ? ` · ${escapeHtml(data.senderName.trim())}` : ''}
       </div>
 
       <!-- Date -->
