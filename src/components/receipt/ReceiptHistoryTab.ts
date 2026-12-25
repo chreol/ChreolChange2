@@ -151,6 +151,8 @@ export function renderHistoryTab(
         <input
           id="history-filter-date"
           type="date"
+          lang="fr"
+          title="Choisir une date"
           value="${escapeHtml(filters.date)}"
           class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
         />

@@ -2066,6 +2066,7 @@ export class ReceiptAdminPage {
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
     this.bindSettingsEvents();
+    this.bindDatePickers();
 
     const stdVp = this.root.querySelector<HTMLElement>('#receipt-responsive-viewport');
     if (stdVp && typeof ResizeObserver !== 'undefined') {
@@ -2767,6 +2768,20 @@ export class ReceiptAdminPage {
     });
   }
 
+  private bindDatePickers(): void {
+    this.root.querySelectorAll<HTMLInputElement>('input[type="date"]').forEach((input) => {
+      if (input.dataset.pickerBound === '1') return;
+      input.dataset.pickerBound = '1';
+      input.addEventListener('click', () => {
+        try {
+          input.showPicker();
+        } catch {
+          input.focus();
+        }
+      });
+    });
+  }
+
   private bindPeriodAndReportEvents(): void {
     const rerenderPeriodViews = () => {
       const ovSlot = this.root.querySelector('#overview-tab-slot');
@@ -2790,6 +2805,7 @@ export class ReceiptAdminPage {
         this.bindHistoryEvents();
       }
       this.bindPeriodAndReportEvents();
+      this.bindDatePickers();
     };
 
     this.root.querySelectorAll<HTMLButtonElement>('[data-acct-filter]').forEach((btn) => {
@@ -2887,6 +2903,7 @@ export class ReceiptAdminPage {
         );
         this.bindHistoryEvents();
         this.bindPeriodAndReportEvents();
+        this.bindDatePickers();
       }
     };
 

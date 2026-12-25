@@ -128,8 +128,10 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
             <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Du</label>
             <input
               type="date"
+              lang="fr"
               data-period-start="${scopePrefix}"
               value="${filter.startDate}"
+              title="Choisir la date de début"
               class="w-full rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
             />
           </div>
@@ -137,8 +139,10 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
             <label class="block text-[11px] uppercase tracking-wider text-zinc-400 mb-1">Au</label>
             <input
               type="date"
+              lang="fr"
               data-period-end="${scopePrefix}"
               value="${filter.endDate}"
+              title="Choisir la date de fin"
               class="w-full rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-1.5 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
             />
           </div>

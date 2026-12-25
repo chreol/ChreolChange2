@@ -859,6 +859,15 @@ header {
     padding-bottom: 0.4rem;
   }
 }
+input[type="date"] {
+  color-scheme: dark;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.9;
+  filter: invert(0.85);
+}
+
 .admin-side-icon {
   width: 1.35rem;
   text-align: center;
