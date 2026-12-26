@@ -1,5 +1,6 @@
 import type { ReceiptStats, SupabaseReceiptRow } from '@/types/receipt';
 import {
+  buildAccountingAdjustmentGraph,
   computeAccountingSummary,
   computeFinancialReport,
   filterRowsByAccountingKey,
@@ -258,6 +259,7 @@ export function renderDashboardOverviewTab(
     },
   ];
   const marginRows = filterRowsByAccountingKey(rows, 'MARGINS');
+  const adjustmentGraph = buildAccountingAdjustmentGraph(acct);
 
   // Calcul du secteur N°1 en commissions
   const sortedByComm = [...byService].sort((a, b) => b.commissionEur - a.commissionEur);
@@ -656,6 +658,47 @@ export function renderDashboardOverviewTab(
         `
             : ''
         }
+
+        <!-- Donut 4 : Bonus, pertes et erreurs -->
+        <div id="adjustment-graph" class="rounded-2xl border border-[#27272A] bg-[#141418] p-5 shadow-xl">
+          <div class="flex items-start justify-between gap-3 border-b border-[#27272A] pb-3 mb-4">
+            <div class="min-w-0">
+              <h2 class="text-sm font-bold text-white">Bonus, pertes et erreurs</h2>
+              <p class="text-xs text-zinc-400">Le bonus s’ajoute. Les pertes et les erreurs se retranchent.</p>
+            </div>
+            <span class="shrink-0 whitespace-nowrap text-sm font-extrabold ${adjustmentGraph.netEur >= 0 ? 'text-emerald-400' : 'text-red-400'}">${adjustmentGraph.netEur >= 0 ? '+' : ''}${fmtEur(adjustmentGraph.netEur)}</span>
+          </div>
+          <div class="flex flex-col sm:flex-row items-center gap-5">
+            ${buildDonutSvg(
+              adjustmentGraph.slices.map((slice) => ({
+                label: slice.label,
+                value: slice.value,
+                color: slice.color,
+              })),
+              `${adjustmentGraph.netEur.toFixed(0)} €`,
+              'net ajustements'
+            )}
+            <div class="flex-1 w-full space-y-2">
+              ${adjustmentGraph.slices
+                .map((slice) => {
+                  const filterKey = slice.key === 'BONUS' ? 'BONUSES' : 'LOSSES_ERRORS';
+                  const active = acctFilter === filterKey;
+                  return `
+                <button type="button" data-acct-filter="${active ? 'ALL' : filterKey}" class="w-full flex items-center justify-between text-xs rounded-md px-2 py-1 cursor-pointer ${
+                  active ? 'bg-white/10' : 'hover:bg-white/[0.04]'
+                }">
+                  <span class="flex items-center gap-2">
+                    <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:${slice.color};"></span>
+                    <span class="text-zinc-200 font-medium">${slice.label}</span>
+                  </span>
+                  <span class="font-bold tabular-nums ${slice.key === 'BONUS' ? 'text-emerald-400' : 'text-red-400'}">${slice.signedEur >= 0 ? '+' : ''}${fmtEur(slice.signedEur)}</span>
+                </button>`;
+                })
+                .join('')}
+              <div class="text-[11px] text-zinc-500">${acct.bonusesCount} bonus · ${acct.lossesCount} perte(s) · ${acct.errorsCount} erreur(s)</div>
+            </div>
+          </div>
+        </div>
 
         <!-- Tableau récapitulatif détaillé A / B / C / D / E + Total -->
         ${
