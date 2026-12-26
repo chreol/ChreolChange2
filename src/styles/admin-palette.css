@@ -1,0 +1,31 @@
+/* Palette premium de l’administration. Les reçus imprimables gardent leur papier. */
+:root {
+  --admin-ink: #100e0b;
+  --admin-velvet: #1a1713;
+  --admin-ivory: #f3eee4;
+  --admin-sand: #b5ad9f;
+  --admin-gold: #c4a46a;
+  --admin-olive: #8eaa88;
+  --admin-copper: #d0894a;
+  --admin-border: #4a4338;
+}
+
+body.admin-shell {
+  background: var(--admin-ink);
+  color: var(--admin-ivory);
+}
+
+body.admin-shell :where(a, button, summary, input, textarea, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--admin-gold);
+  outline-offset: 2px;
+}
+
+body.admin-shell input,
+body.admin-shell textarea,
+body.admin-shell select {
+  color-scheme: dark;
+}
+
+body.admin-shell input[type='date']::-webkit-calendar-picker-indicator {
+  filter: invert(0.86);
+}

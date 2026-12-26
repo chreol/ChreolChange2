@@ -17,6 +17,12 @@ import {
   renderRowSelectCheckbox,
   renderSelectAllCheckbox,
 } from '@/components/receipt/adminBulkSelect';
+import {
+  formatWaitingAge,
+  isTransferOverdue,
+  waitingAgeMs,
+  ANNOUNCED_DELAY_MS,
+} from '@/services/dashboardDay';
 
 export interface OrdersFilter {
   query: string;
@@ -29,17 +35,17 @@ export interface OrdersEditState {
 }
 
 const ORDER_STATUS_META: Record<ClientOrderStatus, { label: string; cls: string }> = {
-  EN_ATTENTE: { label: 'En attente', cls: 'bg-zinc-500/20 text-zinc-200 border-zinc-400/40' },
-  ENCAISSE: { label: 'Encaissé', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/50' },
-  EN_COURS: { label: 'En cours', cls: 'bg-blue-500/20 text-blue-300 border-blue-500/50' },
-  ENVOYE: { label: 'Envoyé', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' },
-  PAYE: { label: 'Payé', cls: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' },
+  EN_ATTENTE: { label: 'En attente', cls: 'bg-[#B5AD9F]/20 text-[#F3EEE4] border-[#4A4338]' },
+  ENCAISSE: { label: 'Encaissé', cls: 'bg-[#D0894A]/20 text-[#D0894A] border-[#D0894A]/50' },
+  EN_COURS: { label: 'En cours', cls: 'bg-[#B5AD9F]/20 text-[#B5AD9F] border-[#B5AD9F]/50' },
+  ENVOYE: { label: 'Envoyé', cls: 'bg-[#8EAA88]/20 text-[#8EAA88] border-[#8EAA88]/50' },
+  PAYE: { label: 'Payé', cls: 'bg-[#8EAA88]/20 text-[#8EAA88] border-[#8EAA88]/50' },
   ANNULE: { label: 'Annulé', cls: 'bg-red-500/20 text-red-300 border-red-500/50' },
 };
 
 const inputCls =
-  'w-full rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs text-white focus:border-[#C59A4A] focus:outline-none';
-const labelCls = 'block text-[10px] font-bold uppercase tracking-wider text-zinc-400 mb-1';
+  'w-full rounded-lg border border-[#4A4338] bg-[#1A1713] px-2.5 py-1.5 text-xs text-[#F3EEE4] focus:border-[#C4A46A] focus:outline-none';
+const labelCls = 'block text-[10px] font-bold uppercase tracking-wider text-[#B5AD9F] mb-1';
 
 function esc(text: unknown): string {
   return String(text ?? '')
@@ -80,7 +86,7 @@ export function filterBaumeOrders(orders: BaumeOrder[], filter: OrdersFilter): B
 function renderClientOrderEditForm(order: ClientOrder): string {
   const statuses: ClientOrderStatus[] = ['EN_ATTENTE', 'ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
   return `
-    <form data-order-edit-form="${esc(order.id)}" class="mt-3 rounded-xl border border-[#C59A4A]/35 bg-[#141418] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+    <form data-order-edit-form="${esc(order.id)}" class="mt-3 rounded-xl border border-[#C4A46A]/35 bg-[#1A1713] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
       <div>
         <label class="${labelCls}">Nom client</label>
         <input name="client_name" required value="${esc(order.client_name)}" class="${inputCls}" />
@@ -125,10 +131,10 @@ function renderClientOrderEditForm(order: ClientOrder): string {
         <label class="${labelCls}">Notes</label>
         <input name="notes" value="${esc(order.notes ?? '')}" class="${inputCls}" />
       </div>
-      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-zinc-400">Le changement de montant recalcule la commission et le net à recevoir.</p>
+      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-[#B5AD9F]">Le changement de montant recalcule la commission et le net à recevoir.</p>
       <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
-        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
-        <button type="button" data-order-edit-cancel="${esc(order.id)}" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-bold text-zinc-300 cursor-pointer">Annuler</button>
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
+        <button type="button" data-order-edit-cancel="${esc(order.id)}" class="px-3 py-1.5 rounded-lg border border-[#4A4338] text-xs font-bold text-[#B5AD9F] cursor-pointer">Annuler</button>
       </div>
     </form>
   `;
@@ -137,7 +143,7 @@ function renderClientOrderEditForm(order: ClientOrder): string {
 function renderBaumeOrderEditForm(order: BaumeOrder): string {
   const statuses: BaumeOrderStatus[] = ['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
   return `
-    <form data-baume-order-edit-form="${esc(order.id)}" class="mt-3 rounded-xl border border-[#C59A4A]/35 bg-[#141418] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+    <form data-baume-order-edit-form="${esc(order.id)}" class="mt-3 rounded-xl border border-[#C4A46A]/35 bg-[#1A1713] p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
       <div>
         <label class="${labelCls}">Nom client</label>
         <input name="client_name" required value="${esc(order.client_name)}" class="${inputCls}" />
@@ -198,10 +204,10 @@ function renderBaumeOrderEditForm(order: BaumeOrder): string {
         <label class="${labelCls}">Notes</label>
         <input name="notes" value="${esc(order.notes ?? '')}" class="${inputCls}" />
       </div>
-      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-zinc-400">Le total est recalculé : 5 € × quantité + 2 € si livraison.</p>
+      <p class="sm:col-span-2 lg:col-span-3 text-[11px] text-[#B5AD9F]">Le total est recalculé : 5 € × quantité + 2 € si livraison.</p>
       <div class="sm:col-span-2 lg:col-span-3 flex flex-wrap gap-2">
-        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
-        <button type="button" data-baume-order-edit-cancel="${esc(order.id)}" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-bold text-zinc-300 cursor-pointer">Annuler</button>
+        <button type="submit" class="px-3 py-1.5 rounded-lg bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">💾 Enregistrer</button>
+        <button type="button" data-baume-order-edit-cancel="${esc(order.id)}" class="px-3 py-1.5 rounded-lg border border-[#4A4338] text-xs font-bold text-[#B5AD9F] cursor-pointer">Annuler</button>
       </div>
     </form>
   `;
@@ -232,15 +238,15 @@ export function renderAdminOrdersTab(
   }));
 
   return `
-    <div class="bg-[#141418] border border-[#27272A] rounded-2xl p-5 space-y-4 shadow-xl">
-      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#27272A] pb-3">
+    <div class="bg-[#1A1713] border border-[#4A4338] rounded-2xl p-5 space-y-4 shadow-xl">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#4A4338] pb-3">
         <div>
-          <h2 class="text-base font-extrabold text-white">🛒 Commandes clients (plateforme en ligne)</h2>
-          <p class="text-xs text-zinc-400">
+          <h2 class="text-base font-extrabold text-[#F3EEE4]">🛒 Commandes clients (plateforme en ligne)</h2>
+          <p class="text-xs text-[#B5AD9F]">
             ${filtered.length} commande(s) transfert affichée(s) sur ${orders.length} · ${baumeOrders.length} commande(s) baume · Modifier, changer l’état ou supprimer. Le changement de statut notifie le client par email s'il en a fourni un.
           </p>
         </div>
-        <button type="button" id="btn-refresh-orders" class="px-3 py-1.5 rounded-lg bg-[#C59A4A]/20 border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/30 cursor-pointer">
+        <button type="button" id="btn-refresh-orders" class="px-3 py-1.5 rounded-lg bg-[#C4A46A]/20 border border-[#C4A46A]/50 text-xs font-bold text-[#F3EEE4] hover:bg-[#C4A46A]/30 cursor-pointer">
           ↻ Actualiser
         </button>
       </div>
@@ -251,11 +257,11 @@ export function renderAdminOrdersTab(
           type="text"
           value="${esc(filter.query)}"
           placeholder="Rechercher CMD-..., nom, téléphone, email, bénéficiaire..."
-          class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white placeholder-zinc-500 focus:border-[#C59A4A] focus:outline-none"
+          class="rounded-lg border border-[#4A4338] bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none"
         />
         <select
           id="orders-filter-status"
-          class="rounded-lg border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-sm text-white focus:border-[#C59A4A] focus:outline-none"
+          class="rounded-lg border border-[#4A4338] bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] focus:border-[#C4A46A] focus:outline-none"
         >
           <option value="ALL" ${filter.status === 'ALL' ? 'selected' : ''}>Tous les statuts</option>
           ${statusOptions
@@ -282,7 +288,7 @@ export function renderAdminOrdersTab(
 
       ${
         filtered.length === 0
-          ? `<div class="py-10 text-center text-sm text-zinc-500 border border-dashed border-[#27272A] rounded-xl">
+          ? `<div class="py-10 text-center text-sm text-[#B5AD9F] border border-dashed border-[#4A4338] rounded-xl">
                Aucune commande client ne correspond aux filtres.
              </div>`
           : `<div class="space-y-3 max-h-[640px] overflow-y-auto pr-1">
@@ -303,48 +309,55 @@ export function renderAdminOrdersTab(
                    );
                    const isEditing = editing.orderId === o.id;
                    return `
-                     <div data-order-id="${esc(o.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 space-y-3">
+                     <div data-order-id="${esc(o.id)}" class="rounded-xl border border-[#4A4338] bg-[#100E0B] p-4 space-y-3">
                        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                        <div class="space-y-1">
                          <div class="flex flex-wrap items-center gap-2">
                            ${renderRowSelectCheckbox('orders', o.id, selectedOrderIds.has(o.id))}
-                           <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(o.order_number)}</span>
+                           <span class="font-mono text-sm font-extrabold text-[#C4A46A]">${esc(o.order_number)}</span>
                            <span class="px-2 py-0.5 rounded-full border text-[11px] font-bold ${st.cls}">${st.label}</span>
-                           <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(o.service_type)}</span>
-                           <span class="text-xs text-zinc-500">${new Date(o.created_at).toLocaleString('fr-FR')}</span>
+                           <span class="px-2 py-0.5 rounded bg-[#4A4338] text-[#B5AD9F] text-[11px] font-semibold">${esc(o.service_type)}</span>
+                           <span class="text-xs text-[#B5AD9F]">${new Date(o.created_at).toLocaleString('fr-FR')}</span>
+                           <span class="px-2 py-0.5 rounded text-[11px] font-bold ${
+                             isTransferOverdue(o.created_at, o.status)
+                               ? 'bg-[#D0894A]/20 text-[#D0894A] border border-[#D0894A]/40'
+                               : 'bg-[#4A4338] text-[#B5AD9F]'
+                           }">Attente ${esc(formatWaitingAge(o.created_at))}${
+                             isTransferOverdue(o.created_at, o.status) ? ' · délai 5 min dépassé' : ''
+                           }</span>
                            ${
                              linkedReceipt
-                               ? `<span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
+                               ? `<span class="px-2 py-0.5 rounded border border-[#8EAA88]/40 bg-[#8EAA88]/10 text-[#8EAA88] text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
                                : ''
                            }
                          </div>
-                         <div class="text-sm font-semibold text-white">
+                         <div class="text-sm font-semibold text-[#F3EEE4]">
                            Client : ${esc(o.client_name)} (${esc(o.client_phone)})
-                           ${o.client_email ? `<span class="text-xs text-blue-300 ml-1">· 📧 ${esc(o.client_email)}</span>` : ''}
+                           ${o.client_email ? `<span class="text-xs text-[#B5AD9F] ml-1">· 📧 ${esc(o.client_email)}</span>` : ''}
                          </div>
-                         <div class="text-xs text-zinc-300">
+                         <div class="text-xs text-[#B5AD9F]">
                            Bénéficiaire : <strong>${esc(o.beneficiary_name || '—')}</strong> (${esc(o.beneficiary_contact || '—')})
-                           · <span class="text-[#C59A4A] font-bold">${Number(o.amount_sent).toLocaleString('fr-FR')} ${esc(o.currency_sent)}</span>
-                           · Comm. <span class="text-zinc-200 font-semibold">${Number(o.commission_eur).toFixed(2)} €</span>
-                           → <span class="text-emerald-400 font-bold">${Number(o.net_receive).toLocaleString('fr-FR')} ${esc(o.currency_receive)}</span>
+                           · <span class="text-[#C4A46A] font-bold">${Number(o.amount_sent).toLocaleString('fr-FR')} ${esc(o.currency_sent)}</span>
+                           · Comm. <span class="text-[#F3EEE4] font-semibold">${Number(o.commission_eur).toFixed(2)} €</span>
+                           → <span class="text-[#8EAA88] font-bold">${Number(o.net_receive).toLocaleString('fr-FR')} ${esc(o.currency_receive)}</span>
                          </div>
                          ${
                            marginInfo
-                             ? `<div class="inline-flex flex-wrap items-center gap-2 mt-1 px-2.5 py-1 rounded-lg border border-amber-400/35 bg-[#120E0C] text-[11px] tabular-nums">
-                                  <span class="text-zinc-300">Déboursé : <strong class="text-white">${Number(o.actual_cost_eur).toFixed(2)} €</strong></span>
-                                  <span class="text-zinc-500">·</span>
-                                  <span class="text-zinc-300">Marge : <strong class="${marginInfo.marginEur >= 0 ? 'text-emerald-400' : 'text-red-400'}">${marginInfo.marginEur >= 0 ? '+' : ''}${marginInfo.marginEur.toFixed(2)} €</strong></span>
-                                  <span class="text-zinc-500">·</span>
-                                  <span class="text-amber-300 font-bold">Gain total (comm. + marge) : ${marginInfo.totalGainEur.toFixed(2)} €</span>
+                             ? `<div class="inline-flex flex-wrap items-center gap-2 mt-1 px-2.5 py-1 rounded-lg border border-[#D0894A]/35 bg-[#100E0B] text-[11px] tabular-nums">
+                                  <span class="text-[#B5AD9F]">Déboursé : <strong class="text-[#F3EEE4]">${Number(o.actual_cost_eur).toFixed(2)} €</strong></span>
+                                  <span class="text-[#B5AD9F]">·</span>
+                                  <span class="text-[#B5AD9F]">Marge : <strong class="${marginInfo.marginEur >= 0 ? 'text-[#8EAA88]' : 'text-red-400'}">${marginInfo.marginEur >= 0 ? '+' : ''}${marginInfo.marginEur.toFixed(2)} €</strong></span>
+                                  <span class="text-[#B5AD9F]">·</span>
+                                  <span class="text-[#D0894A] font-bold">Gain total (comm. + marge) : ${marginInfo.totalGainEur.toFixed(2)} €</span>
                                 </div>`
                              : ''
                          }
-                         ${o.notes ? `<div class="text-[11px] text-amber-300">Note : ${esc(o.notes)}</div>` : ''}
+                         ${o.notes ? `<div class="text-[11px] text-[#D0894A]">Note : ${esc(o.notes)}</div>` : ''}
                        </div>
 
                        <div class="flex flex-wrap items-center gap-2">
-                         <div class="flex items-center gap-1 rounded-lg border border-[#27272A] bg-[#141418] px-2 py-1">
-                           <label class="text-[10px] font-bold text-zinc-400 whitespace-nowrap" for="cost-${esc(o.id)}">Déboursé (€)</label>
+                         <div class="flex items-center gap-1 rounded-lg border border-[#4A4338] bg-[#1A1713] px-2 py-1">
+                           <label class="text-[10px] font-bold text-[#B5AD9F] whitespace-nowrap" for="cost-${esc(o.id)}">Déboursé (€)</label>
                            <input
                              id="cost-${esc(o.id)}"
                              type="number"
@@ -353,25 +366,25 @@ export function renderAdminOrdersTab(
                              data-order-cost-input="${esc(o.id)}"
                              value="${hasDisbursed ? esc(o.actual_cost_eur) : ''}"
                              placeholder="Ex: 975"
-                             class="w-20 bg-transparent text-xs font-bold text-white tabular-nums focus:outline-none placeholder-zinc-600"
+                             class="w-20 bg-transparent text-xs font-bold text-[#F3EEE4] tabular-nums focus:outline-none placeholder-[#B5AD9F]"
                            />
                            <button
                              type="button"
                              data-order-save-cost="${esc(o.id)}"
                              title="Enregistrer le montant déboursé et additionner la marge à la commission"
-                             class="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold cursor-pointer"
+                             class="px-2 py-0.5 rounded bg-[#8EAA88] hover:bg-[#8EAA88] text-[#100E0B] text-[11px] font-extrabold cursor-pointer"
                            >
                              💾
                            </button>
                          </div>
                          ${
                            o.payment_proof_path
-                             ? `<button type="button" data-order-open-proof="${esc(o.payment_proof_path)}" class="px-2.5 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 text-amber-300 text-xs font-bold hover:bg-amber-500/20 cursor-pointer">
+                             ? `<button type="button" data-order-open-proof="${esc(o.payment_proof_path)}" class="px-2.5 py-1.5 rounded-lg border border-[#D0894A]/50 bg-[#D0894A]/10 text-[#D0894A] text-xs font-bold hover:bg-[#D0894A]/20 cursor-pointer">
                                   📄 Preuve
                                 </button>`
                              : ''
                          }
-                         <select data-order-status-select="${esc(o.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#C59A4A] focus:outline-none">
+                         <select data-order-status-select="${esc(o.id)}" class="rounded-lg border border-[#4A4338] bg-[#1A1713] px-2.5 py-1.5 text-xs font-bold text-[#F3EEE4] focus:border-[#C4A46A] focus:outline-none">
                            ${statusOptions
                              .map(
                                (s) =>
@@ -379,13 +392,13 @@ export function renderAdminOrdersTab(
                              )
                              .join('')}
                          </select>
-                         <button type="button" data-order-edit="${esc(o.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer">
+                         <button type="button" data-order-edit="${esc(o.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C4A46A]/45 text-[#F3EEE4] text-xs font-bold hover:bg-[#C4A46A]/15 cursor-pointer">
                            ${isEditing ? '✖ Fermer' : '✏️ Modifier'}
                          </button>
                          <button type="button" data-order-delete="${esc(o.id)}" class="px-2.5 py-1.5 rounded-lg border border-red-500/40 text-red-300 text-xs font-bold hover:bg-red-500/15 cursor-pointer">
                            🗑️ Supprimer
                          </button>
-                         <button type="button" data-order-to-invoice="${esc(o.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
+                         <button type="button" data-order-to-invoice="${esc(o.id)}" class="px-3 py-1.5 rounded-lg bg-[#C4A46A] hover:bg-[#D4B67A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
                            ⚡ ${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}
                          </button>
                        </div>
@@ -415,10 +428,10 @@ function renderBaumeOrdersPanel(
 ): string {
   const statuses: BaumeOrderStatus[] = ['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'];
   return `
-    <div class="bg-[#141418] border border-[#27272A] rounded-2xl p-5 space-y-4 shadow-xl mt-5">
+    <div class="bg-[#1A1713] border border-[#4A4338] rounded-2xl p-5 space-y-4 shadow-xl mt-5">
       <div>
-        <h2 class="text-base font-extrabold text-white">🧴 Commandes baumes</h2>
-        <p class="text-xs text-zinc-400">${baumeOrders.length} commande(s) publique(s) · Modifier, changer l’état ou supprimer · livraison 2 € dans un rayon de 5 km autour de Platia Amerikis, ou retrait sur place.</p>
+        <h2 class="text-base font-extrabold text-[#F3EEE4]">🧴 Commandes baumes</h2>
+        <p class="text-xs text-[#B5AD9F]">${baumeOrders.length} commande(s) publique(s) · Modifier, changer l’état ou supprimer · livraison 2 € dans un rayon de 5 km autour de Platia Amerikis, ou retrait sur place.</p>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
         ${renderSelectAllCheckbox(
@@ -434,7 +447,7 @@ function renderBaumeOrdersPanel(
       })}
       ${
         baumeOrders.length === 0
-          ? `<div class="py-8 text-center text-sm text-zinc-500 border border-dashed border-[#27272A] rounded-xl">Aucune commande baume enregistrée.</div>`
+          ? `<div class="py-8 text-center text-sm text-[#B5AD9F] border border-dashed border-[#4A4338] rounded-xl">Aucune commande baume enregistrée.</div>`
           : `<div class="space-y-3 max-h-[520px] overflow-y-auto pr-1">
               ${baumeOrders
                 .map((order) => {
@@ -445,33 +458,44 @@ function renderBaumeOrdersPanel(
                   );
                   const isEditing = editingBaumeOrderId === order.id;
                   return `
-                    <div data-baume-order-id="${esc(order.id)}" class="rounded-xl border border-[#27272A] bg-[#0B0B0D] p-4 space-y-3">
+                    <div data-baume-order-id="${esc(order.id)}" class="rounded-xl border border-[#4A4338] bg-[#100E0B] p-4 space-y-3">
                       <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                       <div class="space-y-1">
                         <div class="flex flex-wrap items-center gap-2">
                           ${renderRowSelectCheckbox('baume-orders', order.id, selectedBaumeOrderIds.has(order.id))}
-                          <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(order.order_number)}</span>
-                          <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span>
-                          <span class="text-xs text-zinc-500">${new Date(order.created_at).toLocaleString('fr-FR')}</span>
+                          <span class="font-mono text-sm font-extrabold text-[#C4A46A]">${esc(order.order_number)}</span>
+                          <span class="px-2 py-0.5 rounded bg-[#4A4338] text-[#B5AD9F] text-[11px] font-semibold">${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span>
+                          <span class="text-xs text-[#B5AD9F]">${new Date(order.created_at).toLocaleString('fr-FR')}</span>
+                          <span class="px-2 py-0.5 rounded text-[11px] font-bold ${
+                            (order.status === 'EN_ATTENTE' || order.status === 'EN_COURS') &&
+                            waitingAgeMs(order.created_at) > ANNOUNCED_DELAY_MS
+                              ? 'bg-[#D0894A]/20 text-[#D0894A] border border-[#D0894A]/40'
+                              : 'bg-[#4A4338] text-[#B5AD9F]'
+                          }">Attente ${esc(formatWaitingAge(order.created_at))}${
+                            (order.status === 'EN_ATTENTE' || order.status === 'EN_COURS') &&
+                            waitingAgeMs(order.created_at) > ANNOUNCED_DELAY_MS
+                              ? ' · délai 5 min dépassé'
+                              : ''
+                          }</span>
                           ${
                             linkedReceipt
-                              ? `<span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
+                              ? `<span class="px-2 py-0.5 rounded border border-[#8EAA88]/40 bg-[#8EAA88]/10 text-[#8EAA88] text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
                               : ''
                           }
                         </div>
-                        <div class="text-sm font-semibold text-white">${esc(order.client_name)} (${esc(order.client_phone)})${order.client_email ? ` · 📧 ${esc(order.client_email)}` : ''}</div>
-                        <div class="text-xs text-zinc-300">${esc(order.product_name)} × ${order.quantity} · ${Number(order.total_eur).toFixed(2)} € · ${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address)}` : `Retrait : ${esc(order.pickup_place || 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
-                        <div class="text-[11px] ${order.payment_proof_path ? 'text-amber-300' : 'text-zinc-500'}">${order.payment_proof_path ? 'Preuve de paiement jointe' : 'Aucune preuve de paiement'}</div>
+                        <div class="text-sm font-semibold text-[#F3EEE4]">${esc(order.client_name)} (${esc(order.client_phone)})${order.client_email ? ` · 📧 ${esc(order.client_email)}` : ''}</div>
+                        <div class="text-xs text-[#B5AD9F]">${esc(order.product_name)} × ${order.quantity} · ${Number(order.total_eur).toFixed(2)} € · ${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address)}` : `Retrait : ${esc(order.pickup_place || 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
+                        <div class="text-[11px] ${order.payment_proof_path ? 'text-[#D0894A]' : 'text-[#B5AD9F]'}">${order.payment_proof_path ? 'Preuve de paiement jointe' : 'Aucune preuve de paiement'}</div>
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
                         ${
                           order.payment_proof_path
-                            ? `<button type="button" data-order-open-proof="${esc(order.payment_proof_path)}" class="px-2.5 py-1.5 rounded-lg border border-amber-400/50 bg-amber-500/10 text-amber-300 text-xs font-bold hover:bg-amber-500/20 cursor-pointer">
+                            ? `<button type="button" data-order-open-proof="${esc(order.payment_proof_path)}" class="px-2.5 py-1.5 rounded-lg border border-[#D0894A]/50 bg-[#D0894A]/10 text-[#D0894A] text-xs font-bold hover:bg-[#D0894A]/20 cursor-pointer">
                                  📄 Preuve
                                </button>`
                             : ''
                         }
-                        <select data-baume-order-status="${esc(order.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2.5 py-1.5 text-xs font-bold text-white focus:border-[#C59A4A] focus:outline-none">
+                        <select data-baume-order-status="${esc(order.id)}" class="rounded-lg border border-[#4A4338] bg-[#1A1713] px-2.5 py-1.5 text-xs font-bold text-[#F3EEE4] focus:border-[#C4A46A] focus:outline-none">
                           ${statuses
                             .map(
                               (status) =>
@@ -479,13 +503,13 @@ function renderBaumeOrdersPanel(
                             )
                             .join('')}
                         </select>
-                        <button type="button" data-baume-order-edit="${esc(order.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer">
+                        <button type="button" data-baume-order-edit="${esc(order.id)}" class="px-2.5 py-1.5 rounded-lg border border-[#C4A46A]/45 text-[#F3EEE4] text-xs font-bold hover:bg-[#C4A46A]/15 cursor-pointer">
                           ${isEditing ? '✖ Fermer' : '✏️ Modifier'}
                         </button>
                         <button type="button" data-baume-order-delete="${esc(order.id)}" class="px-2.5 py-1.5 rounded-lg border border-red-500/40 text-red-300 text-xs font-bold hover:bg-red-500/15 cursor-pointer">
                           🗑️ Supprimer
                         </button>
-                        <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#0B0B0D] text-xs font-extrabold cursor-pointer">
+                        <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-3 py-1.5 rounded-lg bg-[#C4A46A] hover:bg-[#D4B67A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
                           ⚡ ${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}
                         </button>
                       </div>

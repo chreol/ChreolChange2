@@ -6,6 +6,7 @@ import { SEOHead } from '@/components/SEOHead';
 import { Layout } from '@/components/Layout';
 import { HeroGlobe, type FlowDir, type GlobePlace } from '@/components/HeroGlobe';
 import { applyPremiumBackground } from '@/utils/background';
+import { bootDailyRates, getSendRate } from '@/services/dailyRates';
 import { initWhatsAppContact } from '@/components/ContactDialog';
 import mtnImg from '@/../assets/Mtn_Money.webp';
 import orangeImg from '@/../assets/oange_Money.webp';
@@ -20,7 +21,8 @@ const carteImg = new URL("../assets/Votre Carte bancaire fait defaut.webp", impo
 const carteQImg = new URL("../assets/Une photo d'une carte bancaire a.webp", import.meta.url).href;
 const paysImg = new URL("../assets/Differents pays et Tarifs de transactions.webp", import.meta.url).href;
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  await bootDailyRates();
   SEOHead.inject();
 
   // Fond Empire commun (filigrane logo, bleu nuit) — partagé par les 3 pages
@@ -69,7 +71,7 @@ document.addEventListener('DOMContentLoaded', () => {
             </h1>
 
             <p class="text-blue-100/90 text-base md:text-lg mt-5 max-w-lg leading-relaxed">
-              Le taux est écrit avant que vous payiez : 1 € = 650 FCFA.
+              Le taux est écrit avant que vous payiez : 1 € = ${getSendRate()} FCFA.
               Votre proche reçoit sur Mobile Money, dès 5 minutes après confirmation.
             </p>
 
@@ -82,7 +84,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             <div class="mt-9">
               <div class="flex flex-wrap gap-2">
-                <span class="trust-badge">💶 1 € = 650 FCFA</span>
+                <span class="trust-badge">💶 1 € = ${getSendRate()} FCFA</span>
                 <span class="trust-badge">📍 Athènes · Yaoundé · Douala</span>
                 <span class="trust-badge">🌍 15 pays</span>
               </div>
@@ -136,7 +138,7 @@ document.addEventListener('DOMContentLoaded', () => {
               },
               {
                 src: paysImg, badge: '💱 TARIFS CLAIRS', badgeCls: 'bg-blue-700 text-white',
-                title: '14 pays, un taux simple : 1 € = 650 FCFA',
+                title: `14 pays, un taux simple : 1 € = ${getSendRate()} FCFA`,
                 text: 'Aucun frais caché : 3 € par tranche de 100 €, affichés en direct dans le simulateur — avant même de payer.',
                 cta: 'Vérifier dans le simulateur →', href: '#converter', gold: false,
               },
@@ -176,7 +178,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 <span class="summary-badge self-start">🚀 PRÊT EN 1 MINUTE</span>
                 <h3 class="text-xl font-extrabold tracking-tight mt-1">Votre proche n'attend que votre envoi</h3>
                 <ul class="mt-4 space-y-2.5 text-sm text-blue-100/90 flex-1">
-                  <li>✓ Taux affiché : 1 € = 650 FCFA</li>
+                  <li>✓ Taux affiché : 1 € = ${getSendRate()} FCFA</li>
                   <li>✓ Commission écrite : 3 € / 100 €</li>
                   <li>✓ Réception dès 5 minutes, 7j/7</li>
                   <li>✓ MTN, Orange, Wave, Moov et plus</li>

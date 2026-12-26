@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { getSendRate } from '@/services/dailyRates';
 import { getDateKey } from '@/services/receiptStorage';
 import {
   buildClientOrderPatch,
@@ -651,7 +652,7 @@ export function computeOrderMarginAndGain(
   const curRecv = (order.currency_receive ?? '').toUpperCase();
   const netTheoreticalEur =
     (curRecv === 'FCFA' || curRecv === 'XAF' || curRecv === 'XOF') && Number(order.net_receive) > 0
-      ? Number((Number(order.net_receive) / 650).toFixed(2))
+      ? Number((Number(order.net_receive) / getSendRate()).toFixed(2))
       : Number(order.amount_sent) || 0;
 
   const marginEur = Number((netTheoreticalEur - actualCostEur).toFixed(2));

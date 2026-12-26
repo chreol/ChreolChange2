@@ -32,6 +32,7 @@ import { receiptEditDefaults } from '@/services/adminRecordMutations';
 import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/PaymentMethods';
 import { linkPublicOrderToReceipt, resolveLinkedReceiptNumber } from '@/services/orderInvoice';
 import { getOrderProofSignedUrl } from '@/services/clientOrders';
+import { getSendRate } from '@/services/dailyRates';
 import {
   bindAdminBulkSelection,
   renderBulkActionBar,
@@ -128,14 +129,14 @@ export class BaumeSaleController {
     );
     this.container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section class="lg:col-span-6 space-y-4 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-4 shadow-xl">
+        <section class="lg:col-span-6 space-y-4 bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-4 shadow-xl">
           <div>
-            <h2 class="text-lg font-extrabold text-white">Baumes</h2>
-            <p class="text-xs text-[#E8D8B8]/80 mt-1">Choix entre Baume François et Baume Leon à ${BAUME_UNIT_PRICE_EUR} € sans commission. Le montant s’ajoute aux commissions.</p>
+            <h2 class="text-lg font-extrabold text-[#F3EEE4]">Baumes</h2>
+            <p class="text-xs text-[#B5AD9F] mt-1">Choix entre Baume François et Baume Leon à ${BAUME_UNIT_PRICE_EUR} € sans commission. Le montant s’ajoute aux commissions.</p>
           </div>
           <div>
-            <label for="baume-admin-product" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">Baume *</label>
-            <select id="baume-admin-product" class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white">
+            <label for="baume-admin-product" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">Baume *</label>
+            <select id="baume-admin-product" class="w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4]">
               ${BAUME_PRODUCTS.map(
                 (product) =>
                   `<option value="${product.id}" ${product.id === this.productId ? 'selected' : ''}>${product.name}</option>`
@@ -144,26 +145,26 @@ export class BaumeSaleController {
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label for="baume-admin-name" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">Client *</label>
-              <input id="baume-admin-name" type="text" value="${esc(this.clientName)}" class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white" />
+              <label for="baume-admin-name" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">Client *</label>
+              <input id="baume-admin-name" type="text" value="${esc(this.clientName)}" class="w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4]" />
             </div>
             <div>
-              <label for="baume-admin-phone" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">WhatsApp *</label>
-              <input id="baume-admin-phone" type="tel" value="${esc(this.clientPhone)}" class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white" placeholder="+33612345678" />
+              <label for="baume-admin-phone" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">WhatsApp *</label>
+              <input id="baume-admin-phone" type="tel" value="${esc(this.clientPhone)}" class="w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4]" placeholder="+33612345678" />
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label for="baume-admin-qty" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">Quantité *</label>
-              <input id="baume-admin-qty" type="number" min="1" max="99" value="${this.quantity}" class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white" />
+              <label for="baume-admin-qty" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">Quantité *</label>
+              <input id="baume-admin-qty" type="number" min="1" max="99" value="${this.quantity}" class="w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4]" />
             </div>
             <div>
-              <label for="baume-admin-operator" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">Opérateur *</label>
-              <input id="baume-admin-operator" type="text" value="CHREOL-OP1" class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white" />
+              <label for="baume-admin-operator" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">Opérateur *</label>
+              <input id="baume-admin-operator" type="text" value="CHREOL-OP1" class="w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4]" />
             </div>
             <div>
-              <label for="baume-admin-status" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">État *</label>
-              <select id="baume-admin-status" class="w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white">
+              <label for="baume-admin-status" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">État *</label>
+              <select id="baume-admin-status" class="w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4]">
                 <option value="PAYE">Payé</option>
                 <option value="ENCAISSE">Encaissé</option>
                 <option value="EN_COURS">En cours</option>
@@ -173,11 +174,11 @@ export class BaumeSaleController {
           </div>
           ${
             this.pendingOrder
-              ? `<p class="text-xs text-[#E8D8B8]">Facture préremplie depuis ${esc(this.pendingOrder.order_number)} · ${esc(paymentMethodLabel(this.pendingOrder.payment_method))}${this.extraFeeEur > 0 ? ` · livraison ${this.extraFeeEur.toFixed(2)} €` : ''}.</p>`
+              ? `<p class="text-xs text-[#F3EEE4]">Facture préremplie depuis ${esc(this.pendingOrder.order_number)} · ${esc(paymentMethodLabel(this.pendingOrder.payment_method))}${this.extraFeeEur > 0 ? ` · livraison ${this.extraFeeEur.toFixed(2)} €` : ''}.</p>`
               : ''
           }
           <p id="baume-admin-error" class="text-xs text-red-400 hidden"></p>
-          <button type="button" id="baume-admin-save" class="w-full py-2.5 rounded-xl bg-[#C59A4A] text-[#171310] text-sm font-extrabold cursor-pointer">
+          <button type="button" id="baume-admin-save" class="w-full py-2.5 rounded-xl bg-[#C4A46A] text-[#100E0B] text-sm font-extrabold cursor-pointer">
             ${
               this.editingReceiptNumber
                 ? `Mettre à jour ${this.editingReceiptNumber}`
@@ -190,8 +191,8 @@ export class BaumeSaleController {
 
         <section class="lg:col-span-6 space-y-4">
           <div id="baume-preview-slot" class="flex justify-center">${this.renderPreview(total)}</div>
-          <div class="rounded-2xl border border-[#27272A] bg-[#121214] p-4 space-y-2">
-            <h3 class="text-sm font-extrabold text-white">Commandes publiques</h3>
+          <div class="rounded-2xl border border-[#4A4338] bg-[#1A1713] p-4 space-y-2">
+            <h3 class="text-sm font-extrabold text-[#F3EEE4]">Commandes publiques</h3>
             ${renderSelectAllCheckbox(
               'baume-tab-orders',
               this.publicOrders.map((order) => order.id),
@@ -206,7 +207,7 @@ export class BaumeSaleController {
             })}
             ${
               this.publicOrders.length === 0
-                ? '<p class="text-xs text-zinc-400">Aucune commande baume publique pour le moment.</p>'
+                ? '<p class="text-xs text-[#B5AD9F]">Aucune commande baume publique pour le moment.</p>'
                 : `<div class="space-y-2 max-h-[420px] overflow-y-auto pr-1">${this.publicOrders
                     .map((order) => {
                       const linkedReceipt = resolveLinkedReceiptNumber(
@@ -215,22 +216,22 @@ export class BaumeSaleController {
                         this.history
                       );
                       const isEditing = this.editingOrderId === order.id;
-                      return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-1">
-                        <div class="flex justify-between gap-2 items-center"><span class="inline-flex items-center gap-2">${renderRowSelectCheckbox('baume-tab-orders', order.id, this.selectedOrderIds.has(order.id))}<span class="font-mono text-[#C59A4A]">${esc(order.order_number)}</span></span><span>${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span></div>
+                      return `<div class="text-xs text-[#F3EEE4] border-b border-[#4A4338] py-1.5 space-y-1">
+                        <div class="flex justify-between gap-2 items-center"><span class="inline-flex items-center gap-2">${renderRowSelectCheckbox('baume-tab-orders', order.id, this.selectedOrderIds.has(order.id))}<span class="font-mono text-[#C4A46A]">${esc(order.order_number)}</span></span><span>${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span></div>
                         <div>${esc(order.client_name)} · ${esc(order.product_name)} × ${order.quantity} · ${Number(order.total_eur).toFixed(2)} €</div>
-                        <div class="text-zinc-400">${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address ?? '')}` : `Retrait : ${esc(order.pickup_place ?? 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
+                        <div class="text-[#B5AD9F]">${order.fulfillment === 'LIVRAISON' ? `Livraison 5 km : ${esc(order.delivery_address ?? '')}` : `Retrait : ${esc(order.pickup_place ?? 'Platia Amerikis')}`} · ${esc(paymentMethodLabel(order.payment_method))}</div>
                         ${
                           linkedReceipt
-                            ? `<div class="text-emerald-300 font-bold">Facture ${esc(linkedReceipt)}</div>`
+                            ? `<div class="text-[#8EAA88] font-bold">Facture ${esc(linkedReceipt)}</div>`
                             : ''
                         }
                         ${
                           order.payment_proof_path
-                            ? `<button type="button" data-baume-open-proof="${esc(order.payment_proof_path)}" class="mt-1 px-2 py-1 rounded-lg border border-amber-400/50 text-amber-300 text-[11px] font-bold cursor-pointer">Voir la preuve</button>`
-                            : '<div class="text-zinc-500">Aucune preuve de paiement</div>'
+                            ? `<button type="button" data-baume-open-proof="${esc(order.payment_proof_path)}" class="mt-1 px-2 py-1 rounded-lg border border-[#D0894A]/50 text-[#D0894A] text-[11px] font-bold cursor-pointer">Voir la preuve</button>`
+                            : '<div class="text-[#B5AD9F]">Aucune preuve de paiement</div>'
                         }
                         <div class="flex flex-wrap gap-1.5 pt-1">
-                          <select data-baume-tab-status="${esc(order.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2 py-1 text-[11px] font-bold text-white">
+                          <select data-baume-tab-status="${esc(order.id)}" class="rounded-lg border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[11px] font-bold text-[#F3EEE4]">
                             ${(['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as BaumeOrderStatus[])
                               .map(
                                 (status) =>
@@ -238,24 +239,24 @@ export class BaumeSaleController {
                               )
                               .join('')}
                           </select>
-                          <button type="button" data-baume-tab-edit="${esc(order.id)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-[11px] font-bold cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
+                          <button type="button" data-baume-tab-edit="${esc(order.id)}" class="px-2 py-1 rounded-lg border border-[#C4A46A]/45 text-[#F3EEE4] text-[11px] font-bold cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
                           <button type="button" data-baume-tab-delete="${esc(order.id)}" class="px-2 py-1 rounded-lg border border-red-500/40 text-red-300 text-[11px] font-bold cursor-pointer">Supprimer</button>
-                          <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-[11px] font-extrabold cursor-pointer">${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}</button>
+                          <button type="button" data-baume-order-to-invoice="${esc(order.id)}" class="px-2 py-1 rounded-lg bg-[#C4A46A] text-[#100E0B] text-[11px] font-extrabold cursor-pointer">${linkedReceipt ? 'Réémettre la facture' : 'Émettre la facture'}</button>
                         </div>
                         ${
                           isEditing
-                            ? `<form data-baume-tab-edit-form="${esc(order.id)}" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-[#C59A4A]/30 p-2">
-                                <input name="client_name" value="${esc(order.client_name)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="client_phone" value="${esc(order.client_phone)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="client_email" value="${esc(order.client_email ?? '')}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <select name="product_id" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${BAUME_PRODUCTS.map((p) => `<option value="${p.id}" ${order.product_id === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
-                                <input name="quantity" type="number" min="1" max="99" value="${order.quantity}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <select name="payment_method" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${ACCEPTED_PAYMENT_METHODS.map((m) => `<option value="${m.id}" ${order.payment_method === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
-                                <select name="fulfillment" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white"><option value="RETRAIT" ${order.fulfillment === 'RETRAIT' ? 'selected' : ''}>Retrait</option><option value="LIVRAISON" ${order.fulfillment === 'LIVRAISON' ? 'selected' : ''}>Livraison</option></select>
-                                <select name="status" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${(['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as BaumeOrderStatus[]).map((s) => `<option value="${s}" ${order.status === s ? 'selected' : ''}>${BAUME_ORDER_STATUS_LABEL[s]}</option>`).join('')}</select>
-                                <input name="delivery_address" value="${esc(order.delivery_address ?? '')}" placeholder="Adresse" class="sm:col-span-2 rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="notes" value="${esc(order.notes ?? '')}" placeholder="Notes" class="sm:col-span-2 rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <button type="submit" class="sm:col-span-2 px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] font-extrabold cursor-pointer">Enregistrer</button>
+                            ? `<form data-baume-tab-edit-form="${esc(order.id)}" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-[#C4A46A]/30 p-2">
+                                <input name="client_name" value="${esc(order.client_name)}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="client_phone" value="${esc(order.client_phone)}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="client_email" value="${esc(order.client_email ?? '')}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <select name="product_id" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]">${BAUME_PRODUCTS.map((p) => `<option value="${p.id}" ${order.product_id === p.id ? 'selected' : ''}>${p.name}</option>`).join('')}</select>
+                                <input name="quantity" type="number" min="1" max="99" value="${order.quantity}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <select name="payment_method" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]">${ACCEPTED_PAYMENT_METHODS.map((m) => `<option value="${m.id}" ${order.payment_method === m.id ? 'selected' : ''}>${m.label}</option>`).join('')}</select>
+                                <select name="fulfillment" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]"><option value="RETRAIT" ${order.fulfillment === 'RETRAIT' ? 'selected' : ''}>Retrait</option><option value="LIVRAISON" ${order.fulfillment === 'LIVRAISON' ? 'selected' : ''}>Livraison</option></select>
+                                <select name="status" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]">${(['EN_ATTENTE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as BaumeOrderStatus[]).map((s) => `<option value="${s}" ${order.status === s ? 'selected' : ''}>${BAUME_ORDER_STATUS_LABEL[s]}</option>`).join('')}</select>
+                                <input name="delivery_address" value="${esc(order.delivery_address ?? '')}" placeholder="Adresse" class="sm:col-span-2 rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="notes" value="${esc(order.notes ?? '')}" placeholder="Notes" class="sm:col-span-2 rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <button type="submit" class="sm:col-span-2 px-2 py-1 rounded-lg bg-[#C4A46A] text-[#100E0B] font-extrabold cursor-pointer">Enregistrer</button>
                               </form>`
                             : ''
                         }
@@ -264,8 +265,8 @@ export class BaumeSaleController {
                     .join('')}</div>`
             }
           </div>
-          <div class="rounded-2xl border border-[#27272A] bg-[#121214] p-4 space-y-2">
-            <h3 class="text-sm font-extrabold text-white">Ventes enregistrées</h3>
+          <div class="rounded-2xl border border-[#4A4338] bg-[#1A1713] p-4 space-y-2">
+            <h3 class="text-sm font-extrabold text-[#F3EEE4]">Ventes enregistrées</h3>
             ${renderSelectAllCheckbox(
               'baume-sales',
               sales.slice(0, 20).map((row) => row.id),
@@ -281,39 +282,39 @@ export class BaumeSaleController {
             })}
             ${
               sales.length === 0
-                ? '<p class="text-xs text-zinc-400">Aucune vente de baume pour le moment.</p>'
+                ? '<p class="text-xs text-[#B5AD9F]">Aucune vente de baume pour le moment.</p>'
                 : sales
                     .slice(0, 20)
                     .map((row) => {
                       const isEditing = this.editingSaleId === row.id;
                       const values = receiptEditDefaults(row);
-                      return `<div class="text-xs text-zinc-200 border-b border-white/5 py-1.5 space-y-1">
+                      return `<div class="text-xs text-[#F3EEE4] border-b border-[#4A4338] py-1.5 space-y-1">
                         <div class="flex justify-between gap-2">
                           <span class="inline-flex items-center gap-2">${renderRowSelectCheckbox('baume-sales', row.id, this.selectedSaleIds.has(row.id))}${esc(row.receipt_number)} · ${esc(row.sender_name || 'Client')} · ${esc(row.status)}</span>
-                          <span class="text-emerald-300 font-bold">+${Number(row.amount_eur).toFixed(2)} €</span>
+                          <span class="text-[#8EAA88] font-bold">+${Number(row.amount_eur).toFixed(2)} €</span>
                         </div>
                         <div class="flex flex-wrap gap-1.5">
-                          <select data-baume-sale-status="${esc(row.id)}" class="rounded-lg border border-[#27272A] bg-[#141418] px-2 py-1 text-[11px] font-bold text-white">
+                          <select data-baume-sale-status="${esc(row.id)}" class="rounded-lg border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[11px] font-bold text-[#F3EEE4]">
                             ${(['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as ReceiptStatus[])
                               .map((status) => `<option value="${status}" ${row.status === status ? 'selected' : ''}>${status}</option>`)
                               .join('')}
                           </select>
-                          <button type="button" data-baume-sale-edit="${esc(row.id)}" class="px-2 py-1 rounded-lg border border-[#C59A4A]/45 text-[#E8D8B8] text-[11px] font-bold cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
-                          <button type="button" data-baume-sale-reload="${esc(row.id)}" class="px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-[11px] font-extrabold cursor-pointer">Recharger</button>
+                          <button type="button" data-baume-sale-edit="${esc(row.id)}" class="px-2 py-1 rounded-lg border border-[#C4A46A]/45 text-[#F3EEE4] text-[11px] font-bold cursor-pointer">${isEditing ? 'Fermer' : 'Modifier'}</button>
+                          <button type="button" data-baume-sale-reload="${esc(row.id)}" class="px-2 py-1 rounded-lg bg-[#C4A46A] text-[#100E0B] text-[11px] font-extrabold cursor-pointer">Recharger</button>
                           <button type="button" data-baume-sale-delete="${esc(row.id)}" class="px-2 py-1 rounded-lg border border-red-500/40 text-red-300 text-[11px] font-bold cursor-pointer">Supprimer</button>
                         </div>
                         ${
                           isEditing
-                            ? `<form data-baume-sale-edit-form="${esc(row.id)}" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-[#C59A4A]/30 p-2">
-                                <input name="senderName" value="${esc(values.senderName)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="senderPhone" value="${esc(values.senderPhone)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="amountEur" type="number" min="0.01" step="0.01" value="${values.amountEur}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="recipientName" value="${esc(values.recipientName)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <input name="operatorName" value="${esc(values.operatorName)}" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <select name="status" class="rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white">${(['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as ReceiptStatus[]).map((s) => `<option value="${s}" ${values.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
+                            ? `<form data-baume-sale-edit-form="${esc(row.id)}" class="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 rounded-lg border border-[#C4A46A]/30 p-2">
+                                <input name="senderName" value="${esc(values.senderName)}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="senderPhone" value="${esc(values.senderPhone)}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="amountEur" type="number" min="0.01" step="0.01" value="${values.amountEur}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="recipientName" value="${esc(values.recipientName)}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <input name="operatorName" value="${esc(values.operatorName)}" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <select name="status" class="rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]">${(['ENCAISSE', 'EN_COURS', 'ENVOYE', 'PAYE', 'ANNULE'] as ReceiptStatus[]).map((s) => `<option value="${s}" ${values.status === s ? 'selected' : ''}>${s}</option>`).join('')}</select>
                                 <input type="hidden" name="recipientContact" value="${esc(values.recipientContact)}" />
-                                <input name="operatorNote" value="${esc(values.operatorNote)}" class="sm:col-span-2 rounded border border-[#27272A] bg-[#141418] px-2 py-1 text-white" />
-                                <button type="submit" class="sm:col-span-2 px-2 py-1 rounded-lg bg-[#C59A4A] text-[#171310] font-extrabold cursor-pointer">Enregistrer</button>
+                                <input name="operatorNote" value="${esc(values.operatorNote)}" class="sm:col-span-2 rounded border border-[#4A4338] bg-[#1A1713] px-2 py-1 text-[#F3EEE4]" />
+                                <button type="submit" class="sm:col-span-2 px-2 py-1 rounded-lg bg-[#C4A46A] text-[#100E0B] font-extrabold cursor-pointer">Enregistrer</button>
                               </form>`
                             : ''
                         }
@@ -710,7 +711,7 @@ export class BaumeSaleController {
       commissionManual: true,
       commissionReason: 'Vente baume sans commission',
       netAmountEur: total,
-      exchangeRate: 650,
+      exchangeRate: getSendRate(),
       netAmountFcfa: null,
     };
 

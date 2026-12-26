@@ -1,6 +1,12 @@
 import type { CommissionBreakdown, ReceiptChannel } from '@/types/receipt';
 
+import { getSendRate } from '@/services/dailyRates';
+
 export const DEFAULT_EXCHANGE_RATE_FCFA = 650;
+
+export function currentExchangeRateFcfa(): number {
+  return getSendRate() || DEFAULT_EXCHANGE_RATE_FCFA;
+}
 
 export const CHANNEL_BASE_FEE_EUR: Record<ReceiptChannel, number> = {
   mobile_money: 3,

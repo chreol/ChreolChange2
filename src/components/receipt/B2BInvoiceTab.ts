@@ -347,19 +347,19 @@ export class B2BInvoiceController {
 
   public render(): void {
     const inputCls =
-      'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none';
-    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
+      'w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none';
+    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1';
 
     this.container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <!-- Formulaire B2B entièrement personnalisable -->
-        <section class="lg:col-span-5 space-y-4 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
-          <div class="flex items-center justify-between border-b border-[#C59A4A]/20 pb-3">
+        <section class="lg:col-span-5 space-y-4 bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-5 shadow-xl">
+          <div class="flex items-center justify-between border-b border-[#C4A46A]/20 pb-3">
             <div>
-              <h2 class="text-base font-extrabold text-[#C59A4A]">🏢 Facturier B2B Indépendant</h2>
-              <p class="text-xs text-[#E8D8B8]/70">Modèle corporate personnalisable (EUR, FCFA, USD, autre)</p>
+              <h2 class="text-base font-extrabold text-[#C4A46A]">🏢 Facturier B2B Indépendant</h2>
+              <p class="text-xs text-[#B5AD9F]">Modèle corporate personnalisable (EUR, FCFA, USD, autre)</p>
             </div>
-            <button type="button" id="b2b-btn-reset" class="px-2.5 py-1 rounded border border-white/20 text-xs text-[#E8D8B8] hover:bg-white/10 cursor-pointer">
+            <button type="button" id="b2b-btn-reset" class="px-2.5 py-1 rounded border border-[#4A4338] text-xs text-[#F3EEE4] hover:bg-[#F3EEE4]/10 cursor-pointer">
               ↺ Réinitialiser
             </button>
           </div>
@@ -376,7 +376,7 @@ export class B2BInvoiceController {
           </div>
 
           <!-- Devise & Montant -->
-          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-[#C59A4A]/20 pt-3">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-[#C4A46A]/20 pt-3">
             <div>
               <label for="b2b-currency" class="${labelCls}">Devise</label>
               <select id="b2b-currency" class="${inputCls}">
@@ -400,7 +400,7 @@ export class B2BInvoiceController {
           </div>
 
           <!-- Encaissement CFA & Prix de vente EUR + Commission B2B (pour la gestion) -->
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#120E0C] p-3 rounded-xl border border-[#C59A4A]/25">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 bg-[#100E0B] p-3 rounded-xl border border-[#C4A46A]/25">
             <div>
               <label for="b2b-collected-fcfa" class="${labelCls}">Encaissé (FCFA)</label>
               <input id="b2b-collected-fcfa" type="number" min="0" step="100" value="${this.data.collectedFcfa}" class="${inputCls}" />
@@ -413,12 +413,12 @@ export class B2BInvoiceController {
               <label for="b2b-commission-eur" class="${labelCls}">Commission B2B (€)</label>
               <input id="b2b-commission-eur" type="number" min="0" step="0.5" value="${this.data.commissionEur}" class="${inputCls}" />
             </div>
-            <div id="b2b-calc-hint" class="sm:col-span-3 text-[11px] text-[#E8D8B8]/80"></div>
+            <div id="b2b-calc-hint" class="sm:col-span-3 text-[11px] text-[#B5AD9F]"></div>
           </div>
 
           <!-- Expéditeur -->
-          <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5">
-            <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">Expéditeur (Sender)</div>
+          <div class="border-t border-[#C4A46A]/20 pt-3 space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">Expéditeur (Sender)</div>
             <input id="b2b-sender-name" type="text" value="${escapeHtml(this.data.senderName)}" placeholder="Nom / Raison sociale" class="${inputCls}" />
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input id="b2b-sender-iban" type="text" value="${escapeHtml(this.data.senderIban)}" placeholder="IBAN / N° Compte" class="${inputCls}" />
@@ -431,8 +431,8 @@ export class B2BInvoiceController {
           </div>
 
           <!-- Bénéficiaire -->
-          <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5">
-            <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">Bénéficiaire (Recipient)</div>
+          <div class="border-t border-[#C4A46A]/20 pt-3 space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">Bénéficiaire (Recipient)</div>
             <input id="b2b-rec-name" type="text" value="${escapeHtml(this.data.recipientName)}" placeholder="Nom / Entreprise bénéficiaire" class="${inputCls}" />
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input id="b2b-rec-iban" type="text" value="${escapeHtml(this.data.recipientIban)}" placeholder="IBAN / N° Compte" class="${inputCls}" />
@@ -445,8 +445,8 @@ export class B2BInvoiceController {
           </div>
 
           <!-- Détails transfert -->
-          <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5">
-            <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">Détails du transfert</div>
+          <div class="border-t border-[#C4A46A]/20 pt-3 space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">Détails du transfert</div>
             <input id="b2b-transfer-title" type="text" value="${escapeHtml(this.data.transferTitle)}" placeholder="Objet / Libellé du virement" class="${inputCls}" />
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <input id="b2b-tx-date" type="text" value="${escapeHtml(this.data.transactionDate)}" placeholder="Date transaction" class="${inputCls}" />
@@ -454,19 +454,19 @@ export class B2BInvoiceController {
             </div>
             <div class="flex gap-2">
               <input id="b2b-tx-id" type="text" value="${escapeHtml(this.data.transactionId)}" placeholder="ID de transaction" class="${inputCls} font-mono text-xs" />
-              <button type="button" id="b2b-gen-uuid" class="px-3 py-2 rounded-lg border border-[#C59A4A]/50 text-xs font-bold text-[#C59A4A] hover:bg-[#C59A4A]/15 shrink-0 cursor-pointer">
+              <button type="button" id="b2b-gen-uuid" class="px-3 py-2 rounded-lg border border-[#C4A46A]/50 text-xs font-bold text-[#C4A46A] hover:bg-[#C4A46A]/15 shrink-0 cursor-pointer">
                 🎲 UUID
               </button>
             </div>
           </div>
 
           <!-- Publicité Chreol Empire & Options -->
-          <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5">
-            <div class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">Mise en avant CHREOL EMPIRE</div>
+          <div class="border-t border-[#C4A46A]/20 pt-3 space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">Mise en avant CHREOL EMPIRE</div>
             <input id="b2b-promo-head" type="text" value="${escapeHtml(this.data.promoHeadline)}" class="${inputCls}" />
             <textarea id="b2b-promo-body" rows="2" class="${inputCls}">${escapeHtml(this.data.promoBody)}</textarea>
-            <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-[#E8D8B8]">
-              <input id="b2b-show-stamp" type="checkbox" ${this.data.showCachetAndSignature ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
+            <label class="inline-flex items-center gap-2 cursor-pointer text-xs font-semibold text-[#F3EEE4]">
+              <input id="b2b-show-stamp" type="checkbox" ${this.data.showCachetAndSignature ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A]" />
               Afficher le cachet et la signature sur la facture B2B
             </label>
           </div>
@@ -474,14 +474,14 @@ export class B2BInvoiceController {
 
         <!-- Colonne Droite : Sauvegarde + Exports + Aperçu B2B responsive -->
         <section class="lg:col-span-7 space-y-4">
-          <div class="bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button type="button" id="b2b-btn-save" class="sm:col-span-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg cursor-pointer">
+          <div class="bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <button type="button" id="b2b-btn-save" class="sm:col-span-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C4A46A] to-[#D4B67A] hover:brightness-110 text-[#100E0B] font-extrabold text-sm shadow-lg cursor-pointer">
               💾 Sauvegarder la facture B2B (Supabase)
             </button>
-            <button type="button" id="b2b-btn-save-json" class="py-2.5 px-4 rounded-xl border border-[#C59A4A]/50 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm cursor-pointer">
+            <button type="button" id="b2b-btn-save-json" class="py-2.5 px-4 rounded-xl border border-[#C4A46A]/50 hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-bold text-sm cursor-pointer">
               📥 Sauvegarder en JSON
             </button>
-            <label class="py-2.5 px-4 rounded-xl border border-white/20 hover:bg-white/10 text-[#E8D8B8] font-bold text-sm cursor-pointer text-center">
+            <label class="py-2.5 px-4 rounded-xl border border-[#4A4338] hover:bg-[#F3EEE4]/10 text-[#F3EEE4] font-bold text-sm cursor-pointer text-center">
               📂 Ouvrir un JSON
               <input type="file" id="b2b-input-load-json" accept="application/json" class="hidden" />
             </label>
@@ -489,20 +489,20 @@ export class B2BInvoiceController {
               📲 Partager la facture B2B sur WhatsApp
             </button>
             <div class="sm:col-span-2 grid grid-cols-3 gap-2">
-              <button type="button" id="b2b-export-png" class="py-2.5 px-3 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="b2b-export-png" class="py-2.5 px-3 rounded-xl bg-[#C4A46A] hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm cursor-pointer">
                 🖼️ PNG (HD)
               </button>
-              <button type="button" id="b2b-export-jpg" class="py-2.5 px-3 rounded-xl bg-[#C59A4A]/85 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="b2b-export-jpg" class="py-2.5 px-3 rounded-xl bg-[#C4A46A]/85 hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm cursor-pointer">
                 🖼️ JPG
               </button>
-              <button type="button" id="b2b-export-webp" class="py-2.5 px-3 rounded-xl bg-[#C59A4A]/70 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="b2b-export-webp" class="py-2.5 px-3 rounded-xl bg-[#C4A46A]/70 hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm cursor-pointer">
                 🖼️ WebP
               </button>
             </div>
-            <button type="button" id="b2b-export-pdf" class="py-2.5 px-4 rounded-xl border border-[#C59A4A]/60 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm cursor-pointer">
+            <button type="button" id="b2b-export-pdf" class="py-2.5 px-4 rounded-xl border border-[#C4A46A]/60 hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-bold text-sm cursor-pointer">
               📄 Télécharger PDF
             </button>
-            <button type="button" id="b2b-copy-img" class="py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm cursor-pointer">
+            <button type="button" id="b2b-copy-img" class="py-2.5 px-4 rounded-xl border border-[#4A4338] hover:bg-[#F3EEE4]/10 text-[#F3EEE4] font-semibold text-sm cursor-pointer">
               📋 Copier l’image
             </button>
           </div>
@@ -796,7 +796,7 @@ export class B2BInvoiceController {
       const rate = this.data.sellRateFcfa > 0 ? this.data.sellRateFcfa : 700;
       const brutEur = this.data.collectedFcfa > 0 ? this.data.collectedFcfa / rate : 0;
       const netEur = Math.max(0, brutEur - (this.data.commissionEur || 0));
-      hint.innerHTML = `Équivalent encaissé : <strong class="text-white">${brutEur.toFixed(2)} €</strong> · Commission : <strong class="text-[#C59A4A]">${(this.data.commissionEur || 0).toFixed(2)} €</strong> · Net viré : <strong class="text-emerald-400">${netEur.toFixed(2)} €</strong>`;
+      hint.innerHTML = `Équivalent encaissé : <strong class="text-[#F3EEE4]">${brutEur.toFixed(2)} €</strong> · Commission : <strong class="text-[#C4A46A]">${(this.data.commissionEur || 0).toFixed(2)} €</strong> · Net viré : <strong class="text-[#8EAA88]">${netEur.toFixed(2)} €</strong>`;
     }
 
     const slot = this.container.querySelector('#b2b-preview-slot');

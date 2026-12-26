@@ -15,7 +15,7 @@ export function renderRowSelectCheckbox(list: string, id: string, selected: bool
         data-bulk-select="${esc(list)}"
         data-bulk-id="${esc(id)}"
         ${selected ? 'checked' : ''}
-        class="h-4 w-4 rounded border-[#C59A4A]/50 bg-[#0e0b09] text-[#C59A4A] cursor-pointer"
+        class="h-4 w-4 rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A] cursor-pointer"
       />
       <span class="sr-only">Sélectionner</span>
     </label>
@@ -30,13 +30,13 @@ export function renderSelectAllCheckbox(
   const selected = new Set(selectedIds);
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
   return `
-    <label class="inline-flex items-center gap-2 text-xs font-bold text-[#E8D8B8] cursor-pointer">
+    <label class="inline-flex items-center gap-2 text-xs font-bold text-[#F3EEE4] cursor-pointer">
       <input
         type="checkbox"
         data-bulk-select-all="${esc(list)}"
         ${allSelected ? 'checked' : ''}
         ${visibleIds.length === 0 ? 'disabled' : ''}
-        class="h-4 w-4 rounded border-[#C59A4A]/50 bg-[#0e0b09] text-[#C59A4A] cursor-pointer"
+        class="h-4 w-4 rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A] cursor-pointer"
       />
       <span>Tout sélectionner</span>
     </label>
@@ -52,26 +52,26 @@ export function renderBulkActionBar(input: {
   if (input.count <= 0) return '';
   const statusSelect = input.statusOptions?.length
     ? `
-      <select data-bulk-status="${esc(input.list)}" class="rounded-lg border border-[#C59A4A]/40 bg-[#0e0b09] px-2.5 py-1.5 text-xs font-bold text-white">
+      <select data-bulk-status="${esc(input.list)}" class="rounded-lg border border-[#C4A46A]/40 bg-[#100E0B] px-2.5 py-1.5 text-xs font-bold text-[#F3EEE4]">
         <option value="">Changer l’état…</option>
         ${input.statusOptions
           .map((option) => `<option value="${esc(option.value)}">${esc(option.label)}</option>`)
           .join('')}
       </select>
-      <button type="button" data-bulk-apply-status="${esc(input.list)}" class="px-3 py-1.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold cursor-pointer">
+      <button type="button" data-bulk-apply-status="${esc(input.list)}" class="px-3 py-1.5 rounded-lg bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
         Appliquer l’état
       </button>
     `
     : '';
   return `
-    <div data-bulk-bar="${esc(input.list)}" class="rounded-xl border border-[#C59A4A]/45 bg-[#241E19] px-3 py-2.5 flex flex-wrap items-center gap-2">
-      <span class="text-xs font-extrabold text-[#C59A4A]">${input.count} sélectionné${input.count > 1 ? 's' : ''}</span>
+    <div data-bulk-bar="${esc(input.list)}" class="rounded-xl border border-[#C4A46A]/45 bg-[#1A1713] px-3 py-2.5 flex flex-wrap items-center gap-2">
+      <span class="text-xs font-extrabold text-[#C4A46A]">${input.count} sélectionné${input.count > 1 ? 's' : ''}</span>
       ${statusSelect}
       ${input.extraButtons ?? ''}
       <button type="button" data-bulk-delete="${esc(input.list)}" class="px-3 py-1.5 rounded-lg border border-red-400/50 text-xs font-bold text-red-300 cursor-pointer">
         Supprimer
       </button>
-      <button type="button" data-bulk-clear="${esc(input.list)}" class="px-3 py-1.5 rounded-lg border border-white/15 text-xs font-bold text-[#E8D8B8] cursor-pointer">
+      <button type="button" data-bulk-clear="${esc(input.list)}" class="px-3 py-1.5 rounded-lg border border-[#4A4338] text-xs font-bold text-[#F3EEE4] cursor-pointer">
         Annuler la sélection
       </button>
     </div>

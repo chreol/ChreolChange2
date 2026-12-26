@@ -1,4 +1,5 @@
 import { Calculator, getCommission } from '@/services/calculator';
+import { getSendRate } from '@/services/dailyRates';
 import {
   BAUME_PICKUP_PLACE,
   baumeDeliveryFeeEur,
@@ -103,7 +104,7 @@ export function recalculateClientOrderTotals(
           ? Number((amount * ratio).toFixed(2))
           : Math.round(amount * ratio);
     } else if (receiveCur === 'FCFA' || receiveCur === 'XAF' || receiveCur === 'XOF' || receiveCur === 'CFA') {
-      netReceive = Math.round(amount * 650);
+      netReceive = Math.round(amount * getSendRate());
     } else {
       netReceive = amount;
     }
@@ -119,7 +120,7 @@ export function recalculateClientOrderTotals(
     const netTheoreticalEur =
       (receiveCur === 'FCFA' || receiveCur === 'XAF' || receiveCur === 'XOF' || receiveCur === 'CFA') &&
       netReceive > 0
-        ? Number((netReceive / 650).toFixed(2))
+        ? Number((netReceive / getSendRate()).toFixed(2))
         : amount;
     margin = Number((netTheoreticalEur - actualCost).toFixed(2));
   }

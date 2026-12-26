@@ -1,5 +1,5 @@
 import type { ReceiptChannel, ReceiptFormData } from '@/types/receipt';
-import { DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
+import { currentExchangeRateFcfa } from '@/services/receiptCommission';
 
 const COUNTER_PREFIX = 'chreol_receipt_counter_';
 const DRAFT_KEY = 'chreol_receipt_draft_v1';
@@ -225,7 +225,7 @@ export function createDefaultFormData(channel: ReceiptChannel = 'mobile_money'):
     mmRecipientName: '',
     mmRecipientPhone: '',
     mmOperator: 'Orange Money',
-    exchangeRate: DEFAULT_EXCHANGE_RATE_FCFA,
+    exchangeRate: currentExchangeRateFcfa(),
 
     virRecipientName: '',
     virIban: '',

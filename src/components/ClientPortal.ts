@@ -38,6 +38,7 @@ import {
 } from '@/components/PaymentMethods';
 import { directorySetupMessage, importVCards, upsertSender } from '@/services/contactDirectory';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 import { applyNetworkToSelects, bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 import { ClipboardService } from '@/services/clipboard';
 import { AfricaDestination } from '@/components/AfricaDestination';
@@ -292,7 +293,7 @@ export class ClientPortal {
     const baseFee = channel === 'VIREMENT' ? 5 : channel === 'PAYPAL' ? 6 : 3;
 
     if (channel === 'MOMO' && dir === 'RETRAIT') {
-      const grossEur = amt / 660;
+      const grossEur = amt / getWithdrawalRate();
       const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
       const commissionEur = tranches * baseFee;
       const netEur = Math.max(0, Math.floor(grossEur - commissionEur));
@@ -331,17 +332,17 @@ export class ClientPortal {
         currencySent: 'EUR',
         tranches,
         commissionEur,
-        netReceive: isMomoOut ? Math.round(netEur * 650) : netEur,
+        netReceive: isMomoOut ? Math.round(netEur * getSendRate()) : netEur,
         currencyReceive: isMomoOut ? 'FCFA' : 'EUR',
       };
     }
 
     // Envoi PayPal ou Envoi Virement (option EUR / FCFA)
-    const grossEur = currency === 'FCFA' ? amt / 650 : amt;
+    const grossEur = currency === 'FCFA' ? amt / getSendRate() : amt;
     const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
     const commissionEur = tranches * baseFee;
     const netEur = Math.max(0, Number((grossEur - commissionEur).toFixed(2)));
-    const netReceive = currency === 'FCFA' ? Math.round(netEur * 650) : netEur;
+    const netReceive = currency === 'FCFA' ? Math.round(netEur * getSendRate()) : netEur;
 
     return {
       amountSent: amt,
@@ -420,7 +421,7 @@ export class ClientPortal {
               </div>
               <h3 class="text-xl font-extrabold text-white">Mobile Money</h3>
               <p class="text-xs text-blue-100/75 leading-relaxed">
-                Envoi : taux garanti <strong>1 € = 650 FCFA</strong>. Retrait : <strong>660 FCFA = 1 €</strong>. Réception dès 5 minutes sur Orange Money, MTN, Wave, Moov ou Airtel.
+                Envoi : taux garanti <strong>1 € = ${getSendRate()} FCFA</strong>. Retrait : <strong>${getWithdrawalRate()} FCFA = 1 €</strong>. Réception dès 5 minutes sur Orange Money, MTN, Wave, Moov ou Airtel.
               </p>
               <div class="flex items-center gap-2 pt-1">
                 <img src="${orangeImg}" alt="Orange Money" class="w-8 h-8 rounded-lg object-contain bg-white p-1" />
@@ -730,8 +731,8 @@ export class ClientPortal {
                     <p class="text-[11px] text-blue-100/70">
                       ${
                         this.momoDir === 'ENVOI'
-                          ? 'Mobile Money · 1 € = 650 FCFA · Commission 3 € / tranche de 100 €'
-                          : 'Retrait Mobile Money · 660 FCFA = 1 € · Commission 3 € / tranche de 100 €'
+                          ? `Mobile Money · 1 € = ${getSendRate()} FCFA · Commission 3 € / tranche de 100 €`
+                          : `Retrait Mobile Money · ${getWithdrawalRate()} FCFA = 1 € · Commission 3 € / tranche de 100 €`
                       }
                     </p>
                   </div>
@@ -813,7 +814,7 @@ export class ClientPortal {
                       ${
                         this.momoAmountMode === 'send'
                           ? 'Exemple : 1 000 € à envoyer → commission 30 € → total à payer 1 030 €.'
-                          : 'Exemple : 1 030 € frais déduits → commission 30 € → 1 000 € envoyés (650 000 FCFA).'
+                          : `Exemple : 1 030 € frais déduits → commission 30 € → 1 000 € envoyés (${(1000 * getSendRate()).toLocaleString('fr-FR')} FCFA).`
                       }
                     </p>
                   </div>`

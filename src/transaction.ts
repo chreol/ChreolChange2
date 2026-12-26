@@ -5,6 +5,7 @@ import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { initWhatsAppContact } from '@/components/ContactDialog';
 import { applyPremiumBackground } from '@/utils/background';
 import { TransactionPage, type TransactionChannelSlug } from '@/components/TransactionPage';
+import { bootDailyRates } from '@/services/dailyRates';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 const _fav = Object.assign(document.createElement('link'), {
@@ -14,7 +15,8 @@ const _fav = Object.assign(document.createElement('link'), {
 });
 document.head.appendChild(_fav);
 
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  await bootDailyRates();
   SEOHead.inject();
   applyPremiumBackground(logoImg);
   initWhatsAppContact();

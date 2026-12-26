@@ -1,5 +1,6 @@
 // src/components/Layout.ts
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 
 export type ActivePage = 'home' | 'africa' | 'services' | 'b2b' | 'client' | 'commande' | 'baume';
 
@@ -150,8 +151,8 @@ export class Layout {
   static getMarquee(): string {
     const content = () => `
       <div class="flex items-center gap-8 mx-8">
-        <span class="flex items-center gap-2 font-bold"><span class="text-blue-400">💶</span> EUR→CFA: <span class="text-amber-400">650 F</span></span>
-        <span class="flex items-center gap-2 font-bold"><span class="text-cyan-400">🌍</span> CFA→EUR: <span class="text-amber-400">660 F</span></span>
+        <span class="flex items-center gap-2 font-bold"><span class="text-blue-400">💶</span> EUR→CFA: <span class="text-amber-400"><span data-rate="send">${getSendRate()}</span> F</span></span>
+        <span class="flex items-center gap-2 font-bold"><span class="text-cyan-400">🌍</span> CFA→EUR: <span class="text-amber-400"><span data-rate="withdrawal">${getWithdrawalRate()}</span> F</span></span>
         <span class="flex items-center gap-2"><span class="text-yellow-400">🟡</span> MTN: <code class="bg-yellow-900/50 px-2 py-1 rounded text-xs">*126*14*672416141*montant#</code></span>
         <span class="flex items-center gap-2"><span class="text-orange-400">🟠</span> Orange: <code class="bg-orange-900/50 px-2 py-1 rounded text-xs">#150*14*518554*692251299*montant#</code></span>
         <span class="flex items-center gap-2"><span class="text-green-400">✓</span> Réception dès 5 min</span>
@@ -217,8 +218,8 @@ export class Layout {
                   <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Taux du moment</span>
                 </li>
                 <li class="bg-gray-800 rounded-lg px-3 py-2 text-xs space-y-1 mt-1">
-                  <div class="flex justify-between"><span class="text-gray-400">EUR → FCFA</span><span class="text-amber-400 font-bold">650 FCFA/€</span></div>
-                  <div class="flex justify-between"><span class="text-gray-400">FCFA → EUR</span><span class="text-green-400 font-bold">660 FCFA/€</span></div>
+                  <div class="flex justify-between"><span class="text-gray-400">EUR → FCFA</span><span class="text-amber-400 font-bold"><span data-rate="send">${getSendRate()}</span> FCFA/€</span></div>
+                  <div class="flex justify-between"><span class="text-gray-400">FCFA → EUR</span><span class="text-green-400 font-bold"><span data-rate="withdrawal">${getWithdrawalRate()}</span> FCFA/€</span></div>
                 </li>
               </ul>
             </div>
@@ -348,8 +349,8 @@ export class Layout {
     const items = [
       { title: '🛒 Passer une commande', keywords: 'commande commander suivi', url: 'commande.html' },
       { title: '👤 Espace Client', keywords: 'client compte google fidelite', url: 'client.html' },
-      { title: '💱 Simulateur Envoi EUR → FCFA (1 € = 650 FCFA)', keywords: 'simuler envoi euro fcfa mobile money orange mtn wave', url: 'index.html#converter' },
-      { title: '🌍 Retrait Mobile Money (660 FCFA = 1 €)', keywords: 'retrait cfa euro momo orange mtn', url: 'index.html#converter' },
+      { title: `💱 Simulateur Envoi EUR → FCFA (1 € = ${getSendRate()} FCFA)`, keywords: 'simuler envoi euro fcfa mobile money orange mtn wave', url: 'index.html#converter' },
+      { title: `🌍 Retrait Mobile Money (${getWithdrawalRate()} FCFA = 1 €)`, keywords: 'retrait cfa euro momo orange mtn', url: 'index.html#converter' },
       { title: '📱 Envoi Mobile Money', keywords: 'envoi momo mobile money orange mtn wave', url: 'mobile-money.html?mode=envoi' },
       { title: '📲 Retrait Mobile Money', keywords: 'retrait momo mobile money', url: 'mobile-money.html?mode=retrait' },
       { title: '💳 Envoi PayPal', keywords: 'envoi paypal', url: 'paypal.html?mode=envoi' },
@@ -476,7 +477,7 @@ function mentions(): { title: string; html: string } {
         <li>Bureau de Yaoundé : Ekier, dernier poteau. WhatsApp +237 697 657 734.</li>
         <li>Annexe de Douala : Vallée 3 Boutiques, Deido. Rendez-vous obligatoire avant de s'y rendre.</li>
         <li>Horaires : 7j/7, de 8h à 22h. Réception dès 5 minutes après confirmation de la preuve.</li>
-        <li>Taux affichés : 1 € = 650 FCFA à l'envoi, 660 FCFA = 1 € au retrait. Commission : 3 € par tranche de 100 €.</li>
+        <li>Taux affichés : 1 € = ${getSendRate()} FCFA à l'envoi, ${getWithdrawalRate()} FCFA = 1 € au retrait. Commission : 3 € par tranche de 100 €.</li>
         <li>Le transfert part seulement après la preuve de paiement. Un numéro de bénéficiaire erroné ne peut pas être remboursé une fois l'argent parti.</li>
         <li>Envois depuis la Grèce, la France, la Belgique, la Suisse, la Finlande et la Lituanie vers les pays africains desservis.</li>
       </ul>`,

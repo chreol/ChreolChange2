@@ -20,6 +20,7 @@ import {
 } from '@/services/receiptStorage';
 import { calculateCommission } from '@/services/receiptCommission';
 import { getCommission } from '@/services/calculator';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
@@ -117,12 +118,12 @@ export function createDefaultWithdrawalData(): WithdrawalFormData {
     paypalPayoutMethod: 'ESPECE',
     paypalPayoutTarget: '',
     paypalPayoutBank: '',
-    paypalSendRate: 650,
+    paypalSendRate: getSendRate(),
     commissionManual: false,
     manualCommissionEur: 3,
     commissionReason: '',
     payoutCurrency: 'EUR',
-    exchangeRate: 660,
+    exchangeRate: getWithdrawalRate(),
     note: '',
     showSignaturesAndStamp: true,
     adjustmentType: 'NONE',
@@ -192,7 +193,7 @@ function computeWithdrawalTotals(data: WithdrawalFormData): ComputedWithdrawalTo
     // Montant à payer après commission retrait PayPal (6 €/100 €)
     const basePayableEur = Math.max(0, Number((grossEur - commissionEur).toFixed(2)));
     const sendRate =
-      Number.isFinite(data.paypalSendRate) && data.paypalSendRate > 0 ? data.paypalSendRate : 650;
+      Number.isFinite(data.paypalSendRate) && data.paypalSendRate > 0 ? data.paypalSendRate : getSendRate();
 
     let payoutSendTranches = 0;
     let payoutSendCommEur = 0;
@@ -246,7 +247,7 @@ function computeWithdrawalTotals(data: WithdrawalFormData): ComputedWithdrawalTo
   }
 
   const rate =
-    Number.isFinite(data.exchangeRate) && data.exchangeRate > 0 ? data.exchangeRate : 660;
+    Number.isFinite(data.exchangeRate) && data.exchangeRate > 0 ? data.exchangeRate : getWithdrawalRate();
   const grossFcfa =
     data.mmInputCurrency === 'EUR'
       ? Math.round((Number.isFinite(data.amountInputEur) && (data.amountInputEur ?? 0) > 0 ? data.amountInputEur! : 0) * rate)
@@ -621,7 +622,7 @@ export class MobileMoneyWithdrawalController {
       : this.data.mmOperator;
     const currency = (order.currency_sent || '').toUpperCase();
     const amount = Number(order.amount_sent) || 0;
-    const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+    const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : getWithdrawalRate();
     this.data = {
       ...createDefaultWithdrawalData(),
       operatorName: this.data.operatorName,
@@ -647,8 +648,8 @@ export class MobileMoneyWithdrawalController {
 
   public render(): void {
     const inputCls =
-      'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none';
-    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
+      'w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none';
+    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1';
 
     const isPaypal = this.data.withdrawalSource === 'paypal';
     const isPaypalMm = isPaypal && this.data.paypalPayoutMethod === 'MOBILE_MONEY';
@@ -658,24 +659,24 @@ export class MobileMoneyWithdrawalController {
     this.container.innerHTML = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <!-- Formulaire Retrait Mobile Money & PayPal -->
-        <section class="lg:col-span-6 space-y-4 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-5 shadow-xl">
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#C59A4A]/20 pb-3">
+        <section class="lg:col-span-6 space-y-4 bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-5 shadow-xl">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#C4A46A]/20 pb-3">
             <div>
-              <h2 class="text-base font-extrabold text-[#C59A4A]">
+              <h2 class="text-base font-extrabold text-[#C4A46A]">
                 ${isPaypal ? '💳 Facturier · Retrait PayPal' : '📲 Facturier · Retrait Mobile Money'}
               </h2>
-              <p class="text-xs text-[#E8D8B8]/70">
+              <p class="text-xs text-[#B5AD9F]">
                 ${isPaypal ? 'Réception PayPal & remise en Espèces, Iris, Virement ou Mobile Money' : 'Reçu de caisse pour retrait MTN, Orange, Wave, Moov, Airtel'}
               </p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <span id="wd-header-num" class="px-2.5 py-1 rounded bg-[#120E0C] border border-[#C59A4A]/40 text-xs font-mono font-bold text-[#C59A4A]">
+              <span id="wd-header-num" class="px-2.5 py-1 rounded bg-[#100E0B] border border-[#C4A46A]/40 text-xs font-mono font-bold text-[#C4A46A]">
                 ${escapeHtml(this.receiptNumber)}
               </span>
-              <button type="button" id="wd-btn-refresh" class="px-2.5 py-1 rounded-lg border border-[#C59A4A]/50 text-[#E8D8B8] text-xs font-bold hover:bg-[#C59A4A]/15 cursor-pointer" title="Actualiser les données et compteurs">
+              <button type="button" id="wd-btn-refresh" class="px-2.5 py-1 rounded-lg border border-[#C4A46A]/50 text-[#F3EEE4] text-xs font-bold hover:bg-[#C4A46A]/15 cursor-pointer" title="Actualiser les données et compteurs">
                 ↻ Actualiser
               </button>
-              <button type="button" id="wd-btn-new" class="px-3 py-1 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold hover:bg-[#d8ad5d] cursor-pointer">
+              <button type="button" id="wd-btn-new" class="px-3 py-1 rounded-lg bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold hover:bg-[#D4B67A] cursor-pointer">
                 + Nouveau
               </button>
             </div>
@@ -687,15 +688,15 @@ export class MobileMoneyWithdrawalController {
             <div class="grid grid-cols-2 gap-2">
               <button type="button" data-wd-source="mobile_money" class="py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
                 !isPaypal
-                  ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A]'
-                  : 'bg-[#120E0C] text-[#E8D8B8] border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+                  ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A]'
+                  : 'bg-[#100E0B] text-[#F3EEE4] border-[#C4A46A]/30 hover:border-[#C4A46A]/70'
               }">
                 📲 Retrait Mobile Money
               </button>
               <button type="button" data-wd-source="paypal" class="py-2 px-3 rounded-xl border text-xs font-extrabold cursor-pointer transition-all ${
                 isPaypal
-                  ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A]'
-                  : 'bg-[#120E0C] text-[#E8D8B8] border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+                  ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A]'
+                  : 'bg-[#100E0B] text-[#F3EEE4] border-[#C4A46A]/30 hover:border-[#C4A46A]/70'
               }">
                 💳 Retrait PayPal
               </button>
@@ -723,11 +724,11 @@ export class MobileMoneyWithdrawalController {
             <input id="wd-service" type="text" value="${escapeHtml(this.data.executingService)}" class="${inputCls}" />
           </div>
 
-          <div class="${!isPaypal || isPaypalMm ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
+          <div class="${!isPaypal || isPaypalMm ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C4A46A]/20 pt-3">
             <div>
               <label for="wd-mm-operator" class="${labelCls}">Opérateur Mobile Money *</label>
               <div class="flex items-center gap-2">
-                <img id="wd-op-logo" src="${this.assets.operatorLogos[this.data.mmOperator] ?? this.assets.logoDataUrl}" alt="${escapeHtml(this.data.mmOperator)}" class="w-9 h-9 rounded-lg object-contain bg-white border border-[#C59A4A]/50 p-1 shrink-0" />
+                <img id="wd-op-logo" src="${this.assets.operatorLogos[this.data.mmOperator] ?? this.assets.logoDataUrl}" alt="${escapeHtml(this.data.mmOperator)}" class="w-9 h-9 rounded-lg object-contain bg-white border border-[#C4A46A]/50 p-1 shrink-0" />
                 <select id="wd-mm-operator" class="${inputCls}">
                   ${MM_OPERATORS.map((op) => `<option value="${op}" ${this.data.mmOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
                 </select>
@@ -744,7 +745,7 @@ export class MobileMoneyWithdrawalController {
             </div>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C4A46A]/20 pt-3">
             <div>
               <label for="wd-client-name" class="${labelCls}">Nom complet du client *</label>
               <input id="wd-client-name" type="text" value="${escapeHtml(this.data.clientName)}" placeholder="Ex: Jean Mballa" class="${inputCls}" />
@@ -769,7 +770,7 @@ export class MobileMoneyWithdrawalController {
           ${
             isPaypal
               ? `
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C59A4A]/20 pt-3">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 border-t border-[#C4A46A]/20 pt-3">
               <div>
                 <label for="wd-pp-amount-eur" class="${labelCls}">Montant PayPal reçu (€) *</label>
                 <input id="wd-pp-amount-eur" type="number" min="1" step="0.5" value="${this.data.amountPaypalEur}" class="${inputCls} font-bold text-base" />
@@ -830,7 +831,7 @@ export class MobileMoneyWithdrawalController {
             </div>
           </div>
 
-          <div class="${isPaypal ? 'hidden' : ''} grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-[#C59A4A]/20 pt-3">
+          <div class="${isPaypal ? 'hidden' : ''} grid grid-cols-1 sm:grid-cols-3 gap-3 border-t border-[#C4A46A]/20 pt-3">
             <div>
               <label for="wd-mm-input-currency" class="${labelCls}">Devise reçue</label>
               <select id="wd-mm-input-currency" class="${inputCls}">
@@ -852,8 +853,8 @@ export class MobileMoneyWithdrawalController {
 
           <div class="pt-1">
             <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-              <input id="wd-fees-included" type="checkbox" ${this.data.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
-              <span class="text-xs font-semibold text-amber-300">
+              <input id="wd-fees-included" type="checkbox" ${this.data.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A]" />
+              <span class="text-xs font-semibold text-[#D0894A]">
                 Frais inclus dans le total reçu (${isPaypal ? '106 € → 6 €' : '103 € → 3 € · 515 € → 15 € · 1030 € → 30 €'})
               </span>
             </label>
@@ -863,19 +864,19 @@ export class MobileMoneyWithdrawalController {
             <div class="${isPaypal ? 'hidden' : ''}">
               <label for="wd-payout-currency" class="${labelCls}">Devise remise au client</label>
               <select id="wd-payout-currency" class="${inputCls}">
-                <option value="EUR" ${this.data.payoutCurrency === 'EUR' ? 'selected' : ''}>EUR (€) — Taux accueil 660 FCFA</option>
+                <option value="EUR" ${this.data.payoutCurrency === 'EUR' ? 'selected' : ''}>EUR (€) — Taux accueil ${getWithdrawalRate()} FCFA</option>
                 <option value="FCFA" ${this.data.payoutCurrency === 'FCFA' ? 'selected' : ''}>FCFA (Cash / Local)</option>
               </select>
             </div>
             <div class="flex items-end pb-1.5">
               <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-                <input id="wd-comm-manual" type="checkbox" ${this.data.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
-                <span class="text-xs font-semibold text-[#E8D8B8]">Commission personnalisée</span>
+                <input id="wd-comm-manual" type="checkbox" ${this.data.commissionManual ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A]" />
+                <span class="text-xs font-semibold text-[#F3EEE4]">Commission personnalisée</span>
               </label>
             </div>
           </div>
 
-          <div id="wd-comm-manual-box" class="${this.data.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
+          <div id="wd-comm-manual-box" class="${this.data.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#100E0B] p-3 rounded-xl border border-[#D0894A]/35">
             <div>
               <label for="wd-comm-eur" class="${labelCls}">Commission (€)</label>
               <input id="wd-comm-eur" type="number" min="0" step="0.5" value="${this.data.manualCommissionEur}" class="${inputCls}" />
@@ -892,17 +893,17 @@ export class MobileMoneyWithdrawalController {
           </div>
 
           <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input id="wd-show-signatures" type="checkbox" ${this.data.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
-            <span class="text-xs font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+            <input id="wd-show-signatures" type="checkbox" ${this.data.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A]" />
+            <span class="text-xs font-semibold text-[#F3EEE4]">Afficher les signatures et le cachet</span>
           </label>
 
           <!-- Comptabilité interne directe (jamais imprimée sur le reçu) -->
-          <div class="border-t border-[#C59A4A]/20 pt-3 space-y-2.5 bg-[#120E0C]/70 p-3 rounded-xl border border-[#C59A4A]/25">
+          <div class="border-t border-[#C4A46A]/20 pt-3 space-y-2.5 bg-[#100E0B]/70 p-3 rounded-xl border border-[#C4A46A]/25">
             <div class="flex items-center justify-between">
-              <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+              <span class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">
                 📊 Comptabilité interne (Marge / Perte / Bonus / Erreur)
               </span>
-              <span class="text-[10px] text-zinc-400">Jamais affiché sur le reçu</span>
+              <span class="text-[10px] text-[#B5AD9F]">Jamais affiché sur le reçu</span>
             </div>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
@@ -937,16 +938,16 @@ export class MobileMoneyWithdrawalController {
         <section class="lg:col-span-6 space-y-4">
           <div id="wd-summary-slot"></div>
 
-          <div class="bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-4 space-y-2.5">
-            <button type="button" id="wd-btn-save" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg cursor-pointer">
+          <div class="bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-4 space-y-2.5">
+            <button type="button" id="wd-btn-save" class="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#C4A46A] to-[#D4B67A] hover:brightness-110 text-[#100E0B] font-extrabold text-sm shadow-lg cursor-pointer">
               💾 Sauvegarder le retrait (Supabase)
             </button>
 
             <div class="grid grid-cols-2 gap-2.5">
-              <button type="button" id="wd-btn-save-json" class="py-2.5 px-3 rounded-xl border border-[#C59A4A]/50 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="wd-btn-save-json" class="py-2.5 px-3 rounded-xl border border-[#C4A46A]/50 hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-bold text-xs sm:text-sm cursor-pointer">
                 📥 Sauvegarder en JSON
               </button>
-              <label class="py-2.5 px-3 rounded-xl border border-white/20 hover:bg-white/10 text-[#E8D8B8] font-bold text-xs sm:text-sm cursor-pointer text-center">
+              <label class="py-2.5 px-3 rounded-xl border border-[#4A4338] hover:bg-[#F3EEE4]/10 text-[#F3EEE4] font-bold text-xs sm:text-sm cursor-pointer text-center">
                 📂 Ouvrir un JSON
                 <input type="file" id="wd-input-load-json" accept="application/json" class="hidden" />
               </label>
@@ -957,22 +958,22 @@ export class MobileMoneyWithdrawalController {
             </button>
 
             <div class="grid grid-cols-3 gap-2">
-              <button type="button" id="wd-export-png" class="py-2.5 px-3 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="wd-export-png" class="py-2.5 px-3 rounded-xl bg-[#C4A46A] hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm cursor-pointer">
                 🖼️ PNG (HD)
               </button>
-              <button type="button" id="wd-export-jpg" class="py-2.5 px-3 rounded-xl bg-[#C59A4A]/85 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="wd-export-jpg" class="py-2.5 px-3 rounded-xl bg-[#C4A46A]/85 hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm cursor-pointer">
                 🖼️ JPG
               </button>
-              <button type="button" id="wd-export-webp" class="py-2.5 px-3 rounded-xl bg-[#C59A4A]/70 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm cursor-pointer">
+              <button type="button" id="wd-export-webp" class="py-2.5 px-3 rounded-xl bg-[#C4A46A]/70 hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm cursor-pointer">
                 🖼️ WebP
               </button>
             </div>
 
             <div class="grid grid-cols-2 gap-2.5">
-              <button type="button" id="wd-export-pdf" class="py-2.5 px-3 rounded-xl border border-[#C59A4A]/60 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm cursor-pointer">
+              <button type="button" id="wd-export-pdf" class="py-2.5 px-3 rounded-xl border border-[#C4A46A]/60 hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-bold text-sm cursor-pointer">
                 📄 Télécharger PDF
               </button>
-              <button type="button" id="wd-copy-img" class="py-2.5 px-3 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm cursor-pointer">
+              <button type="button" id="wd-copy-img" class="py-2.5 px-3 rounded-xl border border-[#4A4338] hover:bg-[#F3EEE4]/10 text-[#F3EEE4] font-semibold text-sm cursor-pointer">
                 📋 Copier l’image
               </button>
             </div>
@@ -980,12 +981,12 @@ export class MobileMoneyWithdrawalController {
 
           <!-- Aperçu responsive -->
           <div class="flex flex-col items-center w-full">
-            <div class="text-xs font-semibold uppercase tracking-widest text-[#E8D8B8]/70 mb-2">
+            <div class="text-xs font-semibold uppercase tracking-widest text-[#B5AD9F] mb-2">
               Aperçu reçu Retrait Mobile Money
             </div>
             <label class="inline-flex items-center gap-2 mb-2 cursor-pointer select-none">
-              <input id="wd-show-signatures-preview" type="checkbox" ${this.data.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A]" />
-              <span class="text-xs font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+              <input id="wd-show-signatures-preview" type="checkbox" ${this.data.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A]" />
+              <span class="text-xs font-semibold text-[#F3EEE4]">Afficher les signatures et le cachet</span>
             </label>
             <div id="wd-responsive-viewport" class="w-full flex justify-center overflow-hidden pb-4">
               <div id="wd-scale-wrapper" style="transform-origin: top center;">
@@ -1107,7 +1108,7 @@ export class MobileMoneyWithdrawalController {
     bind('#wd-mm-input-currency', (v) => {
       const cur = v === 'EUR' ? 'EUR' : 'FCFA';
       this.data.mmInputCurrency = cur;
-      const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+      const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : getWithdrawalRate();
       const amtEl = this.container.querySelector<HTMLInputElement>('#wd-amount-fcfa');
       const lbl = this.container.querySelector<HTMLLabelElement>('label[for="wd-amount-fcfa"]');
       if (lbl) lbl.textContent = `Montant reçu (${cur === 'EUR' ? '€' : 'FCFA'}) *`;
@@ -1131,7 +1132,7 @@ export class MobileMoneyWithdrawalController {
       const raw = Number.parseFloat(v) || 0;
       if (this.data.mmInputCurrency === 'EUR') {
         this.data.amountInputEur = raw;
-        const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+        const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : getWithdrawalRate();
         this.data.amountWithdrawnFcfa = Math.round(raw * rate);
       } else {
         this.data.amountWithdrawnFcfa = raw;
@@ -1157,13 +1158,13 @@ export class MobileMoneyWithdrawalController {
     bind('#wd-adj-reason', (v) => {
       this.data.adjustmentReason = v;
     });
-    bind('#wd-rate', (v) => (this.data.exchangeRate = Number.parseFloat(v) || 660));
+    bind('#wd-rate', (v) => (this.data.exchangeRate = Number.parseFloat(v) || getWithdrawalRate()));
     bind('#wd-payout-currency', (v) => (this.data.payoutCurrency = v as WithdrawalPayoutCurrency));
     bind('#wd-pp-sender', (v) => (this.data.paypalSenderId = v));
     bind('#wd-pp-amount-eur', (v) => (this.data.amountPaypalEur = Number.parseFloat(v) || 0));
     bind('#wd-pp-target', (v) => (this.data.paypalPayoutTarget = v));
     bind('#wd-pp-bank', (v) => (this.data.paypalPayoutBank = v));
-    bind('#wd-pp-send-rate', (v) => (this.data.paypalSendRate = Number.parseFloat(v) || 650));
+    bind('#wd-pp-send-rate', (v) => (this.data.paypalSendRate = Number.parseFloat(v) || getSendRate()));
 
     const ppMethodSel = this.container.querySelector<HTMLSelectElement>('#wd-pp-payout-method');
     ppMethodSel?.addEventListener('change', () => {
@@ -1494,45 +1495,45 @@ export class MobileMoneyWithdrawalController {
     if (summarySlot) {
       summarySlot.innerHTML = isPaypal
         ? `
-        <div class="rounded-xl border border-[#C59A4A]/40 bg-[#1F1A16] p-4 text-[#E8D8B8] shadow-lg">
-          <div class="flex items-center justify-between border-b border-[#C59A4A]/30 pb-2 mb-2.5">
-            <span class="text-xs font-bold tracking-widest uppercase text-[#C59A4A]">Récapitulatif Retrait PayPal</span>
-            <span class="text-xs text-[#E8D8B8]/70">${escapeHtml(PAYPAL_PAYOUT_LABELS[this.data.paypalPayoutMethod])}</span>
+        <div class="rounded-xl border border-[#C4A46A]/40 bg-[#1A1713] p-4 text-[#F3EEE4] shadow-lg">
+          <div class="flex items-center justify-between border-b border-[#C4A46A]/30 pb-2 mb-2.5">
+            <span class="text-xs font-bold tracking-widest uppercase text-[#C4A46A]">Récapitulatif Retrait PayPal</span>
+            <span class="text-xs text-[#B5AD9F]">${escapeHtml(PAYPAL_PAYOUT_LABELS[this.data.paypalPayoutMethod])}</span>
           </div>
           <dl class="space-y-1.5 text-sm">
             <div class="flex justify-between">
-              <dt class="text-[#E8D8B8]/75">Montant PayPal reçu</dt>
-              <dd class="font-semibold text-white tabular-nums">${totals.grossEur.toFixed(2)} €</dd>
+              <dt class="text-[#B5AD9F]">Montant PayPal reçu</dt>
+              <dd class="font-semibold text-[#F3EEE4] tabular-nums">${totals.grossEur.toFixed(2)} €</dd>
             </div>
             <div class="flex justify-between">
-              <dt class="text-[#E8D8B8]/75">Commission Retrait PayPal (6 € / 100 €)</dt>
-              <dd class="font-semibold text-amber-300 tabular-nums">${totals.tranches} × 6 € = ${totals.commissionEur.toFixed(2)} €</dd>
+              <dt class="text-[#B5AD9F]">Commission Retrait PayPal (6 € / 100 €)</dt>
+              <dd class="font-semibold text-[#D0894A] tabular-nums">${totals.tranches} × 6 € = ${totals.commissionEur.toFixed(2)} €</dd>
             </div>
             <div class="flex justify-between">
-              <dt class="text-[#E8D8B8]/75">Montant à payer (base)</dt>
-              <dd class="font-semibold text-white tabular-nums">${totals.basePayableEur.toFixed(2)} €</dd>
+              <dt class="text-[#B5AD9F]">Montant à payer (base)</dt>
+              <dd class="font-semibold text-[#F3EEE4] tabular-nums">${totals.basePayableEur.toFixed(2)} €</dd>
             </div>
             ${
               totals.payoutSendCommEur > 0
                 ? `
               <div class="flex justify-between">
-                <dt class="text-[#E8D8B8]/75">${
+                <dt class="text-[#B5AD9F]">${
                   this.data.paypalPayoutMethod === 'VIREMENT'
                     ? 'Frais envoi Virement (5 € / 100 € sur base)'
                     : 'Frais envoi Mobile Money (3 € / 100 € sur base)'
                 }</dt>
-                <dd class="font-semibold text-amber-300 tabular-nums">${totals.payoutSendTranches} tr. = ${totals.payoutSendCommEur.toFixed(2)} €</dd>
+                <dd class="font-semibold text-[#D0894A] tabular-nums">${totals.payoutSendTranches} tr. = ${totals.payoutSendCommEur.toFixed(2)} €</dd>
               </div>
-              <div class="flex justify-between text-xs text-zinc-400">
+              <div class="flex justify-between text-xs text-[#B5AD9F]">
                 <dt>Total commissions</dt>
-                <dd class="font-bold text-amber-200 tabular-nums">${totals.totalCommissionEur.toFixed(2)} €</dd>
+                <dd class="font-bold text-[#D0894A] tabular-nums">${totals.totalCommissionEur.toFixed(2)} €</dd>
               </div>
             `
                 : ''
             }
-            <div class="border-t border-dashed border-[#C59A4A]/35 pt-2 flex justify-between items-baseline">
-              <dt class="font-semibold text-[#E8D8B8]">Net remis au client</dt>
-              <dd class="text-lg font-extrabold text-emerald-400 tabular-nums">
+            <div class="border-t border-dashed border-[#C4A46A]/35 pt-2 flex justify-between items-baseline">
+              <dt class="font-semibold text-[#F3EEE4]">Net remis au client</dt>
+              <dd class="text-lg font-extrabold text-[#8EAA88] tabular-nums">
                 ${
                   this.data.paypalPayoutMethod === 'MOBILE_MONEY'
                     ? `${totals.netFcfa.toLocaleString('fr-FR')} FCFA (${totals.netEur.toFixed(2)} €)`
@@ -1544,27 +1545,27 @@ export class MobileMoneyWithdrawalController {
         </div>
       `
         : `
-        <div class="rounded-xl border border-[#C59A4A]/40 bg-[#1F1A16] p-4 text-[#E8D8B8] shadow-lg">
-          <div class="flex items-center justify-between border-b border-[#C59A4A]/30 pb-2 mb-2.5">
-            <span class="text-xs font-bold tracking-widest uppercase text-[#C59A4A]">Récapitulatif Retrait</span>
-            <span class="text-xs text-[#E8D8B8]/70">${escapeHtml(this.data.mmOperator)}</span>
+        <div class="rounded-xl border border-[#C4A46A]/40 bg-[#1A1713] p-4 text-[#F3EEE4] shadow-lg">
+          <div class="flex items-center justify-between border-b border-[#C4A46A]/30 pb-2 mb-2.5">
+            <span class="text-xs font-bold tracking-widest uppercase text-[#C4A46A]">Récapitulatif Retrait</span>
+            <span class="text-xs text-[#B5AD9F]">${escapeHtml(this.data.mmOperator)}</span>
           </div>
           <dl class="space-y-1.5 text-sm">
             <div class="flex justify-between">
-              <dt class="text-[#E8D8B8]/75">Montant retiré (FCFA)</dt>
-              <dd class="font-semibold text-white tabular-nums">${totals.grossFcfa.toLocaleString('fr-FR')} FCFA</dd>
+              <dt class="text-[#B5AD9F]">Montant retiré (FCFA)</dt>
+              <dd class="font-semibold text-[#F3EEE4] tabular-nums">${totals.grossFcfa.toLocaleString('fr-FR')} FCFA</dd>
             </div>
             <div class="flex justify-between">
-              <dt class="text-[#E8D8B8]/75">Équivalent brut (${totals.rate} FCFA = 1 €)</dt>
-              <dd class="font-semibold text-white tabular-nums">${totals.grossEur.toFixed(2)} €</dd>
+              <dt class="text-[#B5AD9F]">Équivalent brut (${totals.rate} FCFA = 1 €)</dt>
+              <dd class="font-semibold text-[#F3EEE4] tabular-nums">${totals.grossEur.toFixed(2)} €</dd>
             </div>
             <div class="flex justify-between">
-              <dt class="text-[#E8D8B8]/75">Commission (3 € / tranche de 100 €)</dt>
-              <dd class="font-semibold text-amber-300 tabular-nums">${totals.tranches} × 3 € = ${totals.commissionEur.toFixed(2)} €</dd>
+              <dt class="text-[#B5AD9F]">Commission (3 € / tranche de 100 €)</dt>
+              <dd class="font-semibold text-[#D0894A] tabular-nums">${totals.tranches} × 3 € = ${totals.commissionEur.toFixed(2)} €</dd>
             </div>
-            <div class="border-t border-dashed border-[#C59A4A]/35 pt-2 flex justify-between items-baseline">
-              <dt class="font-semibold text-[#E8D8B8]">Net remis (arrondi inf.)</dt>
-              <dd class="text-lg font-extrabold text-emerald-400 tabular-nums">
+            <div class="border-t border-dashed border-[#C4A46A]/35 pt-2 flex justify-between items-baseline">
+              <dt class="font-semibold text-[#F3EEE4]">Net remis (arrondi inf.)</dt>
+              <dd class="text-lg font-extrabold text-[#8EAA88] tabular-nums">
                 ${
                   this.data.payoutCurrency === 'EUR'
                     ? `${totals.netEur.toLocaleString('fr-FR')} €`

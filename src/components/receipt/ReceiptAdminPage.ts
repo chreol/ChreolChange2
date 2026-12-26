@@ -10,7 +10,7 @@ import type {
   SavedReceiptRecord,
   SupabaseReceiptRow,
 } from '@/types/receipt';
-import { calculateCommission, DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
+import { calculateCommission, currentExchangeRateFcfa } from '@/services/receiptCommission';
 import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import {
   clearChannelDraft,
@@ -84,6 +84,12 @@ import {
   renderDashboardOverviewTab,
   type OverviewDetailKey,
 } from '@/components/receipt/DashboardOverviewTab';
+import type { DashboardDayContext } from '@/components/receipt/DashboardDayTools';
+import {
+  bootDailyRates,
+  getDailyRates,
+  saveDailyRates,
+} from '@/services/dailyRates';
 import {
   exportDashboardAsImage,
   exportReportCsv,
@@ -346,8 +352,20 @@ export class ReceiptAdminPage {
     this.loadContactListPrefs();
   }
 
+  private dashboardDayContext(): DashboardDayContext {
+    return {
+      orders: this.clientOrders,
+      baumeOrders: this.baumeOrders,
+      messages: this.clientMessages,
+      receipts: this.history,
+      rates: getDailyRates(),
+      periodFilter: this.periodFilter,
+    };
+  }
+
   public async mount(): Promise<void> {
     this.assets = await loadReceiptInlineAssets();
+    await bootDailyRates();
     await this.refreshSupabaseData();
     await this.loadContactDirectory();
     await this.loadLoyaltyCardCount();
@@ -520,8 +538,8 @@ export class ReceiptAdminPage {
       variant === 'error'
         ? 'bg-red-950/95 border-red-500 text-red-200'
         : variant === 'info'
-          ? 'bg-[#1F1A16]/95 border-[#C59A4A] text-[#E8D8B8]'
-          : 'bg-emerald-950/95 border-emerald-500 text-emerald-200';
+          ? 'bg-[#1A1713]/95 border-[#C4A46A] text-[#F3EEE4]'
+          : 'bg-[#1A1713]/95 border-[#8EAA88] text-[#8EAA88]';
     el.className = `fixed bottom-5 right-5 z-[70] px-4 py-3 rounded-xl border shadow-2xl text-sm font-semibold transition-all ${colors}`;
     el.textContent = message;
     el.classList.remove('hidden');
@@ -584,25 +602,25 @@ export class ReceiptAdminPage {
     return `
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
-            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total factures</div>
-            <div class="text-lg font-extrabold text-white tabular-nums">${this.stats.totalFactures}</div>
+          <div class="rounded-xl border border-[#C4A46A]/25 bg-[#1A1713] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#B5AD9F]">Total factures</div>
+            <div class="text-lg font-extrabold text-[#F3EEE4] tabular-nums">${this.stats.totalFactures}</div>
           </div>
-          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
-            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total du jour</div>
-            <div class="text-lg font-extrabold text-[#C59A4A] tabular-nums">${this.stats.todayCount}</div>
+          <div class="rounded-xl border border-[#C4A46A]/25 bg-[#1A1713] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#B5AD9F]">Total du jour</div>
+            <div class="text-lg font-extrabold text-[#C4A46A] tabular-nums">${this.stats.todayCount}</div>
           </div>
-          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
-            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total envoyées</div>
-            <div class="text-lg font-extrabold text-emerald-400 tabular-nums">${this.stats.totalEnvoyees}</div>
+          <div class="rounded-xl border border-[#C4A46A]/25 bg-[#1A1713] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#B5AD9F]">Total envoyées</div>
+            <div class="text-lg font-extrabold text-[#8EAA88] tabular-nums">${this.stats.totalEnvoyees}</div>
           </div>
-          <div class="rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
-            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total Email (Brevo)</div>
-            <div class="text-lg font-extrabold text-blue-300 tabular-nums">${this.stats.totalEmailEnvoyes}</div>
+          <div class="rounded-xl border border-[#C4A46A]/25 bg-[#1A1713] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#B5AD9F]">Total Email (Brevo)</div>
+            <div class="text-lg font-extrabold text-[#B5AD9F] tabular-nums">${this.stats.totalEmailEnvoyes}</div>
           </div>
-          <div class="col-span-2 sm:col-span-1 rounded-xl border border-[#C59A4A]/25 bg-[#1F1A16] px-3.5 py-2.5">
-            <div class="text-[11px] uppercase tracking-wider text-[#E8D8B8]/65">Total Telegram</div>
-            <div class="text-lg font-extrabold text-sky-300 tabular-nums">${this.stats.totalTelegramEnvoyes}</div>
+          <div class="col-span-2 sm:col-span-1 rounded-xl border border-[#C4A46A]/25 bg-[#1A1713] px-3.5 py-2.5">
+            <div class="text-[11px] uppercase tracking-wider text-[#B5AD9F]">Total Telegram</div>
+            <div class="text-lg font-extrabold text-[#B5AD9F] tabular-nums">${this.stats.totalTelegramEnvoyes}</div>
           </div>
         </div>
         ${
@@ -611,7 +629,7 @@ export class ReceiptAdminPage {
             : `<div class="mt-2 flex flex-wrap gap-2">${this.freshNotices
                 .map(
                   (notice) =>
-                    `<button type="button" data-notice-open="${notice.key}" class="inline-flex items-center gap-1.5 rounded-full border border-[#C59A4A]/60 bg-[#C59A4A]/15 px-2.5 py-1 text-[11px] font-bold text-[#E8D8B8] cursor-pointer hover:bg-[#C59A4A]/30"><span class="w-2 h-2 rounded-full bg-[#C59A4A]"></span>${notice.label}</button>`
+                    `<button type="button" data-notice-open="${notice.key}" class="inline-flex items-center gap-1.5 rounded-full border border-[#C4A46A]/60 bg-[#C4A46A]/15 px-2.5 py-1 text-[11px] font-bold text-[#F3EEE4] cursor-pointer hover:bg-[#C4A46A]/30"><span class="w-2 h-2 rounded-full bg-[#C4A46A]"></span>${notice.label}</button>`
                 )
                 .join('')}</div>`
         }
@@ -658,7 +676,7 @@ export class ReceiptAdminPage {
     const count = counts.get(key) ?? 0;
     const dayNumber = key.slice(8);
     return `<button type="button" data-heatmap-day="${key}" title="${key} · ${count} opération(s)" class="w-7 h-7 rounded-[4px] text-[10px] font-bold cursor-pointer ${extraClass} ${
-      count > 0 ? 'bg-[#C59A4A] text-[#171310]' : 'bg-[#27272A] text-zinc-400'
+      count > 0 ? 'bg-[#C4A46A] text-[#100E0B]' : 'bg-[#4A4338] text-[#B5AD9F]'
     }">${dayNumber}</button>`;
   }
 
@@ -695,22 +713,22 @@ export class ReceiptAdminPage {
     });
     return `
       <div id="heatmap-day-popup" class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-        <div class="w-full max-w-lg rounded-2xl border border-[#C59A4A]/40 bg-[#171310] p-5 space-y-3 shadow-2xl">
+        <div class="w-full max-w-lg rounded-2xl border border-[#C4A46A]/40 bg-[#1A1713] p-5 space-y-3 shadow-2xl">
           <div class="flex items-start justify-between gap-3">
             <div>
-              <h2 class="text-base font-extrabold text-white">${label}</h2>
-              <p class="text-xs text-[#E8D8B8]/75">${rows.length} opération(s) · ${total.toFixed(2)} € · commissions ${commission.toFixed(2)} €</p>
+              <h2 class="text-base font-extrabold text-[#F3EEE4]">${label}</h2>
+              <p class="text-xs text-[#B5AD9F]">${rows.length} opération(s) · ${total.toFixed(2)} € · commissions ${commission.toFixed(2)} €</p>
             </div>
-            <button type="button" id="heatmap-day-close" class="px-2.5 py-1 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer">Fermer</button>
+            <button type="button" id="heatmap-day-close" class="px-2.5 py-1 rounded-lg border border-[#4A4338] text-xs text-[#B5AD9F] cursor-pointer">Fermer</button>
           </div>
           ${
             rows.length === 0
-              ? '<p class="text-sm text-zinc-400">Aucune opération enregistrée ce jour.</p>'
+              ? '<p class="text-sm text-[#B5AD9F]">Aucune opération enregistrée ce jour.</p>'
               : `<div class="max-h-72 overflow-y-auto space-y-2">${rows
                   .map(
-                    (row) => `<div class="rounded-xl border border-[#27272A] bg-[#0B0B0D] px-3 py-2 text-xs text-zinc-200">
+                    (row) => `<div class="rounded-xl border border-[#4A4338] bg-[#100E0B] px-3 py-2 text-xs text-[#F3EEE4]">
                       <div class="flex justify-between gap-2"><strong>${row.receipt_number}</strong><span>${Number(row.amount_eur || 0).toFixed(2)} €</span></div>
-                      <div class="text-zinc-400">${row.sender_name || 'Sans nom'} · ${row.sender_phone || '—'} · ${row.status}</div>
+                      <div class="text-[#B5AD9F]">${row.sender_name || 'Sans nom'} · ${row.sender_phone || '—'} · ${row.status}</div>
                     </div>`
                   )
                   .join('')}</div>`
@@ -778,25 +796,25 @@ export class ReceiptAdminPage {
     return `
       <div class="invoice-progress ${compact ? 'invoice-progress-compact' : ''}">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-[#C59A4A]">Facture ${percent}%</span>
-          <span class="text-[11px] font-semibold text-zinc-300">${done}/${items.length}</span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-[#C4A46A]">Facture ${percent}%</span>
+          <span class="text-[11px] font-semibold text-[#B5AD9F]">${done}/${items.length}</span>
         </div>
-        <div class="mt-1.5 h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-          <div class="h-full rounded-full ${percent === 100 ? 'bg-emerald-400' : 'bg-red-400'}" style="width:${percent}%"></div>
+        <div class="mt-1.5 h-1.5 rounded-full bg-[#4A4338] overflow-hidden">
+          <div class="h-full rounded-full ${percent === 100 ? 'bg-[#8EAA88]' : 'bg-[#D0894A]'}" style="width:${percent}%"></div>
         </div>
         <ul class="mt-2 space-y-1 ${compact ? 'flex flex-wrap gap-1 space-y-0' : ''}">
           ${items
             .map(
               (item) => `<li class="${compact ? 'inline-flex' : 'flex'} items-center gap-1.5 text-[11px] font-semibold ${
-                item.done ? 'text-emerald-400' : 'text-red-400'
+                item.done ? 'text-[#8EAA88]' : 'text-[#D0894A]'
               }">${item.done ? '✓' : '•'} ${item.label}</li>`
             )
             .join('')}
         </ul>
         ${
           missing.length
-            ? `<p class="mt-1.5 text-[11px] text-red-300">À remplir : ${missing.map((item) => item.label).join(', ')}.</p>`
-            : `<p class="mt-1.5 text-[11px] text-emerald-300">Toutes les cases obligatoires sont remplies.</p>`
+            ? `<p class="mt-1.5 text-[11px] text-[#D0894A]">À remplir : ${missing.map((item) => item.label).join(', ')}.</p>`
+            : `<p class="mt-1.5 text-[11px] text-[#8EAA88]">Toutes les cases obligatoires sont remplies.</p>`
         }
       </div>
     `;
@@ -859,16 +877,16 @@ export class ReceiptAdminPage {
       fidelite: 'Fidélité',
     };
     const badges: Partial<Record<AdminTab, string>> = {
-      orders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold" data-side-badge="orders">${this.clientOrders.length + this.baumeOrders.length}</span>`,
-      clients: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="clients">${this.clientProfiles.length}</span>`,
-      senders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="senders">${this.contactSenders.length}</span>`,
-      beneficiaries: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="beneficiaries">${this.contactBeneficiaries.length}</span>`,
-      history: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-200 text-[10px] font-bold" data-side-badge="history">${this.history.length}</span>`,
+      orders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#D0894A]/20 text-[#D0894A] text-[10px] font-bold" data-side-badge="orders">${this.clientOrders.length + this.baumeOrders.length}</span>`,
+      clients: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C4A46A]/20 text-[#C4A46A] text-[10px] font-bold" data-side-badge="clients">${this.clientProfiles.length}</span>`,
+      senders: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C4A46A]/20 text-[#C4A46A] text-[10px] font-bold" data-side-badge="senders">${this.contactSenders.length}</span>`,
+      beneficiaries: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C4A46A]/20 text-[#C4A46A] text-[10px] font-bold" data-side-badge="beneficiaries">${this.contactBeneficiaries.length}</span>`,
+      history: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#4A4338] text-[#F3EEE4] text-[10px] font-bold" data-side-badge="history">${this.history.length}</span>`,
       messages:
         unread > 0
-          ? `<span class="admin-side-badge px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold shadow" data-side-badge="messages">${unread}</span>`
-          : `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[10px] font-bold" data-side-badge="messages">0</span>`,
-      fidelite: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C59A4A]/20 text-[#C59A4A] text-[10px] font-bold" data-side-badge="fidelite">${this.loyaltyCardCount}</span>`,
+          ? `<span class="admin-side-badge px-1.5 py-0.5 rounded-full bg-[#D0894A] text-[#100E0B] text-[10px] font-extrabold shadow" data-side-badge="messages">${unread}</span>`
+          : `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#4A4338] text-[#B5AD9F] text-[10px] font-bold" data-side-badge="messages">0</span>`,
+      fidelite: `<span class="admin-side-badge px-1.5 py-0.5 rounded bg-[#C4A46A]/20 text-[#C4A46A] text-[10px] font-bold" data-side-badge="fidelite">${this.loyaltyCardCount}</span>`,
     };
     return `<button type="button" data-admin-tab="${tab}" class="${sideItemCls(tab)}" title="${labels[tab]}"><span class="admin-side-icon">${icons[tab]}</span><span class="admin-side-text">${labels[tab]}</span>${badges[tab] ?? ''}</button>`;
   }
@@ -887,7 +905,7 @@ export class ReceiptAdminPage {
       withdrawal: 'Retraits MM',
       b2b: 'B2B',
       history: `Historique (${this.history.length})`,
-      messages: `Messagerie ${unread > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-red-500 text-white text-[10px] font-extrabold">${unread}</span>` : ''}`,
+      messages: `Messagerie ${unread > 0 ? `<span class="ml-1 px-1.5 py-0.5 rounded-full bg-[#D0894A] text-[#100E0B] text-[10px] font-extrabold">${unread}</span>` : ''}`,
       settings: 'Paramètres',
       fidelite: `Fidélité (${this.loyaltyCardCount})`,
     };
@@ -975,22 +993,22 @@ export class ReceiptAdminPage {
   private renderShell(): void {
     this.captureFactAccOpen();
     const inputCls =
-      'w-full rounded-lg border border-[#C59A4A]/35 bg-[#120E0C] px-3 py-2 text-sm text-white placeholder-[#E8D8B8]/40 focus:border-[#C59A4A] focus:outline-none focus:ring-1 focus:ring-[#C59A4A]';
-    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1';
+      'w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none focus:ring-1 focus:ring-[#C4A46A]';
+    const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1';
     const isSupaReady = Boolean(getSupabaseClient(this.settings));
 
     const sideItemCls = (tab: AdminTab) =>
       `shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
         this.activeTab === tab
-          ? 'bg-white text-[#0B0B0D] shadow'
-          : 'text-zinc-300 hover:bg-white/5 hover:text-white'
+          ? 'bg-[#C4A46A] text-[#100E0B] shadow'
+          : 'text-[#B5AD9F] hover:bg-[#F3EEE4]/5 hover:text-[#F3EEE4]'
       }`;
 
     const topTabCls = (tab: AdminTab) =>
       `relative z-10 px-3.5 py-1.5 my-1 rounded-full text-xs sm:text-sm font-semibold transition-colors duration-200 cursor-pointer whitespace-nowrap ${
         this.activeTab === tab
-          ? 'text-[#FDE68A]'
-          : 'text-zinc-400 hover:text-zinc-200'
+          ? 'text-[#C4A46A]'
+          : 'text-[#B5AD9F] hover:text-[#F3EEE4]'
       }`;
 
     const viewAnimCls = (tab: AdminTab) =>
@@ -1035,7 +1053,7 @@ export class ReceiptAdminPage {
       },
       withdrawal: {
         title: 'Retrait Mobile Money (CFA → EUR)',
-        subtitle: 'Logique page d’accueil : taux 660 FCFA = 1 €, commission 3 € / tranche de 100 €.',
+        subtitle: `Logique page d’accueil : taux ${getDailyRates().withdrawalRateFcfa} FCFA = 1 €, commission 3 € / tranche de 100 €.`,
       },
       b2b: {
         title: 'Facturier B2B Corporate',
@@ -1059,21 +1077,21 @@ export class ReceiptAdminPage {
     const collapsed = this.sidebarCollapsed;
     const invoiceTab = this.activeTab === 'facturier' || this.activeTab === 'sorties' || this.activeTab === 'withdrawal' || this.activeTab === 'b2b';
     this.root.innerHTML = `
-      <div class="min-h-screen bg-[#0B0B0D] text-zinc-100 flex flex-col lg:flex-row ${collapsed ? 'admin-sidebar-collapsed' : ''}">
+      <div class="min-h-screen bg-[#100E0B] text-[#F3EEE4] flex flex-col lg:flex-row ${collapsed ? 'admin-sidebar-collapsed' : ''}">
         <!-- Sidebar gauche : suit l'écran et se réduit d'un clic -->
-        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[3.6rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#27272A] bg-[#0B0B0D] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
+        <aside class="admin-sidebar w-full ${collapsed ? 'lg:w-[3.6rem]' : 'lg:w-64'} shrink-0 border-b lg:border-b-0 lg:border-r border-[#4A4338] bg-[#100E0B] p-3 lg:p-4 flex flex-col justify-between gap-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto">
           <div class="space-y-5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex items-center gap-2.5 min-w-0">
-                <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#171310] border border-[#C59A4A]/50 p-0.5 shrink-0" />
-                <span class="admin-side-label text-sm sm:text-base font-extrabold tracking-tight text-white">
+                <img src="${this.assets?.logoDataUrl ?? ''}" alt="CHREOL" class="w-7 h-7 rounded-md object-contain bg-[#1A1713] border border-[#C4A46A]/50 p-0.5 shrink-0" />
+                <span class="admin-side-label text-sm sm:text-base font-extrabold tracking-tight text-[#F3EEE4]">
                   <span class="hidden lg:inline">CHREOL EMPIRE TRANSFERT</span>
                   <span class="lg:hidden">CHREOL</span>
                 </span>
               </div>
               <div class="flex items-center gap-1">
-                <button type="button" id="btn-collapse-sidebar" class="admin-collapse-btn min-w-9 h-9 px-2.5 rounded-lg border-2 border-[#C59A4A] bg-[#C59A4A] text-[#171310] text-base font-extrabold hover:bg-[#d8ad5d] cursor-pointer" title="Réduire le menu" aria-label="Réduire le menu">${collapsed ? '»' : '«'}</button>
-                <a href="index.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#27272A] text-zinc-400 hover:text-white hover:border-zinc-500 transition-colors">
+                <button type="button" id="btn-collapse-sidebar" class="admin-collapse-btn min-w-9 h-9 px-2.5 rounded-lg border-2 border-[#C4A46A] bg-[#C4A46A] text-[#100E0B] text-base font-extrabold hover:bg-[#D4B67A] cursor-pointer" title="Réduire le menu" aria-label="Réduire le menu">${collapsed ? '»' : '«'}</button>
+                <a href="index.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#4A4338] text-[#B5AD9F] hover:text-[#F3EEE4] hover:border-[#C4A46A] transition-colors">
                   Site ↗
                 </a>
               </div>
@@ -1086,11 +1104,11 @@ export class ReceiptAdminPage {
             ${
               this.adminLayout.locked
                 ? ''
-                : '<p class="admin-side-label text-[11px] text-[#C59A4A]">Glissez un onglet ou une poignée pour organiser, puis verrouillez.</p>'
+                : '<p class="admin-side-label text-[11px] text-[#C4A46A]">Glissez un onglet ou une poignée pour organiser, puis verrouillez.</p>'
             }
             ${
               invoiceTab
-                ? `<div id="sidebar-progress" class="admin-side-label hidden lg:block rounded-xl border border-[#27272A] bg-[#121214] p-3">
+                ? `<div id="sidebar-progress" class="admin-side-label hidden lg:block rounded-xl border border-[#4A4338] bg-[#1A1713] p-3">
               ${this.renderFillProgress()}
             </div>`
                 : ''
@@ -1098,24 +1116,24 @@ export class ReceiptAdminPage {
           </div>
 
           <!-- Widget activité + Paramètres & Déconnexion (desktop) -->
-          <div class="flex flex-col gap-3 pt-3 lg:pt-4 lg:border-t lg:border-[#27272A]">
+          <div class="flex flex-col gap-3 pt-3 lg:pt-4 lg:border-t lg:border-[#4A4338]">
             <div class="admin-side-activity space-y-2">
-              <div class="heatmap-range text-[11px] text-zinc-500">
+              <div class="heatmap-range text-[11px] text-[#B5AD9F]">
                 ${this.heatmapEndOffset === 0 ? 'Activité des 21 derniers jours' : `Activité · ${this.heatmapWindow().keys[0]} → ${this.heatmapWindow().keys[20]}`}
               </div>
               <div id="sidebar-heatmap" class="heatmap-full grid grid-cols-7 gap-1.5 w-fit touch-pan-y">
                 ${this.renderSidebarHeatmap()}
               </div>
               ${this.renderHeatmapTodayOnly()}
-              <p class="heatmap-hint text-[10px] text-zinc-500">Glissez le calendrier pour changer de jours.</p>
+              <p class="heatmap-hint text-[10px] text-[#B5AD9F]">Glissez le calendrier pour changer de jours.</p>
             </div>
 
-            <div class="hidden lg:block space-y-1 pt-2 border-t border-[#27272A]">
+            <div class="hidden lg:block space-y-1 pt-2 border-t border-[#4A4338]">
               <button type="button" data-admin-tab="settings" class="admin-side-settings ${sideItemCls('settings')}" title="Paramètres">
                 <span class="admin-side-icon">⚙️</span>
                 <span class="admin-side-text">Paramètres</span>
               </button>
-              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-zinc-400 hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer" title="Se déconnecter">
+              <button type="button" id="btn-admin-logout" class="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold text-[#B5AD9F] hover:text-red-300 hover:bg-red-500/10 transition-colors cursor-pointer" title="Se déconnecter">
                 <span class="admin-side-icon">🚪</span>
                 <span class="admin-side-text">Se déconnecter</span>
               </button>
@@ -1124,47 +1142,47 @@ export class ReceiptAdminPage {
         </aside>
 
         <!-- Zone principale -->
-        <div class="flex-1 min-w-0 bg-[#0F0F12] ${invoiceTab ? 'pb-28' : 'pb-12'}">
+        <div class="flex-1 min-w-0 bg-[#100E0B] ${invoiceTab ? 'pb-28' : 'pb-12'}">
           <!-- En-tête principal -->
-          <header class="border-b border-[#27272A] bg-[#0F0F12]/95 backdrop-blur sticky top-0 z-30">
+          <header class="border-b border-[#4A4338] bg-[#100E0B]/95 backdrop-blur sticky top-0 z-30">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div class="admin-title-mask">
-                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-white tracking-tight">${
+                  <h1 class="${this.animateTabTransition ? 'admin-title-roll ' : ''}text-lg sm:text-xl font-extrabold text-[#F3EEE4] tracking-tight">${
                     this.activeTab === 'overview'
                       ? '<span class="hidden lg:inline">PANNEAU D’ADMINISTRATION GLOBALE</span><span class="lg:hidden">PANNEAU</span>'
                       : currentMeta.title
                   }</h1>
                 </div>
-                <p class="text-xs text-zinc-400">${currentMeta.subtitle}</p>
+                <p class="text-xs text-[#B5AD9F]">${currentMeta.subtitle}</p>
               </div>
 
               <div class="flex flex-wrap items-center gap-2">
-                <button type="button" id="btn-global-refresh" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 bg-[#C59A4A]/15 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/25 transition-colors cursor-pointer" title="Actualiser les données Supabase">
+                <button type="button" id="btn-global-refresh" class="px-3 py-1.5 rounded-lg border border-[#C4A46A]/50 bg-[#C4A46A]/15 text-xs font-bold text-[#F3EEE4] hover:bg-[#C4A46A]/25 transition-colors cursor-pointer" title="Actualiser les données Supabase">
                   ↻ Actualiser
                 </button>
-                <button type="button" id="btn-layout-lock" class="px-3 py-1.5 rounded-lg border border-[#C59A4A]/50 text-xs font-bold text-[#E8D8B8] hover:bg-[#C59A4A]/15 transition-colors cursor-pointer">
+                <button type="button" id="btn-layout-lock" class="px-3 py-1.5 rounded-lg border border-[#C4A46A]/50 text-xs font-bold text-[#F3EEE4] hover:bg-[#C4A46A]/15 transition-colors cursor-pointer">
                   ${this.adminLayout.locked ? 'Déverrouiller' : 'Verrouiller'}
                 </button>
                 ${
                   this.adminLayout.locked
                     ? ''
-                    : '<button type="button" id="btn-layout-reset" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer">Ordre d’origine</button>'
+                    : '<button type="button" id="btn-layout-reset" class="px-3 py-1.5 rounded-lg border border-[#4A4338] text-xs font-semibold text-[#B5AD9F] hover:bg-[#F3EEE4]/5 transition-colors cursor-pointer">Ordre d’origine</button>'
                 }
                 ${
                   invoiceTab
-                    ? `<span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#18181D] border border-[#27272A] text-xs font-mono font-bold text-[#C59A4A]">
+                    ? `<span id="header-receipt-num" class="px-3 py-1.5 rounded-lg bg-[#1A1713] border border-[#4A4338] text-xs font-mono font-bold text-[#C4A46A]">
                   ${escapeAttr(this.receiptNumber)}
                 </span>
-                <button type="button" id="btn-new-receipt" class="px-3.5 py-1.5 rounded-lg bg-white text-[#0B0B0D] text-xs font-extrabold hover:bg-zinc-200 transition-colors cursor-pointer">
+                <button type="button" id="btn-new-receipt" class="px-3.5 py-1.5 rounded-lg bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold hover:bg-[#D4B67A] transition-colors cursor-pointer">
                   + Nouveau reçu
                 </button>
-                <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#27272A] text-xs font-semibold text-zinc-300 hover:bg-white/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
+                <button type="button" id="btn-reset-counter" class="px-3 py-1.5 rounded-lg border border-[#4A4338] text-xs font-semibold text-[#B5AD9F] hover:bg-[#F3EEE4]/5 transition-colors cursor-pointer" title="Remettre le compteur du jour à 0001">
                   ↺ 0001
                 </button>`
                     : ''
                 }
-                <button type="button" data-admin-tab="settings" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#27272A] text-xs text-zinc-300 cursor-pointer" title="Paramètres">
+                <button type="button" data-admin-tab="settings" class="lg:hidden px-2.5 py-1.5 rounded-lg border border-[#4A4338] text-xs text-[#B5AD9F] cursor-pointer" title="Paramètres">
                   ⚙️
                 </button>
                 <button type="button" data-admin-logout class="lg:hidden px-2.5 py-1.5 rounded-lg border border-red-500/40 text-xs text-red-300 cursor-pointer" title="Se déconnecter">
@@ -1185,7 +1203,7 @@ export class ReceiptAdminPage {
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" data-admin-panel="overview" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails], this.overviewPeriodOpen)}
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails], this.overviewPeriodOpen, this.dashboardDayContext())}
           </section>
 
           <!-- Onglet Commandes Clients -->
@@ -1245,7 +1263,7 @@ export class ReceiptAdminPage {
         <!-- Onglet 1 : Facturier -->
         <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' || this.activeTab === 'sorties' ? viewAnimCls(this.activeTab) : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
-          <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
+          <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
             <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
             <summary class="fact-acc-summary">1. Opération</summary>
             <div class="fact-acc-body space-y-3">
@@ -1349,13 +1367,13 @@ export class ReceiptAdminPage {
                   <label for="field-amount" class="${labelCls}">
                     ${this.isSortiesMode() ? 'Montant de la sortie' : 'Montant total reçu'} (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
                   </label>
-                  <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
+                  <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || currentExchangeRateFcfa()))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
                   <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
               </div>
               <label class="inline-flex items-center gap-2 cursor-pointer select-none">
-                <input id="field-fees-included" type="checkbox" ${this.form.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
-                <span class="text-xs font-semibold text-amber-300">
+                <input id="field-fees-included" type="checkbox" ${this.form.feesIncludedMode ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A] focus:ring-[#C4A46A]" />
+                <span class="text-xs font-semibold text-[#D0894A]">
                   Frais inclus dans le total reçu (103 € → 3 € · 515 € → 15 € · 1030 € → 30 €)
                 </span>
               </label>
@@ -1392,7 +1410,7 @@ export class ReceiptAdminPage {
                 <div>
                   <label for="field-mm-operator" class="${labelCls}">Opérateur Mobile Money *</label>
                   <div class="flex items-center gap-2">
-                    <img id="mm-operator-logo-preview" src="${this.assets?.operatorLogos[this.form.mmOperator] ?? ''}" alt="${escapeAttr(this.form.mmOperator)}" class="w-9 h-9 rounded-lg object-contain bg-white border border-[#C59A4A]/50 p-1 shrink-0" />
+                    <img id="mm-operator-logo-preview" src="${this.assets?.operatorLogos[this.form.mmOperator] ?? ''}" alt="${escapeAttr(this.form.mmOperator)}" class="w-9 h-9 rounded-lg object-contain bg-white border border-[#C4A46A]/50 p-1 shrink-0" />
                     <select id="field-mm-operator" class="${inputCls}">
                       ${MM_OPERATORS.map((op) => `<option value="${op}" ${this.form.mmOperator === op ? 'selected' : ''}>${op}</option>`).join('')}
                     </select>
@@ -1468,7 +1486,7 @@ export class ReceiptAdminPage {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
-                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
+                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || currentExchangeRateFcfa()}" class="${inputCls}" />
                   <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
                 <div>
@@ -1478,13 +1496,13 @@ export class ReceiptAdminPage {
               </div>
               ${
                 this.isSortiesMode()
-                  ? '<p class="text-xs text-[#E8D8B8]/80">Aucune commission sur une sortie. Le montant est prélevé sur le total des commissions, qui peut passer en négatif.</p>'
+                  ? '<p class="text-xs text-[#B5AD9F]">Aucune commission sur une sortie. Le montant est prélevé sur le total des commissions, qui peut passer en négatif.</p>'
                   : `<label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
-                <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
-                <span class="text-sm font-semibold text-[#E8D8B8]">Commission personnalisée (surcharge manuelle)</span>
+                <input id="field-comm-manual" type="checkbox" ${this.form.commissionManual ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A] focus:ring-[#C4A46A]" />
+                <span class="text-sm font-semibold text-[#F3EEE4]">Commission personnalisée (surcharge manuelle)</span>
               </label>`
               }
-              <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#120E0C] p-3 rounded-xl border border-amber-500/35">
+              <div id="custom-commission-box" class="${this.form.commissionManual ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#100E0B] p-3 rounded-xl border border-[#D0894A]/35">
                 <div>
                   <label for="field-comm-value" class="${labelCls}">Commission (€) *</label>
                   <input id="field-comm-value" type="number" min="0" step="0.5" value="${this.form.manualCommissionEur}" class="${inputCls}" />
@@ -1517,8 +1535,8 @@ export class ReceiptAdminPage {
                 </div>
               </div>
               <label class="inline-flex items-center gap-2.5 cursor-pointer select-none">
-                <input id="field-show-signatures" type="checkbox" ${this.form.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
-                <span class="text-sm font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+                <input id="field-show-signatures" type="checkbox" ${this.form.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A] focus:ring-[#C4A46A]" />
+                <span class="text-sm font-semibold text-[#F3EEE4]">Afficher les signatures et le cachet</span>
               </label>
             </div>
             </details>
@@ -1527,8 +1545,8 @@ export class ReceiptAdminPage {
             <summary class="fact-acc-summary">7. Comptabilité</summary>
             <div class="fact-acc-body space-y-3">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">Marge / Perte / Bonus / Erreur</span>
-                <span class="text-[10px] text-zinc-400">Jamais affiché sur le reçu</span>
+                <span class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">Marge / Perte / Bonus / Erreur</span>
+                <span class="text-[10px] text-[#B5AD9F]">Jamais affiché sur le reçu</span>
               </div>
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
@@ -1559,31 +1577,31 @@ export class ReceiptAdminPage {
             <div id="commission-card-slot"></div>
 
             <!-- Boutons d'action (menu déroulant replié par défaut pour remonter l'aperçu de la facture) -->
-            <details class="group bg-[#1F1A16] border border-[#C59A4A]/30 rounded-2xl overflow-hidden">
-              <summary class="flex items-center justify-between gap-3 px-4 py-3.5 cursor-pointer select-none list-none hover:bg-white/[0.03] transition-colors">
-                <span class="text-xs font-bold uppercase tracking-widest text-[#C59A4A]">
+            <details class="group bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl overflow-hidden">
+              <summary class="flex items-center justify-between gap-3 px-4 py-3.5 cursor-pointer select-none list-none hover:bg-[#F3EEE4]/5 transition-colors">
+                <span class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">
                   Enregistrement Supabase, Envoi &amp; Exportation
                 </span>
-                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400">
+                <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#B5AD9F]">
                   <span>Actions</span>
-                  <svg class="w-4 h-4 text-[#C59A4A] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+                  <svg class="w-4 h-4 text-[#C4A46A] transition-transform duration-200 group-open:rotate-180" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
                 </span>
               </summary>
-              <div class="px-4 pb-4 pt-1 space-y-3 border-t border-[#C59A4A]/20">
+              <div class="px-4 pb-4 pt-1 space-y-3 border-t border-[#C4A46A]/20">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2">
-                <button type="button" id="btn-save-dispatch" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C59A4A] to-[#e0b869] hover:brightness-110 text-[#171310] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
+                <button type="button" id="btn-save-dispatch" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-gradient-to-r from-[#C4A46A] to-[#D4B67A] hover:brightness-110 text-[#100E0B] font-extrabold text-sm shadow-lg transition-all cursor-pointer">
                   ☁️ Sauvegarder &amp; Envoyer (Email / Telegram)
                 </button>
-                <button type="button" id="btn-save-only" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-[#C59A4A] hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-extrabold text-sm transition-all cursor-pointer">
+                <button type="button" id="btn-save-only" class="w-full flex items-center justify-center gap-2 py-3 px-4 rounded-xl border border-[#C4A46A] hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-extrabold text-sm transition-all cursor-pointer">
                   💾 Sauvegarder uniquement
                 </button>
               </div>
 
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                <button type="button" id="btn-save-receipt-json" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C59A4A]/50 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
+                <button type="button" id="btn-save-receipt-json" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C4A46A]/50 hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-bold text-sm transition-all cursor-pointer">
                   📥 Sauvegarder en JSON
                 </button>
-                <label class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/20 hover:bg-white/10 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
+                <label class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#4A4338] hover:bg-[#F3EEE4]/10 text-[#F3EEE4] font-bold text-sm transition-all cursor-pointer">
                   📂 Ouvrir un JSON
                   <input type="file" id="input-load-receipt-json" accept="application/json" class="hidden" />
                 </label>
@@ -1591,20 +1609,20 @@ export class ReceiptAdminPage {
                   📲 Partager sur WhatsApp
                 </button>
                 <div class="sm:col-span-2 grid grid-cols-3 gap-2">
-                  <button type="button" id="btn-export-png" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                  <button type="button" id="btn-export-png" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C4A46A] hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm transition-all cursor-pointer">
                     🖼️ PNG (HD)
                   </button>
-                  <button type="button" id="btn-export-jpg" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C59A4A]/85 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                  <button type="button" id="btn-export-jpg" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C4A46A]/85 hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm transition-all cursor-pointer">
                     🖼️ JPG
                   </button>
-                  <button type="button" id="btn-export-webp" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C59A4A]/70 hover:bg-[#d8ad5d] text-[#171310] font-bold text-xs sm:text-sm transition-all cursor-pointer">
+                  <button type="button" id="btn-export-webp" class="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-[#C4A46A]/70 hover:bg-[#D4B67A] text-[#100E0B] font-bold text-xs sm:text-sm transition-all cursor-pointer">
                     🖼️ WebP
                   </button>
                 </div>
-                <button type="button" id="btn-export-pdf" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C59A4A]/60 hover:bg-[#C59A4A]/15 text-[#E8D8B8] font-bold text-sm transition-all cursor-pointer">
+                <button type="button" id="btn-export-pdf" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#C4A46A]/60 hover:bg-[#C4A46A]/15 text-[#F3EEE4] font-bold text-sm transition-all cursor-pointer">
                   📄 Télécharger PDF
                 </button>
-                <button type="button" id="btn-copy-img" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-white/15 hover:bg-white/10 text-[#E8D8B8] font-semibold text-sm transition-all cursor-pointer">
+                <button type="button" id="btn-copy-img" class="flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl border border-[#4A4338] hover:bg-[#F3EEE4]/10 text-[#F3EEE4] font-semibold text-sm transition-all cursor-pointer">
                   📋 Copier l’image
                 </button>
               </div>
@@ -1613,12 +1631,12 @@ export class ReceiptAdminPage {
 
             <!-- Aperçu en direct (440px natif, responsive sur mobile) -->
             <div class="flex flex-col items-center w-full">
-              <div class="text-xs font-semibold uppercase tracking-widest text-[#E8D8B8]/70 mb-2.5">
+              <div class="text-xs font-semibold uppercase tracking-widest text-[#B5AD9F] mb-2.5">
                 Aperçu officiel en direct
               </div>
               <label class="inline-flex items-center gap-2 mb-2.5 cursor-pointer select-none">
-                <input id="field-show-signatures-preview" type="checkbox" ${this.form.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C59A4A]/50 bg-[#120E0C] text-[#C59A4A] focus:ring-[#C59A4A]" />
-                <span class="text-xs font-semibold text-[#E8D8B8]">Afficher les signatures et le cachet</span>
+                <input id="field-show-signatures-preview" type="checkbox" ${this.form.showSignaturesAndStamp !== false ? 'checked' : ''} class="rounded border-[#C4A46A]/50 bg-[#100E0B] text-[#C4A46A] focus:ring-[#C4A46A]" />
+                <span class="text-xs font-semibold text-[#F3EEE4]">Afficher les signatures et le cachet</span>
               </label>
               <div id="receipt-responsive-viewport" class="w-full flex justify-center overflow-hidden pb-4">
                 <div id="receipt-scale-wrapper" style="transform-origin: top center;">
@@ -1663,7 +1681,7 @@ export class ReceiptAdminPage {
         ${this.renderHeatmapPopup()}
         ${
           invoiceTab
-            ? `<div id="invoice-progress-dock" class="fixed bottom-0 inset-x-0 z-40 border-t border-[#27272A] bg-[#0B0B0D]/95 backdrop-blur px-3 py-2">
+            ? `<div id="invoice-progress-dock" class="fixed bottom-0 inset-x-0 z-40 border-t border-[#4A4338] bg-[#100E0B]/95 backdrop-blur px-3 py-2">
           ${this.renderFillProgress(true)}
         </div>`
             : ''
@@ -2424,9 +2442,57 @@ export class ReceiptAdminPage {
     if (this.activeTab === 'fidelite') void this.refreshLoyaltyAdmin();
   }
 
+  private bindDashboardDayEvents(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-day-queue]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.dayQueue;
+        const id = btn.dataset.dayId;
+        if (!kind || !id) return;
+        if (kind === 'order' || (kind === 'proof' && !id.startsWith('baume:'))) {
+          this.openFreshNotice(`order:${id}`);
+          return;
+        }
+        if (kind === 'baume' || id.startsWith('baume:')) {
+          const baumeId = id.startsWith('baume:') ? id.slice(6) : id;
+          this.openFreshNotice(`baume:${baumeId}`);
+          return;
+        }
+        if (kind === 'proof' && id.startsWith('baume:')) {
+          this.openFreshNotice(`baume:${id.slice(6)}`);
+          return;
+        }
+        if (kind === 'message') {
+          this.openFreshNotice(`message:${id}`);
+          return;
+        }
+        if (kind === 'receipt') {
+          this.openFreshNotice(`receipt:${id}`);
+        }
+      });
+    });
+
+    this.root.querySelector<HTMLFormElement>('#daily-rates-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const sendRate = Number.parseFloat(String(new FormData(form).get('sendRate') ?? ''));
+      const withdrawalRate = Number.parseFloat(String(new FormData(form).get('withdrawalRate') ?? ''));
+      void saveDailyRates({ sendRateFcfa: sendRate, withdrawalRateFcfa: withdrawalRate })
+        .then((result) => {
+          this.showToast(result.message, result.persistedRemote ? 'success' : 'info');
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        })
+        .catch((err: unknown) => {
+          this.showToast(err instanceof Error ? err.message : 'Enregistrement des taux impossible', 'error');
+        });
+    });
+  }
+
   private bindEvents(): void {
     this.bindContactEvents();
     this.bindNoticeBubbles();
+    this.bindDashboardDayEvents();
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       try {
@@ -2588,7 +2654,7 @@ export class ReceiptAdminPage {
     bindInput('#field-input-currency', (el) => {
       const cur = el.value === 'FCFA' ? 'FCFA' : 'EUR';
       this.form.inputCurrency = cur;
-      const rate = this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA;
+      const rate = this.form.exchangeRate || currentExchangeRateFcfa();
       const amountEl = this.root.querySelector<HTMLInputElement>('#field-amount');
       const labelEl = this.root.querySelector<HTMLLabelElement>('label[for="field-amount"]');
       if (labelEl) {
@@ -2613,7 +2679,7 @@ export class ReceiptAdminPage {
       const raw = Number.parseFloat(el.value) || 0;
       this.form.amountInputValue = raw;
       if (this.form.inputCurrency === 'FCFA') {
-        const rate = this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA;
+        const rate = this.form.exchangeRate || currentExchangeRateFcfa();
         this.form.amountEur = Number((raw / rate).toFixed(2));
       } else {
         this.form.amountEur = raw;
@@ -2656,7 +2722,7 @@ export class ReceiptAdminPage {
       this.syncMobileMoneyFromPhone(el.value);
     });
     bindInput('#field-exchange-rate', (el) => {
-      this.form.exchangeRate = Number.parseFloat(el.value) || DEFAULT_EXCHANGE_RATE_FCFA;
+      this.form.exchangeRate = Number.parseFloat(el.value) || currentExchangeRateFcfa();
     });
 
     bindInput('#field-vir-name', (el) => {
@@ -2842,6 +2908,7 @@ export class ReceiptAdminPage {
     this.bindMessagesEvents();
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
+    this.bindDashboardDayEvents();
     this.bindSettingsEvents();
     this.bindDatePickers();
     this.bindHeatmapEvents();
@@ -4289,7 +4356,8 @@ export class ReceiptAdminPage {
           this.periodFilter,
           this.overviewAcctFilter,
           [...this.overviewOpenDetails],
-          this.overviewPeriodOpen
+          this.overviewPeriodOpen,
+          this.dashboardDayContext()
         );
       }
       const histSlot = this.root.querySelector('#history-tab-slot');
@@ -4306,6 +4374,7 @@ export class ReceiptAdminPage {
         this.bindHistoryEvents();
       }
       this.bindPeriodAndReportEvents();
+      this.bindDashboardDayEvents();
       this.bindDatePickers();
     };
 
@@ -5177,8 +5246,8 @@ export class ReceiptAdminPage {
       const isActive = btn.dataset.channel === this.form.channel;
       btn.className = `channel-tab flex items-center justify-center gap-2 py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
         isActive
-          ? 'bg-[#C59A4A] text-[#171310] border-[#C59A4A] shadow'
-          : 'bg-[#120E0C] text-[#E8D8B8]/75 border-[#C59A4A]/30 hover:border-[#C59A4A]/70'
+          ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A] shadow'
+          : 'bg-[#100E0B] text-[#B5AD9F] border-[#C4A46A]/30 hover:border-[#C4A46A]/70'
       }`;
     });
 
