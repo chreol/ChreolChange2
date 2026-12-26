@@ -12,6 +12,22 @@
     @apply bg-slate-50 text-gray-800 antialiased; /* ✅ Utiliser couleurs Tailwind natives */
   }
 
+  body.public-chrome {
+    padding-bottom: 5.75rem;
+  }
+
+  body.public-chrome footer {
+    padding-bottom: 6.5rem;
+  }
+
+  body.near-footer .whatsapp-float,
+  body.near-footer #wa-bubble,
+  body.near-footer .sim-jump-bar {
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
+  }
+
   /* Accessibilité : contour clavier visible et cohérent sur tout le site */
   :where(a, button, summary, input, textarea, select, [tabindex]):focus-visible {
     outline: 2px solid #fbbf24;
@@ -124,12 +140,19 @@ header {
            bg-blue-50 border border-blue-200 text-blue-800 font-semibold;
   }
 
-  /* WhatsApp Float */
+  /* WhatsApp Float — décalé pour laisser le pied de page et les boutons lisibles */
   .whatsapp-float {
-    @apply fixed bottom-6 right-6 z-50 bg-[#25D366] hover:bg-[#20bd5a] 
-           text-white rounded-full p-4 shadow-lg transition-all duration-300 
+    @apply fixed z-40 bg-[#25D366] hover:bg-[#20bd5a]
+           text-white rounded-full p-3.5 shadow-lg transition-all duration-300
            flex items-center justify-center gap-2
            hover:scale-110 active:scale-95;
+    right: 1.15rem;
+    bottom: calc(1.15rem + env(safe-area-inset-bottom, 0px));
+  }
+  .whatsapp-float.is-tucked {
+    opacity: 0;
+    pointer-events: none;
+    visibility: hidden;
   }
 
   /* FAQ */
@@ -170,13 +193,14 @@ header {
   /* ── Bouton or premium ── */
   .btn-gold {
     @apply inline-flex items-center justify-center gap-2
-           text-slate-900 font-extrabold text-sm px-5 py-3 rounded-xl
-           shadow-lg transition-all duration-200 active:scale-95
-           hover:shadow-amber-400/40 hover:shadow-xl;
-    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+           font-extrabold text-sm px-5 py-3 rounded-xl
+           shadow-lg transition-all duration-200 active:scale-95;
+    color: #100E0B;
+    background: #C4A46A;
   }
   .btn-gold:hover {
-    background: linear-gradient(135deg, #fcd34d 0%, #fbbf24 100%);
+    background: #C4A46A;
+    filter: brightness(1.06);
   }
 
   /* ── Toggle Envoi / Retrait ── */
@@ -408,7 +432,7 @@ header {
       linear-gradient(155deg, #040b1e 0%, #081229 45%, #0c1f4a 100%);
   }
   .globe-stage {
-    @apply relative mx-auto mb-8 w-full max-w-[320px] lg:mx-0 lg:max-w-[440px];
+    @apply relative mx-auto mb-8 w-full max-w-[320px] lg:mx-0 lg:max-w-[380px];
   }
   .globe-banner {
     @apply mb-2 rounded-2xl border border-white/15 bg-[#071226]/80 px-3 py-2.5 text-center backdrop-blur;
@@ -682,18 +706,48 @@ header {
   display: flex;
   align-items: center;
   justify-content: center;
-  margin: 0.55rem 1rem 0.7rem;
-  padding: 0.7rem 1rem;
+  margin: 0.4rem 1rem 0.5rem;
+  padding: 0.55rem 1rem;
   border-radius: 0.85rem;
   font-weight: 800;
-  font-size: 0.95rem;
-  color: #0f172a;
-  background: linear-gradient(135deg, #fcd34d, #f59e0b);
+  font-size: 0.9rem;
+  color: #100E0B;
+  background: #C4A46A;
   box-shadow: 0 10px 24px -12px rgba(245, 158, 11, 0.95);
+}
+
+#wa-bubble {
+  position: fixed;
+  right: 1rem;
+  bottom: calc(5.15rem + env(safe-area-inset-bottom, 0px));
+  background: white;
+  border-radius: 16px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
+  padding: 14px 18px 14px 14px;
+  z-index: 39;
+  max-width: 190px;
+  border: 1.5px solid #dcfce7;
+}
+
+@media (max-width: 767px) {
+  #wa-bubble {
+    max-width: 168px;
+    right: 0.75rem;
+    bottom: calc(4.85rem + env(safe-area-inset-bottom, 0px));
+  }
+  .whatsapp-float {
+    right: 0.85rem;
+    bottom: calc(0.85rem + env(safe-area-inset-bottom, 0px));
+    padding: 0.8rem;
+  }
 }
 .sim-cta.is-hidden { display: none !important; }
 @media (min-width: 1280px) {
   .sim-jump-bar { display: none; }
+}
+
+body.scrolled-away .sim-jump-bar {
+  display: none !important;
 }
 
 .terms-check {
@@ -703,9 +757,9 @@ header {
   margin-top: 0.85rem;
   padding: 0.75rem;
   border-radius: 0.85rem;
-  background: #fff;
-  border: 1px solid #fcd34d;
-  color: #1e293b;
+  background: #1A1713;
+  border: 1px solid #4A4338;
+  color: #F3EEE4;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.35;
@@ -954,8 +1008,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   width: min(40rem, 100%);
   max-height: min(86vh, 40rem);
   overflow: auto;
-  background: #fff;
-  color: #0f172a;
+  background: #1A1713;
+  color: #F3EEE4;
   border-radius: 1.25rem;
   padding: 1.25rem 1.25rem 1.5rem;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
@@ -975,7 +1029,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .legal-card p, .legal-card li {
   font-size: 0.92rem;
   line-height: 1.45;
-  color: #334155;
+  color: #B5AD9F;
 }
 .legal-card ul {
   margin: 0.75rem 0 0;
@@ -1007,7 +1061,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   .globe-legend { margin-top: 0.15rem; font-size: 7px; gap: 0.2rem 0.35rem; }
   .globe-controls { margin-top: 0.2rem; gap: 0.2rem; }
   .globe-controls button { width: 1.45rem; height: 1.45rem; font-size: 0.7rem; }
-  .hero-grid { padding-top: 0.75rem; padding-bottom: 0.85rem; gap: 1rem; }
+  .hero-intro { padding-top: 0.7rem; padding-bottom: 0.35rem; }
+  .hero-intro h1 { max-width: none; font-size: 1.85rem; }
+  .hero-grid { padding-top: 0.35rem; padding-bottom: 0.85rem; gap: 1rem; }
   #converter-container .cta-info-banner { margin-bottom: 0.5rem; padding: 0.55rem; }
   #converter-container .amount-card { padding: 0.7rem; border-radius: 1rem; }
   #converter-container .step-label { margin-bottom: 0.4rem; letter-spacing: 0.08em; }

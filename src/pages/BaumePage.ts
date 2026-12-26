@@ -7,8 +7,7 @@ import {
   paymentMethodLabel,
   type AcceptedPaymentMethod,
 } from '@/components/PaymentMethods';
-import francoisImg from '@/../assets/baume-francois.webp';
-import leonImg from '@/../assets/baume-leon.webp';
+import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 import {
   BAUME_DELIVERY_FEE_EUR,
   BAUME_DELIVERY_RADIUS_KM,
@@ -40,8 +39,8 @@ import { validateProofFile } from '@/services/clientOrders';
 import { WhatsAppService } from '@/services/whatsapp';
 
 const BAUME_PHOTOS: Record<BaumeProductId, string> = {
-  francois: francoisImg,
-  leon: leonImg,
+  francois: logoImg,
+  leon: logoImg,
 };
 
 function esc(text: unknown): string {
@@ -95,7 +94,7 @@ export class BaumePage {
       ${Layout.getHeader('baume')}
 
       <main class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 py-10 sm:py-14">
-        <section id="baume-shop" class="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#081229] via-[#0d1c3d] to-[#171310] p-6 sm:p-10 shadow-2xl space-y-6">
+        <section id="baume-shop" class="rounded-3xl border border-[#4A4338] bg-[#1A1713] p-6 sm:p-10 shadow-2xl space-y-6">
           <div>
             <span class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-extrabold tracking-widest uppercase">
               Produits CHREOL EMPIRE
@@ -108,9 +107,9 @@ export class BaumePage {
               <strong class="text-amber-300">uniquement dans un rayon de ${BAUME_DELIVERY_RADIUS_KM} km</strong> autour de Platia Amerikis.
             </p>
             <div class="mt-6 flex flex-wrap gap-3">
-              <span class="px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-bold">5 € · sans commission</span>
-              <span class="px-3 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold">Livraison 2 € · ${BAUME_DELIVERY_RADIUS_KM} km</span>
-              <span class="px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-bold">Retrait Platia Amerikis</span>
+              <span class="px-3 py-1.5 rounded-full bg-[#8EAA88]/15 border border-[#8EAA88]/40 text-[#8EAA88] text-xs font-bold">5 € · sans commission</span>
+              <span class="px-3 py-1.5 rounded-full bg-[#C4A46A]/15 border border-[#C4A46A]/40 text-[#C4A46A] text-xs font-bold">Livraison 2 € · ${BAUME_DELIVERY_RADIUS_KM} km</span>
+              <span class="px-3 py-1.5 rounded-full bg-[#1A1713] border border-[#4A4338] text-[#B5AD9F] text-xs font-bold">Retrait Platia Amerikis</span>
             </div>
           </div>
 
@@ -128,9 +127,9 @@ export class BaumePage {
               (product) => `
               <button type="button" data-baume-product="${product.id}"
                       class="baume-choice-card text-left rounded-3xl border border-amber-400/25 bg-[#050d1f] p-4 sm:p-5 cursor-pointer hover:border-amber-400/60 transition-all">
-                <div class="baume-photo-slot relative aspect-square rounded-2xl overflow-hidden border border-amber-400/20 bg-[#081229]"
+                <div class="baume-photo-slot relative h-36 sm:h-44 rounded-2xl overflow-hidden border border-amber-400/20 bg-[#081229] flex items-center justify-center"
                      data-baume-photo="${product.id}">
-                  <img src="${BAUME_PHOTOS[product.id]}" alt="${product.name}" class="w-full h-full object-cover" />
+                  <img src="${BAUME_PHOTOS[product.id]}" alt="${product.name}" class="w-20 h-20 sm:w-24 sm:h-24 object-contain" />
                 </div>
                 <h2 class="text-xl font-extrabold text-white mt-4">${product.name}</h2>
                 <p class="text-sm text-blue-100/75 mt-1">${BAUME_UNIT_PRICE_EUR} € · sans commission</p>

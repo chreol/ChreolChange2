@@ -1,5 +1,6 @@
 // src/services.ts
 import './styles/main.css';
+import './styles/public-palette.css';
 import { ServicesPage } from '@/pages/Services';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { applyPremiumBackground } from '@/utils/background';

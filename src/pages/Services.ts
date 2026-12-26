@@ -50,7 +50,7 @@ export class ServicesPage {
 
   private render(): void {
     const glassCard =
-      'rounded-3xl border border-amber-400/25 bg-[#081229]/85 backdrop-blur-xl shadow-2xl overflow-hidden';
+      'rounded-3xl border border-[#4A4338] bg-[#1A1713] shadow-2xl overflow-hidden';
 
     this.container.innerHTML = `
       ${Layout.getMarquee()}
@@ -58,27 +58,27 @@ export class ServicesPage {
 
       <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-10 py-10 sm:py-14 space-y-12">
         <!-- Hero Premium -->
-        <section class="relative rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#081229]/95 via-[#0d1c3d]/90 to-[#171310]/95 p-8 sm:p-12 text-center shadow-2xl overflow-hidden">
+        <section class="relative rounded-3xl border border-[#4A4338] bg-[#1A1713] p-8 sm:p-12 text-center shadow-2xl overflow-hidden">
           <div class="relative z-10 max-w-3xl mx-auto space-y-5">
             <span class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-extrabold tracking-widest uppercase">
               🛎 CHREOL EMPIRE · SERVICES PREMIUM
             </span>
             <h1 class="text-3xl sm:text-5xl font-extrabold text-white tracking-tight leading-tight">
               Le change, et les services<br/>
-              <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500">du quotidien, sans friction.</span>
+              <span class="text-[#C4A46A]">du quotidien, sans friction.</span>
             </h1>
             <p class="text-blue-100/85 text-sm sm:text-base max-w-2xl mx-auto leading-relaxed">
               Transferts EUR ↔ FCFA (Mobile Money, PayPal, Virement Bancaire, B2B Corporate), dépôt à Athènes, design de flyers, CV bilingues et réservations — un accompagnement 7j/7.
             </p>
             <div class="flex flex-wrap justify-center gap-3 pt-2">
-              <a href="commande.html" class="px-6 py-3 rounded-xl bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500 text-slate-950 font-extrabold text-sm shadow-lg hover:brightness-105 transition-all">
+              <a href="commande.html" class="px-6 py-3 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-sm shadow-lg hover:brightness-105 transition-all">
                 🛒 Commander maintenant
               </a>
               <a href="b2b.html" class="px-6 py-3 rounded-xl border border-amber-400/45 bg-amber-400/10 text-amber-300 hover:bg-amber-400/20 font-extrabold text-sm transition-all">
                 🏢 Espace B2B Corporate
               </a>
               <button type="button" data-wa-contact data-wa-context="Informations sur les services CHREOL EMPIRE"
-                class="px-6 py-3 rounded-xl bg-[#25D366]/20 border border-[#25D366]/50 text-[#25D366] hover:bg-[#25D366]/30 font-extrabold text-sm transition-all cursor-pointer">
+                class="px-6 py-3 rounded-xl border border-[#C4A46A] bg-transparent text-[#F3EEE4] hover:bg-[#C4A46A]/10 font-extrabold text-sm transition-all cursor-pointer">
                 💬 Assistance WhatsApp
               </button>
             </div>
@@ -103,7 +103,7 @@ export class ServicesPage {
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-white/10">
                 <span class="text-sm font-extrabold text-amber-300">À partir de 10 €</span>
-                <button type="button" data-wa-contact data-wa-context="Commande : Flyers (design)" class="px-3.5 py-2 rounded-xl bg-[#25D366] text-slate-950 text-xs font-extrabold cursor-pointer">
+                <button type="button" data-wa-contact data-wa-context="Commande : Flyers (design)" class="px-3.5 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
                   Commander
                 </button>
               </div>
@@ -119,7 +119,7 @@ export class ServicesPage {
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-white/10">
                 <span class="text-sm font-extrabold text-amber-300">À partir de 10 €</span>
-                <button type="button" data-wa-contact data-wa-context="Commande : rédaction CV professionnel (FR/ENG)" class="px-3.5 py-2 rounded-xl bg-[#25D366] text-slate-950 text-xs font-extrabold cursor-pointer">
+                <button type="button" data-wa-contact data-wa-context="Commande : rédaction CV professionnel (FR/ENG)" class="px-3.5 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
                   Commander
                 </button>
               </div>
@@ -151,7 +151,7 @@ export class ServicesPage {
               </div>
               <div class="flex items-center justify-between pt-2 border-t border-white/10">
                 <span class="text-sm font-extrabold text-amber-300">À partir de 20 €</span>
-                <button type="button" data-wa-contact data-wa-context="Réservation de vol" class="px-3.5 py-2 rounded-xl bg-[#25D366] text-slate-950 text-xs font-extrabold cursor-pointer">
+                <button type="button" data-wa-contact data-wa-context="Réservation de vol" class="px-3.5 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
                   Réserver
                 </button>
               </div>

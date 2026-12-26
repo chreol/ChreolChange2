@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './styles/public-palette.css';
 import { Layout } from '@/components/Layout';
 import { SEOHead } from '@/components/SEOHead';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';

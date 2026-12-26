@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './styles/public-palette.css';
 import { Layout } from '@/components/Layout';
 import { SEOHead } from '@/components/SEOHead';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
@@ -23,7 +24,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
 
-  SEOHead.inject();
+  SEOHead.inject({
+    title: 'Espace client — CHREOL EMPIRE',
+    description: 'Connectez-vous à votre espace client CHREOL EMPIRE pour suivre vos commandes, votre fidélité et votre historique.',
+  });
   applyPremiumBackground(logoImg);
   initWhatsAppContact();
 

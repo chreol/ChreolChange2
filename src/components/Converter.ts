@@ -5,6 +5,7 @@ import { WhatsAppService } from '@/services/whatsapp';
 import { generateUSSDCodes, copyUSSD } from '@/services/ussd';
 import { detectNetwork, isCompletePhone, splitPhone } from '@/services/phone';
 import { enhancePhoneInputs } from '@/components/PhoneField';
+import { mountFormScan } from '@/components/FormScanAssist';
 import {
   formatOrderCreatedBannerHtml,
   mapPaymentToServiceType,
@@ -353,8 +354,8 @@ export class Converter {
 
       <!-- Étape finale — WhatsApp -->
       <button id="whatsapp-btn"
-              class="hidden w-full mt-6 flex items-center justify-center gap-3 py-4 px-6 rounded-2xl text-lg font-extrabold text-white
-                     bg-gradient-to-r from-[#25D366] to-[#1ebe5b] hover:from-[#20bd5a] hover:to-[#17a94f]
+              class="hidden w-full mt-6 flex items-center justify-center gap-3 py-4 px-6 rounded-2xl text-lg font-extrabold text-[#100E0B]
+                     bg-[#C4A46A] hover:brightness-105
                      shadow-xl hover:shadow-2xl transition-all active:scale-[0.98]">
         ${WA_ICON.replace('w-5 h-5', 'w-7 h-7')}
         <span>${isEURToCFA ? 'Soumettre ma demande via WhatsApp' : 'Valider mon retrait sur WhatsApp'}</span>
@@ -488,6 +489,7 @@ export class Converter {
     }
 
     enhancePhoneInputs(this.container);
+    mountFormScan(this.container, this.container.querySelector('.amount-card'));
   }
 
   private cashZoom = 1;

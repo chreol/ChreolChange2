@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './styles/public-palette.css';
 import { Layout } from '@/components/Layout';
 import { SEOHead } from '@/components/SEOHead';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
@@ -17,7 +18,10 @@ document.head.appendChild(fav);
 
 document.addEventListener('DOMContentLoaded', async () => {
   await bootDailyRates();
-  SEOHead.inject();
+  SEOHead.inject({
+    title: 'Passer une commande — CHREOL EMPIRE',
+    description: 'Passez et suivez une commande de transfert EUR/FCFA. Mobile Money, PayPal ou virement. Taux affiché avant paiement.',
+  });
   applyPremiumBackground(logoImg);
   initWhatsAppContact();
 
@@ -41,6 +45,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   const root = document.querySelector<HTMLElement>('#client-portal-root');
   if (root) {
     const portal = new ClientPortal(root, 'order');
-    void portal.mount();
+    void portal.mount().then(() => {
+      const hash = window.location.hash;
+      if (!hash) return;
+      document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 });

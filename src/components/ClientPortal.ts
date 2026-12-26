@@ -39,6 +39,7 @@ import {
 import { directorySetupMessage, importVCards, upsertSender } from '@/services/contactDirectory';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
+import { mountFormScanOnForms } from '@/components/FormScanAssist';
 import { applyNetworkToSelects, bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 import { ClipboardService } from '@/services/clipboard';
 import { AfricaDestination } from '@/components/AfricaDestination';
@@ -81,6 +82,7 @@ declare global {
         id?: {
           initialize: (cfg: {
             client_id: string;
+            locale?: string;
             callback: (res: { credential?: string }) => void;
           }) => void;
           renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
@@ -406,10 +408,10 @@ export class ClientPortal {
       <div class="space-y-5">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Canaux officiels</span>
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Transferts &amp; Paiements Internationaux</h2>
+            <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Commencez ici</span>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Choisissez le service</h2>
           </div>
-          <p class="text-xs font-bold text-amber-300">Choisissez Envoi ou Retrait →</p>
+          <p class="text-xs font-bold text-amber-300">1. Le service · 2. Envoi ou retrait · 3. Vérifiez avant d’envoyer</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -464,7 +466,7 @@ export class ClientPortal {
               <button type="button" data-open-order="PAYPAL:ENVOI" aria-expanded="${paypalActive && this.paypalDir === 'ENVOI' ? 'true' : 'false'}" class="py-2.5 rounded-xl font-extrabold text-xs text-center cursor-pointer transition-colors ${
                 paypalActive && this.paypalDir === 'ENVOI'
                   ? 'bg-blue-50 text-slate-950 ring-2 ring-blue-200'
-                  : 'bg-white text-slate-950 hover:bg-blue-50'
+                  : 'bg-[#C4A46A] text-[#100E0B] hover:brightness-105'
               }">
                 📤 Envoi
               </button>
@@ -569,8 +571,8 @@ export class ClientPortal {
           <p class="text-sm text-blue-100/80 mt-1">
             ${
               this.mode === 'order'
-                ? 'Créez votre commande en 1 minute et suivez son avancement. Le compte client reste dans <a href="client.html" class="text-amber-300 font-bold hover:underline">l’espace client</a>.'
-                : 'Compte, fidélité, historique et récupération. Pour commander, ouvrez <a href="commande.html" class="text-amber-300 font-bold hover:underline">la page commande</a>.'
+                ? 'Commencez par choisir Mobile Money, PayPal ou virement. Vous pourrez relire chaque champ avant l’envoi. Le compte client reste dans <a href="client.html" class="text-amber-300 font-bold hover:underline">l’espace client</a>.'
+                : 'Connectez-vous pour suivre vos commandes. Pour envoyer de l’argent, commencez par <a href="commande.html" class="text-amber-300 font-bold hover:underline">la page commande</a>.'
             }
           </p>
         </div>
@@ -579,8 +581,8 @@ export class ClientPortal {
         ${this.mode === 'account' && this.clientTab !== 'espace' ? this.renderClientExtraTab() : ''}
 
         <div class="${this.mode === 'account' && this.clientTab !== 'espace' ? 'hidden' : ''} grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          <section class="${this.mode === 'order' ? '' : 'hidden'} order-3 lg:order-1 lg:col-span-12 space-y-4">
-            <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <section class="${this.mode === 'order' ? '' : 'hidden'} order-3 lg:order-2 lg:col-span-12 space-y-4">
+            <div id="track-order-panel" class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 class="text-base font-extrabold text-white">🔍 Suivre une commande</h2>
                 <p class="text-xs text-blue-100/75">Entrez votre numéro de commande pour voir son avancement en direct.</p>
@@ -681,7 +683,7 @@ export class ClientPortal {
           </section>
 
           <!-- Passer une commande (2e sur desktop gauche, 2e sur mobile) -->
-          <section class="${this.mode === 'order' ? '' : 'hidden'} order-2 lg:order-2 lg:col-span-12 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
+          <section class="${this.mode === 'order' ? '' : 'hidden'} order-2 lg:order-1 lg:col-span-12 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
             <div class="border-b border-white/10 pb-3">
               <h2 class="text-lg font-extrabold text-white">🛒 Passer une commande</h2>
               <p class="text-xs text-blue-100/75">Renseignez votre email (optionnel) pour recevoir immédiatement le suivi automatique.</p>
@@ -1016,7 +1018,7 @@ export class ClientPortal {
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
                   ${this.loyaltyOrderFields(inputCls, labelCls)}
 
-                  <button type="submit" class="w-full py-3 px-4 rounded-xl bg-white hover:bg-blue-50 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer">
+                  <button type="submit" class="w-full py-3 px-4 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-sm shadow-lg cursor-pointer">
                     ${this.paypalDir === 'ENVOI' ? '💳 Valider Envoi PayPal' : '💳 Valider Retrait PayPal'}
                   </button>
                 </form>
@@ -1173,7 +1175,7 @@ export class ClientPortal {
                     <div>
                       <h2 class="text-lg font-extrabold text-white">👤 Mon Compte Client</h2>
                       <p class="text-xs text-blue-100/75 mt-1">
-                        Connectez-vous avec Google ou créez un compte instantanément (sans email de confirmation) pour garder l'historique de vos commandes.
+                        Connectez-vous avec Google ou créez un compte pour garder l'historique de vos commandes.
                       </p>
                     </div>
 
@@ -1212,12 +1214,12 @@ export class ClientPortal {
                           <div class="grid grid-cols-2 gap-2">
                             <button type="button" data-auth-mode="login" class="py-2 rounded-lg text-xs font-bold border cursor-pointer ${
                               this.authMode === 'login'
-                                ? 'bg-white text-slate-950 border-white'
+                                ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A]'
                                 : 'bg-[#050d1f] text-blue-100 border-white/15'
                             }">Se connecter</button>
                             <button type="button" data-auth-mode="register" class="py-2 rounded-lg text-xs font-bold border cursor-pointer ${
                               this.authMode === 'register'
-                                ? 'bg-white text-slate-950 border-white'
+                                ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A]'
                                 : 'bg-[#050d1f] text-blue-100 border-white/15'
                             }">Créer un compte</button>
                           </div>
@@ -1244,8 +1246,8 @@ export class ClientPortal {
                                   <input id="reg-email" type="email" required placeholder="Email obligatoire pour la carte fidélité *" class="${inputCls}" />
                                   ${this.referralFieldHtml(inputCls)}
                                   <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / Code PIN (4+ car.) *" class="${inputCls}" />
-                                  <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm cursor-pointer">
-                                    ✨ Créer mon compte sans confirmation
+                                  <button type="submit" class="w-full py-2.5 rounded-xl bg-[#C4A46A] hover:brightness-105 text-[#100E0B] font-extrabold text-sm cursor-pointer">
+                                    Créer mon compte
                                   </button>
                                 </form>
                               `
@@ -1511,6 +1513,7 @@ export class ClientPortal {
         try {
           window.google.accounts.id.initialize({
             client_id: GOOGLE_CLIENT_ID,
+            locale: 'fr',
             callback: async (res) => {
               if (!res.credential) {
                 this.setGoogleError('Jeton Google non reçu. Réessayez.');
@@ -1546,9 +1549,10 @@ export class ClientPortal {
           window.google.accounts.id.renderButton(target, {
             theme: 'filled_black',
             size: 'large',
-            text: 'continue_with',
+            text: 'signin_with',
             shape: 'pill',
             width: 300,
+            locale: 'fr',
           });
         } catch (err) {
           this.setGoogleError(
@@ -2128,7 +2132,7 @@ export class ClientPortal {
         this.render();
         this.bindEvents();
         this.showToast(
-          this.loyaltyError || `Compte #${this.profile.member_number ?? 50001} créé sans email de confirmation !`,
+          this.loyaltyError || `Compte #${this.profile.member_number ?? 50001} créé. Vous pouvez suivre vos commandes.`,
           this.loyaltyError ? 'error' : 'success'
         );
       } catch (err) {
@@ -2420,6 +2424,7 @@ export class ClientPortal {
     });
 
     enhancePhoneInputs(this.root);
+    mountFormScanOnForms(this.root);
     if (this.momoDir === 'ENVOI') {
       const form = this.root.querySelector<HTMLFormElement>('#form-envoi-momo');
       if (form) {
@@ -2616,7 +2621,7 @@ export class ClientPortal {
             ${this.referralFieldHtml('w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white')}
             <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / PIN *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
             <input id="reg-wants-email" type="checkbox" class="hidden" checked />
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer">Créer mon compte</button>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-sm cursor-pointer">Créer mon compte</button>
           </form>
         </div>
       `;
@@ -2672,7 +2677,7 @@ export class ClientPortal {
                   }
                   <div class="flex flex-wrap gap-2 pt-3">
                     <button type="button" id="loyalty-download-jpg" class="px-3 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer">Télécharger JPG</button>
-                    <button type="button" id="loyalty-download-pdf" class="px-3 py-2 rounded-xl bg-white text-slate-950 text-xs font-extrabold cursor-pointer">Télécharger PDF</button>
+                    <button type="button" id="loyalty-download-pdf" class="px-3 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">Télécharger PDF</button>
                     <button type="button" id="loyalty-share-ref" class="px-3 py-2 rounded-xl border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer">Partager le code</button>
                   </div>
                 </div>
@@ -2713,7 +2718,7 @@ export class ClientPortal {
           <input id="loyalty-scan-input" type="text" placeholder="CHL-50001 ou contenu du QR" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
           <input id="loyalty-scan-file" type="file" accept="image/*" class="w-full text-xs text-blue-100" />
           <div class="flex flex-wrap gap-2">
-            <button type="submit" class="px-4 py-2 rounded-xl bg-white text-slate-950 font-extrabold text-xs cursor-pointer">Lire la carte</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-xs cursor-pointer">Lire la carte</button>
             <button type="button" id="loyalty-camera-btn" class="px-4 py-2 rounded-xl border border-amber-400/40 text-amber-300 font-extrabold text-xs cursor-pointer">Ouvrir la caméra</button>
             <button type="button" id="loyalty-camera-stop" class="px-4 py-2 rounded-xl border border-red-400/40 text-red-300 font-extrabold text-xs cursor-pointer">Arrêter</button>
           </div>

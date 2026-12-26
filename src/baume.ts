@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './styles/public-palette.css';
 import { BaumePage } from '@/pages/BaumePage';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { applyPremiumBackground } from '@/utils/background';

@@ -1,24 +1,25 @@
 // src/utils/background.ts
 /** Fond « Empire » commun aux 3 pages : bleu nuit profond + logo en filigrane centré. */
 export function applyPremiumBackground(logoSrc: string): void {
+  document.body.classList.add('public-chrome');
   if (document.querySelector('style[data-premium-bg]')) return;
   const style = document.createElement('style');
   style.dataset.premiumBg = '';
   style.textContent = `
-    html { background-color: #050d1f; }
+    html { background-color: #100E0B; }
     body {
       background-image: url("${logoSrc}");
       background-size: 35%;
       background-repeat: no-repeat;
       background-position: center center;
       background-attachment: fixed;
-      background-color: transparent;
+      background-color: #100E0B;
     }
     body::before {
       content: '';
       position: fixed;
       inset: 0;
-      background: rgba(3, 8, 22, 0.87);
+      background: rgba(16, 14, 11, 0.9);
       z-index: -1;
       pointer-events: none;
     }
