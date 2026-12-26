@@ -4,6 +4,7 @@ import { WhatsAppService } from '@/services/whatsapp';
 import { generateUSSDCodes, copyUSSD } from '@/services/ussd';
 import { detectNetwork, isCompletePhone, splitPhone } from '@/services/phone';
 import { enhancePhoneInputs } from '@/components/PhoneField';
+import { mountFormScan } from '@/components/FormScanAssist';
 import {
   formatOrderCreatedBannerHtml,
   mapPaymentToServiceType,
@@ -487,6 +488,7 @@ export class Converter {
     }
 
     enhancePhoneInputs(this.container);
+    mountFormScan(this.container, this.container.querySelector('.amount-card'));
   }
 
   private cashZoom = 1;

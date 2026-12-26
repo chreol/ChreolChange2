@@ -39,6 +39,7 @@
     "oxide.ts": "^1.1.0",
     "qrcode": "^1.5.4",
     "tailwind-merge": "^3.7.3",
+    "tesseract.js": "^5.1.1",
     "three": "^0.187.0",
     "workbox-core": "^7.0.0",
     "workbox-precaching": "^7.0.0",

@@ -414,3 +414,215 @@ body.public-chrome .whatsapp-float {
   background: var(--olive) !important;
   color: var(--ink) !important;
 }
+
+#converter-container,
+#africa-simulator-form,
+#track-order-panel,
+.scan-assist {
+  scroll-margin-top: 5.75rem;
+}
+
+/* Parcours novice : départ clair, champs confortables, focus or sans saut */
+body.public-chrome .start-here {
+  max-width: 46rem;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--velvet);
+}
+body.public-chrome .start-here-kicker {
+  margin: 0;
+  color: var(--gold);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+body.public-chrome .start-here-title {
+  margin: 0.2rem 0 0.7rem;
+  color: var(--ivory);
+  font-size: 1.05rem;
+  font-weight: 800;
+}
+body.public-chrome .start-here-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+}
+@media (min-width: 720px) {
+  body.public-chrome .start-here-grid { grid-template-columns: 1fr 1fr; }
+}
+body.public-chrome .start-here-grid a {
+  display: flex;
+  align-items: center;
+  min-height: 2.7rem;
+  padding: 0.55rem 0.8rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--gold);
+  color: var(--ivory);
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-decoration: none;
+  background: transparent;
+}
+body.public-chrome .start-here-grid a:first-child {
+  background: var(--gold);
+  color: var(--ink);
+}
+
+body.public-chrome .input-field,
+body.public-chrome input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="hidden"]):not(.phone-source),
+body.public-chrome textarea,
+body.public-chrome select {
+  min-height: 2.65rem;
+  padding: 0.55rem 0.8rem;
+  font-size: 1rem !important;
+  line-height: 1.35;
+  border-radius: 0.75rem;
+  border-width: 1px;
+  box-shadow: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+body.public-chrome .amount-input {
+  min-height: 2.2rem;
+  padding: 0;
+  font-size: 1.125rem !important;
+  font-weight: 750;
+  border: 0;
+  box-shadow: none !important;
+}
+body.public-chrome .amount-field {
+  border-width: 1px !important;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+body.public-chrome input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.phone-source):focus,
+body.public-chrome textarea:focus,
+body.public-chrome select:focus,
+body.public-chrome .amount-field:focus-within,
+body.public-chrome .phone-combo:focus-within {
+  outline: none !important;
+  border-color: var(--gold) !important;
+  box-shadow: 0 0 0 3px rgba(196, 164, 106, 0.38) !important;
+}
+body.public-chrome .amount-input:focus,
+body.public-chrome .phone-national:focus,
+body.public-chrome .phone-dial:focus {
+  box-shadow: none !important;
+}
+body.public-chrome :where(input, textarea, select):focus-visible {
+  outline: none;
+  outline-offset: 0;
+}
+
+body.public-chrome input[type="file"] {
+  max-width: 100%;
+  color: var(--sand);
+  font-size: 0.88rem;
+}
+body.public-chrome input[type="file"]::file-selector-button {
+  margin-right: 0.6rem;
+  padding: 0.4rem 0.75rem;
+  border: 1px solid var(--gold);
+  border-radius: 0.65rem;
+  background: transparent;
+  color: var(--ivory);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+body.public-chrome .scan-assist {
+  margin: 0.85rem 0 0.9rem;
+  padding: 0.85rem 0.9rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.9rem;
+  background: var(--ink);
+}
+body.public-chrome .scan-assist-over {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(196, 164, 106, 0.28);
+}
+body.public-chrome .scan-assist-title {
+  margin: 0;
+  color: var(--ivory);
+  font-size: 0.95rem;
+  font-weight: 800;
+}
+body.public-chrome .scan-assist-copy,
+body.public-chrome .scan-status {
+  margin: 0.3rem 0 0.65rem;
+  color: var(--sand);
+  font-size: 0.82rem;
+  line-height: 1.4;
+}
+body.public-chrome .scan-assist-pick {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px solid var(--gold);
+  border-radius: 0.7rem;
+  color: var(--ivory);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+body.public-chrome .scan-assist-pick input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+body.public-chrome .scan-review { margin-top: 0.8rem; }
+body.public-chrome .scan-preview {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 12rem;
+  margin: 0 auto;
+  object-fit: contain;
+  border-radius: 0.7rem;
+  border: 1px solid var(--line);
+  background: var(--ivory);
+}
+body.public-chrome .scan-review-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.5rem;
+  margin-top: 0.7rem;
+}
+@media (min-width: 720px) {
+  body.public-chrome .scan-review-grid { grid-template-columns: 1fr 1fr; }
+}
+body.public-chrome .scan-review-field {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--sand);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+body.public-chrome .scan-review-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+body.public-chrome .scan-apply {
+  min-height: 2.5rem;
+  padding: 0.45rem 0.85rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: var(--gold);
+  color: var(--ink);
+  font-weight: 800;
+  cursor: pointer;
+}
+body.public-chrome .scan-cancel {
+  min-height: 2.5rem;
+  padding: 0.45rem 0.85rem;
+  border: 1px solid var(--gold);
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--ivory);
+  font-weight: 700;
+  cursor: pointer;
+}

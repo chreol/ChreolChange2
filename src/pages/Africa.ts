@@ -5,6 +5,7 @@ import { WhatsAppService } from '@/services/whatsapp';
 import { copyUSSD } from '@/services/ussd';
 import { detectNetwork, isCompletePhone } from '@/services/phone';
 import { enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
+import { mountFormScan } from '@/components/FormScanAssist';
 import { flagImg } from '@/utils/flags';
 import {
   formatOrderCreatedBannerHtml,
@@ -128,7 +129,7 @@ export class AfricaPage {
           <div class="section-head">
             <span class="section-badge badge-gold">FORMULAIRE GUIDÉ · 5 ÉTAPES</span>
             <h2 class="section-title">Votre transfert <em>pas à pas</em></h2>
-            <p class="section-sub">Pays, montant, bénéficiaire, paiement : chaque étape s'ouvre automatiquement.</p>
+            <p class="section-sub">Commencez par le pays. Ensuite le montant, puis le bénéficiaire. Chaque étape s'ouvre ensuite.</p>
           </div>
           <div class="max-w-2xl mx-auto px-4 space-y-4">
 
@@ -313,7 +314,8 @@ export class AfricaPage {
           <div class="max-w-3xl mx-auto px-4 text-center">
             <span class="summary-badge">🌍 14 PAYS DESSERVIS · XOF & XAF</span>
             <h1 class="text-3xl md:text-5xl font-extrabold mb-3 tracking-tight">Un envoi.<br/><span class="text-amber-400">Quatorze pays à l'arrivée.</span></h1>
-            <p class="text-blue-100/90 text-sm md:text-base mb-6">Pays, réseau, montant : cinq étapes, puis le message part sur WhatsApp.</p>
+            <p class="text-blue-100/90 text-sm md:text-base mb-4">Commencez ici : choisissez le pays, puis le montant et le bénéficiaire.</p>
+            <a href="#africa-simulator-form" class="inline-flex items-center justify-center mb-5 px-5 py-2.5 rounded-xl bg-[#C4A46A] text-[#100E0B] text-sm font-extrabold">Choisir le pays</a>
             <div class="flex flex-wrap justify-center gap-3 text-sm">
               <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">💶 1 EUR = 650 FCFA</span>
               <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">⚡ dès 5 min</span>
@@ -412,6 +414,12 @@ export class AfricaPage {
     });
 
     enhancePhoneInputs(this.container);
+    const africaStep2 = this.container.querySelector('#step2');
+    mountFormScan(this.container, africaStep2);
+    const africaScan = this.container.querySelector('.scan-assist');
+    if (africaStep2 && africaScan) {
+      africaStep2.querySelector('.step-head')?.insertAdjacentElement('afterend', africaScan);
+    }
     const phoneInput = this.container.querySelector<HTMLInputElement>('#benef-phone');
     phoneInput?.addEventListener('input', () => this.syncBeneficiaryFromPhone());
 

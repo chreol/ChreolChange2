@@ -51,6 +51,16 @@ document.addEventListener('DOMContentLoaded', () => {
             <span class="trust-badge">🌍 Retrait : 660 FCFA = 1 €</span>
             <span class="trust-badge">📍 Athènes · Yaoundé · Douala</span>
           </div>
+          <div class="start-here mt-5">
+            <p class="start-here-kicker">Commencez ici</p>
+            <p class="start-here-title">Que voulez-vous faire ?</p>
+            <div class="start-here-grid">
+              <a href="#converter-container">Envoyer au Cameroun</a>
+              <a href="africa.html">Envoyer dans un autre pays</a>
+              <a href="commande.html">Choisir Mobile Money, PayPal ou virement</a>
+              <a href="commande.html#track-order-panel">Suivre une commande</a>
+            </div>
+          </div>
         </div>
 
         <div class="hero-grid relative max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 md:pb-14 grid lg:grid-cols-5 gap-10 lg:gap-12 items-start">

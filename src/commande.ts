@@ -43,6 +43,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const root = document.querySelector<HTMLElement>('#client-portal-root');
   if (root) {
     const portal = new ClientPortal(root, 'order');
-    void portal.mount();
+    void portal.mount().then(() => {
+      const hash = window.location.hash;
+      if (!hash) return;
+      document.querySelector(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
 });

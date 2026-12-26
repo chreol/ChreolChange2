@@ -63,6 +63,8 @@ export function enhancePhoneInput(input: HTMLInputElement): void {
   }
 
   input.classList.add('phone-source');
+  input.tabIndex = -1;
+  input.setAttribute('aria-hidden', 'true');
   input.parentElement?.insertBefore(wrap, input);
   wrap.append(select, custom, national);
   input.insertAdjacentElement('afterend', hint);

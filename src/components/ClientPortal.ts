@@ -38,6 +38,7 @@ import {
 } from '@/components/PaymentMethods';
 import { directorySetupMessage, importVCards, upsertSender } from '@/services/contactDirectory';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
+import { mountFormScanOnForms } from '@/components/FormScanAssist';
 import { applyNetworkToSelects, bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
 import { ClipboardService } from '@/services/clipboard';
 import { AfricaDestination } from '@/components/AfricaDestination';
@@ -406,10 +407,10 @@ export class ClientPortal {
       <div class="space-y-5">
         <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Canaux officiels</span>
-            <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Transferts &amp; Paiements Internationaux</h2>
+            <span class="text-xs font-extrabold uppercase tracking-widest text-amber-400">Commencez ici</span>
+            <h2 class="text-2xl sm:text-3xl font-extrabold text-white mt-1">Choisissez le service</h2>
           </div>
-          <p class="text-xs font-bold text-amber-300">Choisissez Envoi ou Retrait →</p>
+          <p class="text-xs font-bold text-amber-300">1. Le service · 2. Envoi ou retrait · 3. Vérifiez avant d’envoyer</p>
         </div>
 
         <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -569,8 +570,8 @@ export class ClientPortal {
           <p class="text-sm text-blue-100/80 mt-1">
             ${
               this.mode === 'order'
-                ? 'Créez votre commande en 1 minute et suivez son avancement. Le compte client reste dans <a href="client.html" class="text-amber-300 font-bold hover:underline">l’espace client</a>.'
-                : 'Compte, fidélité, historique et récupération. Pour commander, ouvrez <a href="commande.html" class="text-amber-300 font-bold hover:underline">la page commande</a>.'
+                ? 'Commencez par choisir Mobile Money, PayPal ou virement. Vous pourrez relire chaque champ avant l’envoi. Le compte client reste dans <a href="client.html" class="text-amber-300 font-bold hover:underline">l’espace client</a>.'
+                : 'Connectez-vous pour suivre vos commandes. Pour envoyer de l’argent, commencez par <a href="commande.html" class="text-amber-300 font-bold hover:underline">la page commande</a>.'
             }
           </p>
         </div>
@@ -579,8 +580,8 @@ export class ClientPortal {
         ${this.mode === 'account' && this.clientTab !== 'espace' ? this.renderClientExtraTab() : ''}
 
         <div class="${this.mode === 'account' && this.clientTab !== 'espace' ? 'hidden' : ''} grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
-          <section class="${this.mode === 'order' ? '' : 'hidden'} order-3 lg:order-1 lg:col-span-12 space-y-4">
-            <div class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <section class="${this.mode === 'order' ? '' : 'hidden'} order-3 lg:order-2 lg:col-span-12 space-y-4">
+            <div id="track-order-panel" class="rounded-2xl border border-amber-400/30 bg-[#081229]/85 backdrop-blur-xl p-5 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <h2 class="text-base font-extrabold text-white">🔍 Suivre une commande</h2>
                 <p class="text-xs text-blue-100/75">Entrez votre numéro de commande pour voir son avancement en direct.</p>
@@ -681,7 +682,7 @@ export class ClientPortal {
           </section>
 
           <!-- Passer une commande (2e sur desktop gauche, 2e sur mobile) -->
-          <section class="${this.mode === 'order' ? '' : 'hidden'} order-2 lg:order-2 lg:col-span-12 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
+          <section class="${this.mode === 'order' ? '' : 'hidden'} order-2 lg:order-1 lg:col-span-12 rounded-2xl border border-amber-400/30 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl space-y-5">
             <div class="border-b border-white/10 pb-3">
               <h2 class="text-lg font-extrabold text-white">🛒 Passer une commande</h2>
               <p class="text-xs text-blue-100/75">Renseignez votre email (optionnel) pour recevoir immédiatement le suivi automatique.</p>
@@ -2422,6 +2423,7 @@ export class ClientPortal {
     });
 
     enhancePhoneInputs(this.root);
+    mountFormScanOnForms(this.root);
     if (this.momoDir === 'ENVOI') {
       const form = this.root.querySelector<HTMLFormElement>('#form-envoi-momo');
       if (form) {
