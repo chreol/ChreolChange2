@@ -292,6 +292,12 @@ export class ReceiptAdminPage {
   private editingSenderId: string | null = null;
   private editingBeneficiaryId: string | null = null;
   private selectedContactSenderId: string | null = null;
+  private selectedSenderContactIds = new Set<string>();
+  private selectedBeneficiaryContactIds = new Set<string>();
+  private pinnedSenderIds = new Set<string>();
+  private pinnedBeneficiaryIds = new Set<string>();
+  private senderToolsOpen = false;
+  private beneficiaryToolsOpen = false;
   private contactsBackfilled = false;
   private adminLayout: AdminLayoutState = defaultAdminLayout();
   private layoutObserver: MutationObserver | null = null;
@@ -337,6 +343,7 @@ export class ReceiptAdminPage {
       this.sidebarCollapsed = true;
     }
     this.adminLayout = loadAdminLayout();
+    this.loadContactListPrefs();
   }
 
   public async mount(): Promise<void> {
@@ -1202,31 +1209,11 @@ export class ReceiptAdminPage {
           </section>
 
           <section data-admin-panel="senders" class="${this.activeTab === 'senders' ? viewAnimCls('senders') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderAdminContactsTab({
-              mode: 'senders',
-              query: this.contactQuery,
-              senders: this.contactSenders,
-              beneficiaries: this.contactBeneficiaries,
-              links: this.contactLinks,
-              editingSenderId: this.editingSenderId,
-              editingBeneficiaryId: this.editingBeneficiaryId,
-              selectedSenderId: this.selectedContactSenderId,
-              error: this.contactError,
-            })}
+            ${renderAdminContactsTab(this.contactsTabState('senders'))}
           </section>
 
           <section data-admin-panel="beneficiaries" class="${this.activeTab === 'beneficiaries' ? viewAnimCls('beneficiaries') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderAdminContactsTab({
-              mode: 'beneficiaries',
-              query: this.contactQuery,
-              senders: this.contactSenders,
-              beneficiaries: this.contactBeneficiaries,
-              links: this.contactLinks,
-              editingSenderId: this.editingSenderId,
-              editingBeneficiaryId: this.editingBeneficiaryId,
-              selectedSenderId: this.selectedContactSenderId,
-              error: this.contactError,
-            })}
+            ${renderAdminContactsTab(this.contactsTabState('beneficiaries'))}
           </section>
 
           <!-- Onglet FIDELITE -->
@@ -1797,6 +1784,7 @@ export class ReceiptAdminPage {
       this.contactSenders = directory.senders;
       this.contactBeneficiaries = directory.beneficiaries;
       this.contactLinks = directory.links;
+      this.pruneContactListPrefs();
       this.contactError = '';
     } catch (error) {
       this.contactError = directorySetupMessage(error);
@@ -1808,8 +1796,12 @@ export class ReceiptAdminPage {
 
   private renderContactEditPopup(): string {
     if (this.activeTab !== 'senders' && this.activeTab !== 'beneficiaries') return '';
-    return renderContactEditPopup({
-      mode: this.activeTab,
+    return renderContactEditPopup(this.contactsTabState(this.activeTab));
+  }
+
+  private contactsTabState(mode: 'senders' | 'beneficiaries') {
+    return {
+      mode,
       query: this.contactQuery,
       senders: this.contactSenders,
       beneficiaries: this.contactBeneficiaries,
@@ -1817,8 +1809,68 @@ export class ReceiptAdminPage {
       editingSenderId: this.editingSenderId,
       editingBeneficiaryId: this.editingBeneficiaryId,
       selectedSenderId: this.selectedContactSenderId,
+      selectedSenderIds: this.selectedSenderContactIds,
+      selectedBeneficiaryIds: this.selectedBeneficiaryContactIds,
+      pinnedSenderIds: this.pinnedSenderIds,
+      pinnedBeneficiaryIds: this.pinnedBeneficiaryIds,
+      senderToolsOpen: this.senderToolsOpen,
+      beneficiaryToolsOpen: this.beneficiaryToolsOpen,
       error: this.contactError,
-    });
+    };
+  }
+
+  private loadContactListPrefs(): void {
+    try {
+      const raw = localStorage.getItem('chreol_admin_contact_list_v1');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as {
+        selectedSenders?: string[];
+        selectedBeneficiaries?: string[];
+        pinnedSenders?: string[];
+        pinnedBeneficiaries?: string[];
+        senderToolsOpen?: boolean;
+        beneficiaryToolsOpen?: boolean;
+      };
+      this.selectedSenderContactIds = new Set((parsed.selectedSenders ?? []).filter(Boolean));
+      this.selectedBeneficiaryContactIds = new Set((parsed.selectedBeneficiaries ?? []).filter(Boolean));
+      this.pinnedSenderIds = new Set((parsed.pinnedSenders ?? []).filter(Boolean));
+      this.pinnedBeneficiaryIds = new Set((parsed.pinnedBeneficiaries ?? []).filter(Boolean));
+      this.senderToolsOpen = parsed.senderToolsOpen === true;
+      this.beneficiaryToolsOpen = parsed.beneficiaryToolsOpen === true;
+    } catch {
+      this.selectedSenderContactIds = new Set();
+      this.selectedBeneficiaryContactIds = new Set();
+      this.pinnedSenderIds = new Set();
+      this.pinnedBeneficiaryIds = new Set();
+    }
+  }
+
+  private saveContactListPrefs(): void {
+    try {
+      localStorage.setItem(
+        'chreol_admin_contact_list_v1',
+        JSON.stringify({
+          selectedSenders: [...this.selectedSenderContactIds],
+          selectedBeneficiaries: [...this.selectedBeneficiaryContactIds],
+          pinnedSenders: [...this.pinnedSenderIds],
+          pinnedBeneficiaries: [...this.pinnedBeneficiaryIds],
+          senderToolsOpen: this.senderToolsOpen,
+          beneficiaryToolsOpen: this.beneficiaryToolsOpen,
+        })
+      );
+    } catch {
+      /* ignore quota or private mode */
+    }
+  }
+
+  private pruneContactListPrefs(): void {
+    const senderIds = new Set(this.contactSenders.map((row) => row.id));
+    const beneficiaryIds = new Set(this.contactBeneficiaries.map((row) => row.id));
+    for (const id of [...this.selectedSenderContactIds]) if (!senderIds.has(id)) this.selectedSenderContactIds.delete(id);
+    for (const id of [...this.pinnedSenderIds]) if (!senderIds.has(id)) this.pinnedSenderIds.delete(id);
+    for (const id of [...this.selectedBeneficiaryContactIds]) if (!beneficiaryIds.has(id)) this.selectedBeneficiaryContactIds.delete(id);
+    for (const id of [...this.pinnedBeneficiaryIds]) if (!beneficiaryIds.has(id)) this.pinnedBeneficiaryIds.delete(id);
+    this.saveContactListPrefs();
   }
 
   private readContactEditDraft(): Record<string, string> | null {
@@ -1888,6 +1940,186 @@ export class ReceiptAdminPage {
   }
 
   private bindContactEvents(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contacts-tools]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const mode = button.dataset.contactsTools;
+        if (mode === 'senders') this.senderToolsOpen = !this.senderToolsOpen;
+        if (mode === 'beneficiaries') this.beneficiaryToolsOpen = !this.beneficiaryToolsOpen;
+        this.saveContactListPrefs();
+        this.refreshAdminView();
+      });
+    });
+
+    const refreshContactSelection = () => {
+      this.saveContactListPrefs();
+      this.refreshAdminView();
+    };
+    const sendersPanel = this.root.querySelector<HTMLElement>('[data-admin-panel="senders"]');
+    const beneficiariesPanel = this.root.querySelector<HTMLElement>('[data-admin-panel="beneficiaries"]');
+    if (sendersPanel) {
+      bindAdminBulkSelection(sendersPanel, { 'contact-senders': this.selectedSenderContactIds }, refreshContactSelection);
+    }
+    if (beneficiariesPanel) {
+      bindAdminBulkSelection(
+        beneficiariesPanel,
+        { 'contact-beneficiaries': this.selectedBeneficiaryContactIds },
+        refreshContactSelection
+      );
+    }
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-sender-pin]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.senderPin ?? '';
+        if (!id) return;
+        if (this.pinnedSenderIds.has(id)) this.pinnedSenderIds.delete(id);
+        else this.pinnedSenderIds.add(id);
+        this.saveContactListPrefs();
+        this.refreshAdminView();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-beneficiary-pin]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.beneficiaryPin ?? '';
+        if (!id) return;
+        if (this.pinnedBeneficiaryIds.has(id)) this.pinnedBeneficiaryIds.delete(id);
+        else this.pinnedBeneficiaryIds.add(id);
+        this.saveContactListPrefs();
+        this.refreshAdminView();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contact-pin]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const list = button.dataset.contactPin;
+        const ids = list === 'contact-senders' ? this.selectedSenderContactIds : this.selectedBeneficiaryContactIds;
+        const pinned = list === 'contact-senders' ? this.pinnedSenderIds : this.pinnedBeneficiaryIds;
+        ids.forEach((id) => pinned.add(id));
+        this.saveContactListPrefs();
+        this.refreshAdminView();
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contact-unpin]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const list = button.dataset.contactUnpin;
+        const ids = list === 'contact-senders' ? this.selectedSenderContactIds : this.selectedBeneficiaryContactIds;
+        const pinned = list === 'contact-senders' ? this.pinnedSenderIds : this.pinnedBeneficiaryIds;
+        ids.forEach((id) => pinned.delete(id));
+        this.saveContactListPrefs();
+        this.refreshAdminView();
+      });
+    });
+
+    const onlySelectedId = (ids: Set<string>): string | null => (ids.size === 1 ? [...ids][0] : null);
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contact-bulk-edit]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const list = button.dataset.contactBulkEdit;
+        if (list === 'contact-senders') {
+          const id = onlySelectedId(this.selectedSenderContactIds);
+          if (!id) return;
+          this.editingBeneficiaryId = null;
+          this.editingSenderId = id;
+        } else if (list === 'contact-beneficiaries') {
+          const id = onlySelectedId(this.selectedBeneficiaryContactIds);
+          if (!id) return;
+          this.editingSenderId = null;
+          this.editingBeneficiaryId = id;
+        }
+        this.refreshAdminView();
+        this.root.querySelector<HTMLInputElement>('#sender-edit-form input[name="fullName"], #beneficiary-edit-form input[name="fullName"]')?.focus();
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contact-bulk-invoice]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const list = button.dataset.contactBulkInvoice;
+        if (list === 'contact-senders') {
+          const id = onlySelectedId(this.selectedSenderContactIds);
+          const sender = this.contactSenders.find((row) => row.id === id);
+          if (!sender) return;
+          applySenderToForm(this.form, sender);
+          this.persistInvoiceDraft();
+          this.activeTab = this.activeTab === 'sorties' ? 'sorties' : 'facturier';
+          this.refreshAdminView();
+          this.revealInvoiceContact('sender');
+          this.showToast('Expéditeur chargé dans la facture.', 'info');
+          return;
+        }
+        if (list === 'contact-beneficiaries') {
+          const id = onlySelectedId(this.selectedBeneficiaryContactIds);
+          const beneficiary = this.contactBeneficiaries.find((row) => row.id === id);
+          if (!beneficiary) return;
+          applyBeneficiaryToForm(this.form, beneficiary);
+          this.persistInvoiceDraft();
+          this.activeTab = this.activeTab === 'sorties' ? 'sorties' : 'facturier';
+          this.refreshAdminView();
+          this.revealInvoiceContact('beneficiary');
+          this.showToast('Bénéficiaire chargé dans la facture.', 'info');
+        }
+      });
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contact-bulk-links]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = onlySelectedId(this.selectedSenderContactIds);
+        if (!id) return;
+        this.selectedContactSenderId = this.selectedContactSenderId === id ? null : id;
+        this.refreshAdminView();
+      });
+    });
+
+    this.root.querySelector<HTMLButtonElement>('[data-contact-bulk-link]')?.addEventListener('click', () => {
+      const senderId = this.root.querySelector<HTMLSelectElement>('#contact-bulk-link-sender')?.value ?? '';
+      const ids = [...this.selectedBeneficiaryContactIds];
+      if (!senderId || ids.length === 0) {
+        this.showToast('Choisissez un expéditeur pour rattacher la sélection.', 'error');
+        return;
+      }
+      void (async () => {
+        try {
+          for (const beneficiaryId of ids) await linkSenderBeneficiary(senderId, beneficiaryId);
+          await this.loadContactDirectory();
+          this.showToast(`${ids.length} bénéficiaire(s) rattaché(s).`, 'success');
+        } catch (error) {
+          this.showToast(directorySetupMessage(error), 'error');
+        }
+      })();
+    });
+
+    this.root.querySelectorAll<HTMLButtonElement>('[data-contact-bulk-delete]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const list = button.dataset.contactBulkDelete;
+        const ids =
+          list === 'contact-senders'
+            ? [...this.selectedSenderContactIds]
+            : list === 'contact-beneficiaries'
+              ? [...this.selectedBeneficiaryContactIds]
+              : [];
+        if (ids.length === 0) return;
+        const label = list === 'contact-senders' ? 'expéditeur' : 'bénéficiaire';
+        const prompt =
+          ids.length === 1
+            ? `Supprimer 1 ${label} ?`
+            : `Supprimer ${ids.length} ${label}s ?`;
+        if (!window.confirm(prompt)) return;
+        void (async () => {
+          try {
+            for (const id of ids) {
+              if (list === 'contact-senders') await deleteSender(id);
+              else await deleteBeneficiary(id);
+            }
+            if (list === 'contact-senders') this.selectedSenderContactIds.clear();
+            else this.selectedBeneficiaryContactIds.clear();
+            this.saveContactListPrefs();
+            await this.loadContactDirectory();
+            this.showToast(`${ids.length} contact(s) supprimé(s).`, 'success');
+          } catch (error) {
+            this.showToast(directorySetupMessage(error), 'error');
+          }
+        })();
+      });
+    });
+
     const searchId = this.activeTab === 'beneficiaries' ? 'contacts-search-beneficiaries' : 'contacts-search-senders';
     const search = this.root.querySelector<HTMLInputElement>(`#${searchId}`);
     search?.addEventListener('input', () => {
