@@ -12,6 +12,10 @@ import {
   type PeriodFilter,
   type PeriodPreset,
 } from '@/services/receiptReportExport';
+import {
+  renderDashboardDayTools,
+  type DashboardDayContext,
+} from '@/components/receipt/DashboardDayTools';
 
 interface DonutSlice {
   label: string;
@@ -223,7 +227,8 @@ export function renderDashboardOverviewTab(
   periodFilter: PeriodFilter,
   acctFilter: OverviewAcctFilter = 'ALL',
   openDetails: readonly OverviewDetailKey[] = [],
-  periodOpen = false
+  periodOpen = false,
+  dayContext?: DashboardDayContext
 ): string {
   const rows = filterRowsByPeriod(allRows, periodFilter);
   const report = computeFinancialReport(rows);
@@ -344,6 +349,7 @@ export function renderDashboardOverviewTab(
 
   return `
     <div class="space-y-5">
+      ${dayContext ? renderDashboardDayTools(dayContext) : ''}
       ${renderPeriodSelectorBar(periodFilter, 'ov', periodOpen)}
 
       <div id="dashboard-export-node" class="space-y-5 bg-[#0F0F12] p-1 rounded-2xl">

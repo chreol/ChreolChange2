@@ -32,6 +32,7 @@ import { receiptEditDefaults } from '@/services/adminRecordMutations';
 import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/PaymentMethods';
 import { linkPublicOrderToReceipt, resolveLinkedReceiptNumber } from '@/services/orderInvoice';
 import { getOrderProofSignedUrl } from '@/services/clientOrders';
+import { getSendRate } from '@/services/dailyRates';
 import {
   bindAdminBulkSelection,
   renderBulkActionBar,
@@ -710,7 +711,7 @@ export class BaumeSaleController {
       commissionManual: true,
       commissionReason: 'Vente baume sans commission',
       netAmountEur: total,
-      exchangeRate: 650,
+      exchangeRate: getSendRate(),
       netAmountFcfa: null,
     };
 

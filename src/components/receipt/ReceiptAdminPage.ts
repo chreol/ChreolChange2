@@ -10,7 +10,7 @@ import type {
   SavedReceiptRecord,
   SupabaseReceiptRow,
 } from '@/types/receipt';
-import { calculateCommission, DEFAULT_EXCHANGE_RATE_FCFA } from '@/services/receiptCommission';
+import { calculateCommission, currentExchangeRateFcfa } from '@/services/receiptCommission';
 import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import {
   clearChannelDraft,
@@ -84,6 +84,12 @@ import {
   renderDashboardOverviewTab,
   type OverviewDetailKey,
 } from '@/components/receipt/DashboardOverviewTab';
+import type { DashboardDayContext } from '@/components/receipt/DashboardDayTools';
+import {
+  bootDailyRates,
+  getDailyRates,
+  saveDailyRates,
+} from '@/services/dailyRates';
 import {
   exportDashboardAsImage,
   exportReportCsv,
@@ -339,8 +345,20 @@ export class ReceiptAdminPage {
     this.adminLayout = loadAdminLayout();
   }
 
+  private dashboardDayContext(): DashboardDayContext {
+    return {
+      orders: this.clientOrders,
+      baumeOrders: this.baumeOrders,
+      messages: this.clientMessages,
+      receipts: this.history,
+      rates: getDailyRates(),
+      periodFilter: this.periodFilter,
+    };
+  }
+
   public async mount(): Promise<void> {
     this.assets = await loadReceiptInlineAssets();
+    await bootDailyRates();
     await this.refreshSupabaseData();
     await this.loadContactDirectory();
     await this.loadLoyaltyCardCount();
@@ -1028,7 +1046,7 @@ export class ReceiptAdminPage {
       },
       withdrawal: {
         title: 'Retrait Mobile Money (CFA → EUR)',
-        subtitle: 'Logique page d’accueil : taux 660 FCFA = 1 €, commission 3 € / tranche de 100 €.',
+        subtitle: `Logique page d’accueil : taux ${getDailyRates().withdrawalRateFcfa} FCFA = 1 €, commission 3 € / tranche de 100 €.`,
       },
       b2b: {
         title: 'Facturier B2B Corporate',
@@ -1178,7 +1196,7 @@ export class ReceiptAdminPage {
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" data-admin-panel="overview" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
-            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails], this.overviewPeriodOpen)}
+            ${renderDashboardOverviewTab(this.history, this.stats, this.periodFilter, this.overviewAcctFilter, [...this.overviewOpenDetails], this.overviewPeriodOpen, this.dashboardDayContext())}
           </section>
 
           <!-- Onglet Commandes Clients -->
@@ -1362,7 +1380,7 @@ export class ReceiptAdminPage {
                   <label for="field-amount" class="${labelCls}">
                     ${this.isSortiesMode() ? 'Montant de la sortie' : 'Montant total reçu'} (${this.form.inputCurrency === 'FCFA' ? 'FCFA' : '€'}) *
                   </label>
-                  <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
+                  <input id="field-amount" type="number" min="1" step="${this.form.inputCurrency === 'FCFA' ? '100' : '0.01'}" value="${this.form.inputCurrency === 'FCFA' ? (this.form.amountInputValue ?? Math.round(this.form.amountEur * (this.form.exchangeRate || currentExchangeRateFcfa()))) : this.form.amountEur}" class="${inputCls} text-base font-bold" />
                   <p data-error="amountEur" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
               </div>
@@ -1481,7 +1499,7 @@ export class ReceiptAdminPage {
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label for="field-exchange-rate" class="${labelCls}">Taux interne (1 € = X FCFA — non affiché sur le reçu)</label>
-                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA}" class="${inputCls}" />
+                  <input id="field-exchange-rate" type="number" min="1" step="1" value="${this.form.exchangeRate || currentExchangeRateFcfa()}" class="${inputCls}" />
                   <p data-error="exchangeRate" class="text-xs text-red-400 mt-1 hidden"></p>
                 </div>
                 <div>
@@ -2052,9 +2070,57 @@ export class ReceiptAdminPage {
     if (this.activeTab === 'fidelite') void this.refreshLoyaltyAdmin();
   }
 
+  private bindDashboardDayEvents(): void {
+    this.root.querySelectorAll<HTMLButtonElement>('[data-day-queue]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const kind = btn.dataset.dayQueue;
+        const id = btn.dataset.dayId;
+        if (!kind || !id) return;
+        if (kind === 'order' || (kind === 'proof' && !id.startsWith('baume:'))) {
+          this.openFreshNotice(`order:${id}`);
+          return;
+        }
+        if (kind === 'baume' || id.startsWith('baume:')) {
+          const baumeId = id.startsWith('baume:') ? id.slice(6) : id;
+          this.openFreshNotice(`baume:${baumeId}`);
+          return;
+        }
+        if (kind === 'proof' && id.startsWith('baume:')) {
+          this.openFreshNotice(`baume:${id.slice(6)}`);
+          return;
+        }
+        if (kind === 'message') {
+          this.openFreshNotice(`message:${id}`);
+          return;
+        }
+        if (kind === 'receipt') {
+          this.openFreshNotice(`receipt:${id}`);
+        }
+      });
+    });
+
+    this.root.querySelector<HTMLFormElement>('#daily-rates-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const form = event.currentTarget as HTMLFormElement;
+      const sendRate = Number.parseFloat(String(new FormData(form).get('sendRate') ?? ''));
+      const withdrawalRate = Number.parseFloat(String(new FormData(form).get('withdrawalRate') ?? ''));
+      void saveDailyRates({ sendRateFcfa: sendRate, withdrawalRateFcfa: withdrawalRate })
+        .then((result) => {
+          this.showToast(result.message, result.persistedRemote ? 'success' : 'info');
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        })
+        .catch((err: unknown) => {
+          this.showToast(err instanceof Error ? err.message : 'Enregistrement des taux impossible', 'error');
+        });
+    });
+  }
+
   private bindEvents(): void {
     this.bindContactEvents();
     this.bindNoticeBubbles();
+    this.bindDashboardDayEvents();
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       try {
@@ -2214,7 +2280,7 @@ export class ReceiptAdminPage {
     bindInput('#field-input-currency', (el) => {
       const cur = el.value === 'FCFA' ? 'FCFA' : 'EUR';
       this.form.inputCurrency = cur;
-      const rate = this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA;
+      const rate = this.form.exchangeRate || currentExchangeRateFcfa();
       const amountEl = this.root.querySelector<HTMLInputElement>('#field-amount');
       const labelEl = this.root.querySelector<HTMLLabelElement>('label[for="field-amount"]');
       if (labelEl) {
@@ -2239,7 +2305,7 @@ export class ReceiptAdminPage {
       const raw = Number.parseFloat(el.value) || 0;
       this.form.amountInputValue = raw;
       if (this.form.inputCurrency === 'FCFA') {
-        const rate = this.form.exchangeRate || DEFAULT_EXCHANGE_RATE_FCFA;
+        const rate = this.form.exchangeRate || currentExchangeRateFcfa();
         this.form.amountEur = Number((raw / rate).toFixed(2));
       } else {
         this.form.amountEur = raw;
@@ -2282,7 +2348,7 @@ export class ReceiptAdminPage {
       this.syncMobileMoneyFromPhone(el.value);
     });
     bindInput('#field-exchange-rate', (el) => {
-      this.form.exchangeRate = Number.parseFloat(el.value) || DEFAULT_EXCHANGE_RATE_FCFA;
+      this.form.exchangeRate = Number.parseFloat(el.value) || currentExchangeRateFcfa();
     });
 
     bindInput('#field-vir-name', (el) => {
@@ -2468,6 +2534,7 @@ export class ReceiptAdminPage {
     this.bindMessagesEvents();
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
+    this.bindDashboardDayEvents();
     this.bindSettingsEvents();
     this.bindDatePickers();
     this.bindHeatmapEvents();
@@ -3915,7 +3982,8 @@ export class ReceiptAdminPage {
           this.periodFilter,
           this.overviewAcctFilter,
           [...this.overviewOpenDetails],
-          this.overviewPeriodOpen
+          this.overviewPeriodOpen,
+          this.dashboardDayContext()
         );
       }
       const histSlot = this.root.querySelector('#history-tab-slot');
@@ -3932,6 +4000,7 @@ export class ReceiptAdminPage {
         this.bindHistoryEvents();
       }
       this.bindPeriodAndReportEvents();
+      this.bindDashboardDayEvents();
       this.bindDatePickers();
     };
 

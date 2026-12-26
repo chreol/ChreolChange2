@@ -20,6 +20,7 @@ import {
 } from '@/services/receiptStorage';
 import { calculateCommission } from '@/services/receiptCommission';
 import { getCommission } from '@/services/calculator';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/components/PhoneField';
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
@@ -117,12 +118,12 @@ export function createDefaultWithdrawalData(): WithdrawalFormData {
     paypalPayoutMethod: 'ESPECE',
     paypalPayoutTarget: '',
     paypalPayoutBank: '',
-    paypalSendRate: 650,
+    paypalSendRate: getSendRate(),
     commissionManual: false,
     manualCommissionEur: 3,
     commissionReason: '',
     payoutCurrency: 'EUR',
-    exchangeRate: 660,
+    exchangeRate: getWithdrawalRate(),
     note: '',
     showSignaturesAndStamp: true,
     adjustmentType: 'NONE',
@@ -192,7 +193,7 @@ function computeWithdrawalTotals(data: WithdrawalFormData): ComputedWithdrawalTo
     // Montant à payer après commission retrait PayPal (6 €/100 €)
     const basePayableEur = Math.max(0, Number((grossEur - commissionEur).toFixed(2)));
     const sendRate =
-      Number.isFinite(data.paypalSendRate) && data.paypalSendRate > 0 ? data.paypalSendRate : 650;
+      Number.isFinite(data.paypalSendRate) && data.paypalSendRate > 0 ? data.paypalSendRate : getSendRate();
 
     let payoutSendTranches = 0;
     let payoutSendCommEur = 0;
@@ -246,7 +247,7 @@ function computeWithdrawalTotals(data: WithdrawalFormData): ComputedWithdrawalTo
   }
 
   const rate =
-    Number.isFinite(data.exchangeRate) && data.exchangeRate > 0 ? data.exchangeRate : 660;
+    Number.isFinite(data.exchangeRate) && data.exchangeRate > 0 ? data.exchangeRate : getWithdrawalRate();
   const grossFcfa =
     data.mmInputCurrency === 'EUR'
       ? Math.round((Number.isFinite(data.amountInputEur) && (data.amountInputEur ?? 0) > 0 ? data.amountInputEur! : 0) * rate)
@@ -621,7 +622,7 @@ export class MobileMoneyWithdrawalController {
       : this.data.mmOperator;
     const currency = (order.currency_sent || '').toUpperCase();
     const amount = Number(order.amount_sent) || 0;
-    const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+    const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : getWithdrawalRate();
     this.data = {
       ...createDefaultWithdrawalData(),
       operatorName: this.data.operatorName,
@@ -863,7 +864,7 @@ export class MobileMoneyWithdrawalController {
             <div class="${isPaypal ? 'hidden' : ''}">
               <label for="wd-payout-currency" class="${labelCls}">Devise remise au client</label>
               <select id="wd-payout-currency" class="${inputCls}">
-                <option value="EUR" ${this.data.payoutCurrency === 'EUR' ? 'selected' : ''}>EUR (€) — Taux accueil 660 FCFA</option>
+                <option value="EUR" ${this.data.payoutCurrency === 'EUR' ? 'selected' : ''}>EUR (€) — Taux accueil ${getWithdrawalRate()} FCFA</option>
                 <option value="FCFA" ${this.data.payoutCurrency === 'FCFA' ? 'selected' : ''}>FCFA (Cash / Local)</option>
               </select>
             </div>
@@ -1107,7 +1108,7 @@ export class MobileMoneyWithdrawalController {
     bind('#wd-mm-input-currency', (v) => {
       const cur = v === 'EUR' ? 'EUR' : 'FCFA';
       this.data.mmInputCurrency = cur;
-      const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+      const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : getWithdrawalRate();
       const amtEl = this.container.querySelector<HTMLInputElement>('#wd-amount-fcfa');
       const lbl = this.container.querySelector<HTMLLabelElement>('label[for="wd-amount-fcfa"]');
       if (lbl) lbl.textContent = `Montant reçu (${cur === 'EUR' ? '€' : 'FCFA'}) *`;
@@ -1131,7 +1132,7 @@ export class MobileMoneyWithdrawalController {
       const raw = Number.parseFloat(v) || 0;
       if (this.data.mmInputCurrency === 'EUR') {
         this.data.amountInputEur = raw;
-        const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : 660;
+        const rate = this.data.exchangeRate > 0 ? this.data.exchangeRate : getWithdrawalRate();
         this.data.amountWithdrawnFcfa = Math.round(raw * rate);
       } else {
         this.data.amountWithdrawnFcfa = raw;
@@ -1157,13 +1158,13 @@ export class MobileMoneyWithdrawalController {
     bind('#wd-adj-reason', (v) => {
       this.data.adjustmentReason = v;
     });
-    bind('#wd-rate', (v) => (this.data.exchangeRate = Number.parseFloat(v) || 660));
+    bind('#wd-rate', (v) => (this.data.exchangeRate = Number.parseFloat(v) || getWithdrawalRate()));
     bind('#wd-payout-currency', (v) => (this.data.payoutCurrency = v as WithdrawalPayoutCurrency));
     bind('#wd-pp-sender', (v) => (this.data.paypalSenderId = v));
     bind('#wd-pp-amount-eur', (v) => (this.data.amountPaypalEur = Number.parseFloat(v) || 0));
     bind('#wd-pp-target', (v) => (this.data.paypalPayoutTarget = v));
     bind('#wd-pp-bank', (v) => (this.data.paypalPayoutBank = v));
-    bind('#wd-pp-send-rate', (v) => (this.data.paypalSendRate = Number.parseFloat(v) || 650));
+    bind('#wd-pp-send-rate', (v) => (this.data.paypalSendRate = Number.parseFloat(v) || getSendRate()));
 
     const ppMethodSel = this.container.querySelector<HTMLSelectElement>('#wd-pp-payout-method');
     ppMethodSel?.addEventListener('change', () => {

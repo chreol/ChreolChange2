@@ -1,10 +1,19 @@
 ﻿// src/services/calculator.ts
 import type { Direction, Transaction } from '@/types';
+import {
+  DEFAULT_SEND_RATE_FCFA,
+  DEFAULT_WITHDRAWAL_RATE_FCFA,
+  getSendRate,
+  getWithdrawalRate,
+} from '@/services/dailyRates';
 
-const RATES = {
-  EUR_TO_CFA: 650,  // 1 EUR = 650 FCFA
-  CFA_TO_EUR: 660,  // 660 FCFA = 1 EUR
-} as const;
+function sendRate(): number {
+  return getSendRate() || DEFAULT_SEND_RATE_FCFA;
+}
+
+function withdrawalRate(): number {
+  return getWithdrawalRate() || DEFAULT_WITHDRAWAL_RATE_FCFA;
+}
 
 const COMMISSION_BASE = 3; // 3 EUR par tranche
 const BRACKET_SIZE = 100;  // Tranche de 100 EUR
@@ -50,7 +59,7 @@ export function computeMomoSendPreview(
       amountToSendEur,
       totalToPayEur: amt,
       commissionEur,
-      netReceiveFcfa: Math.round(amountToSendEur * RATES.EUR_TO_CFA),
+      netReceiveFcfa: Math.round(amountToSendEur * sendRate()),
       tranches,
     };
   }
@@ -61,7 +70,7 @@ export function computeMomoSendPreview(
     amountToSendEur: amt,
     totalToPayEur: Number((amt + commissionEur).toFixed(2)),
     commissionEur,
-    netReceiveFcfa: Math.round(amt * RATES.EUR_TO_CFA),
+    netReceiveFcfa: Math.round(amt * sendRate()),
     tranches,
   };
 }
@@ -83,7 +92,7 @@ export class Calculator {
       const amountSent = amount; // EUR
       const commission = getCommission(amountSent);
       const totalToPay = amountSent + commission;
-      const amountReceived = Math.round(amountSent * RATES.EUR_TO_CFA); // FCFA
+      const amountReceived = Math.round(amountSent * sendRate()); // FCFA
 
       return {
         direction,
@@ -97,7 +106,7 @@ export class Calculator {
     } else {
       // 🌍 CFA → EUR
       const amountSent = amount; // CFA
-      const grossEUR = amountSent / RATES.CFA_TO_EUR;
+      const grossEUR = amountSent / withdrawalRate();
       const commission = getCommission(grossEUR);
       const netEUR = grossEUR - commission;
       const amountReceived = Math.max(0, Math.floor(netEUR)); // ✅ Arrondi inférieur strict, minimum 0
@@ -116,13 +125,17 @@ export class Calculator {
 
   /** Affiche le détail de la commission */
   static getCommissionLabel(amount: number, direction: Direction): string {
-    const amountInEUR = direction === 'EUR_TO_CFA' ? amount : amount / RATES.CFA_TO_EUR;
+    const amountInEUR = direction === 'EUR_TO_CFA' ? amount : amount / withdrawalRate();
     const commission = getCommission(amountInEUR);
     const brackets = Math.ceil(amountInEUR / BRACKET_SIZE);
     return `${commission} EUR (Tranche ${brackets} × ${COMMISSION_BASE} EUR)`;
   }
 
   static getRates() {
-    return { ...RATES, lastUpdated: new Date() };
+    return {
+      EUR_TO_CFA: sendRate(),
+      CFA_TO_EUR: withdrawalRate(),
+      lastUpdated: new Date(),
+    };
   }
 }

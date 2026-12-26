@@ -1,4 +1,6 @@
 ﻿// src/services/seo.ts
+import { getSendRate } from '@/services/dailyRates';
+
 export interface SEOConfig {
   title: string;
   description: string;
@@ -70,7 +72,8 @@ export const SEOService = {
   },
 
   init(config: Partial<SEOConfig> = {}): void {
-    const final = { ...this.defaults, ...config };
+    const liveDescription = this.defaults.description.replace('1 € = 650 FCFA', `1 € = ${getSendRate()} FCFA`);
+    const final = { ...this.defaults, description: liveDescription, ...config };
     
     // Meta de base
     this.setTitle(final.title);

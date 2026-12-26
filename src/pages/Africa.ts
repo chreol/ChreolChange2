@@ -1,6 +1,7 @@
 // src/pages/Africa.ts
 import { Layout } from '@/components/Layout';
 import { getCommission } from '@/services/calculator';
+import { getSendRate } from '@/services/dailyRates';
 import { WhatsAppService } from '@/services/whatsapp';
 import { copyUSSD } from '@/services/ussd';
 import { detectNetwork, isCompletePhone } from '@/services/phone';
@@ -315,7 +316,7 @@ export class AfricaPage {
             <h1 class="text-3xl md:text-5xl font-extrabold mb-3 tracking-tight">Un envoi.<br/><span class="text-amber-400">Quatorze pays à l'arrivée.</span></h1>
             <p class="text-blue-100/90 text-sm md:text-base mb-6">Pays, réseau, montant : cinq étapes, puis le message part sur WhatsApp.</p>
             <div class="flex flex-wrap justify-center gap-3 text-sm">
-              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">💶 1 EUR = 650 FCFA</span>
+              <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">💶 1 EUR = ${getSendRate()} FCFA</span>
               <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">⚡ dès 5 min</span>
               <span class="bg-white/10 backdrop-blur px-4 py-2 rounded-lg border border-white/15">🔒 Sécurisé</span>
             </div>
@@ -547,7 +548,7 @@ export class AfricaPage {
     if (!el) return;
 
     const brackets = Math.ceil(amountEUR / 100);
-    const localAmount = Math.round(amountEUR * country.rateFromEUR);
+    const localAmount = Math.round(amountEUR * (country.isCFA ? getSendRate() : country.rateFromEUR));
 
     const fmtEUR = (n: number) =>
       new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 2 }).format(n);
@@ -567,7 +568,7 @@ export class AfricaPage {
     const note = el.querySelector('#r-indicative-note') as HTMLElement;
 
     if (country.dual) {
-      const cfaAmount = Math.round(amountEUR * country.dual.cfaRate);
+      const cfaAmount = Math.round(amountEUR * getSendRate());
       localLabel.textContent = `≈ ${country.dual.cfaLabel} :`;
       localVal.textContent = `${fmtLocal(cfaAmount)} FCFA`;
       localWrap.classList.remove('hidden');
@@ -694,10 +695,10 @@ export class AfricaPage {
     const fmtLocal = (n: number) =>
       new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(n);
 
-    const localAmount = Math.round(this.amountEUR * country.rateFromEUR);
+    const localAmount = Math.round(this.amountEUR * (country.isCFA ? getSendRate() : country.rateFromEUR));
     let receivedLine = `🎁 Bénéficiaire reçoit: ${fmtLocal(localAmount)} ${country.currencyLabel}`;
     if (country.dual) {
-      const cfaAmount = Math.round(this.amountEUR * country.dual.cfaRate);
+      const cfaAmount = Math.round(this.amountEUR * getSendRate());
       receivedLine += `\n   ≈ ${country.dual.cfaLabel}: ${fmtLocal(cfaAmount)} FCFA`;
     }
 

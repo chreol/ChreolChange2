@@ -17,6 +17,12 @@ import {
   renderRowSelectCheckbox,
   renderSelectAllCheckbox,
 } from '@/components/receipt/adminBulkSelect';
+import {
+  formatWaitingAge,
+  isTransferOverdue,
+  waitingAgeMs,
+  ANNOUNCED_DELAY_MS,
+} from '@/services/dashboardDay';
 
 export interface OrdersFilter {
   query: string;
@@ -312,6 +318,13 @@ export function renderAdminOrdersTab(
                            <span class="px-2 py-0.5 rounded-full border text-[11px] font-bold ${st.cls}">${st.label}</span>
                            <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(o.service_type)}</span>
                            <span class="text-xs text-zinc-500">${new Date(o.created_at).toLocaleString('fr-FR')}</span>
+                           <span class="px-2 py-0.5 rounded text-[11px] font-bold ${
+                             isTransferOverdue(o.created_at, o.status)
+                               ? 'bg-red-500/20 text-red-300 border border-red-400/40'
+                               : 'bg-zinc-800 text-zinc-300'
+                           }">Attente ${esc(formatWaitingAge(o.created_at))}${
+                             isTransferOverdue(o.created_at, o.status) ? ' · délai 5 min dépassé' : ''
+                           }</span>
                            ${
                              linkedReceipt
                                ? `<span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`
@@ -453,6 +466,17 @@ function renderBaumeOrdersPanel(
                           <span class="font-mono text-sm font-extrabold text-[#C59A4A]">${esc(order.order_number)}</span>
                           <span class="px-2 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[11px] font-semibold">${esc(BAUME_ORDER_STATUS_LABEL[order.status])}</span>
                           <span class="text-xs text-zinc-500">${new Date(order.created_at).toLocaleString('fr-FR')}</span>
+                          <span class="px-2 py-0.5 rounded text-[11px] font-bold ${
+                            (order.status === 'EN_ATTENTE' || order.status === 'EN_COURS') &&
+                            waitingAgeMs(order.created_at) > ANNOUNCED_DELAY_MS
+                              ? 'bg-red-500/20 text-red-300 border border-red-400/40'
+                              : 'bg-zinc-800 text-zinc-300'
+                          }">Attente ${esc(formatWaitingAge(order.created_at))}${
+                            (order.status === 'EN_ATTENTE' || order.status === 'EN_COURS') &&
+                            waitingAgeMs(order.created_at) > ANNOUNCED_DELAY_MS
+                              ? ' · délai 5 min dépassé'
+                              : ''
+                          }</span>
                           ${
                             linkedReceipt
                               ? `<span class="px-2 py-0.5 rounded border border-emerald-400/40 bg-emerald-500/10 text-emerald-300 text-[11px] font-bold">Facture ${esc(linkedReceipt)}</span>`

@@ -1,5 +1,6 @@
 // src/components/Converter.ts
 import { Calculator, getCommission } from '@/services/calculator';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 import { WhatsAppService } from '@/services/whatsapp';
 import { generateUSSDCodes, copyUSSD } from '@/services/ussd';
 import { detectNetwork, isCompletePhone, splitPhone } from '@/services/phone';
@@ -139,7 +140,7 @@ export class Converter {
 
             <div class="swap-divider">
               <span class="swap-line"></span>
-              <span class="swap-badge">⇅ Taux ${isEURToCFA ? '1 € = 650 FCFA' : '660 FCFA = 1 €'}</span>
+              <span class="swap-badge">⇅ Taux ${isEURToCFA ? `1 € = ${getSendRate()} FCFA` : `${getWithdrawalRate()} FCFA = 1 €`}</span>
               <span class="swap-line"></span>
             </div>
 
@@ -173,7 +174,7 @@ export class Converter {
             <div class="summary-body">
               <div class="summary-row">
                 <span>Taux appliqué</span>
-                <b id="res-rate">${isEURToCFA ? '1 EUR = 650 FCFA' : '660 FCFA = 1 EUR'}</b>
+                <b id="res-rate">${isEURToCFA ? `1 EUR = ${getSendRate()} FCFA` : `${getWithdrawalRate()} FCFA = 1 EUR`}</b>
               </div>
               <div class="summary-row">
                 <span>${isEURToCFA ? 'Montant envoyé <em class="comm-hint">sans commission</em>' : 'Vous déposez'}</span>
@@ -755,7 +756,7 @@ export class Converter {
       if (isEURToCFA) {
         const commission = getCommission(amountEUR);
         const totalToPay = amountEUR + commission;
-        const amountReceived = Math.round(amountEUR * 650);
+        const amountReceived = Math.round(amountEUR * getSendRate());
         this.result = { direction: 'EUR_TO_CFA', amountSent: amountEUR, currencySent: 'EUR', amountReceived, currencyReceived: 'CFA', commission, totalToPay };
         if (cfaInput) cfaInput.value = amountReceived.toString();
         if (totalInput) totalInput.value = this.inputNum(totalToPay);
@@ -763,7 +764,7 @@ export class Converter {
         // Le client saisit le NET reçu → on retrouve le brut (commission incluse)
         const grossEUR = this.grossFromNet(amountEUR);
         const commission = getCommission(grossEUR);
-        const amountToDeposit = Math.round(grossEUR * 660);
+        const amountToDeposit = Math.round(grossEUR * getWithdrawalRate());
         this.result = { direction: 'CFA_TO_EUR', amountSent: amountToDeposit, currencySent: 'CFA', amountReceived: amountEUR, currencyReceived: 'EUR', commission, totalToPay: amountToDeposit };
         if (cfaInput) cfaInput.value = amountToDeposit.toString();
         if (totalInput) totalInput.value = this.inputNum(grossEUR);
@@ -783,14 +784,14 @@ export class Converter {
     try {
       if (isEURToCFA) {
         const amountReceived = amountCFA;
-        const amountSent = amountCFA / 650;
+        const amountSent = amountCFA / getSendRate();
         const commission = getCommission(amountSent);
         const totalToPay = amountSent + commission;
         this.result = { direction: 'EUR_TO_CFA', amountSent, currencySent: 'EUR', amountReceived, currencyReceived: 'CFA', commission, totalToPay };
         if (eurInput) eurInput.value = this.inputNum(amountSent);
         if (totalInput) totalInput.value = this.inputNum(totalToPay);
       } else {
-        const grossEUR = amountCFA / 660;
+        const grossEUR = amountCFA / getWithdrawalRate();
         const commission = getCommission(grossEUR);
         const amountReceived = Math.max(0, Math.floor(grossEUR - commission));
         this.result = { direction: 'CFA_TO_EUR', amountSent: amountCFA, currencySent: 'CFA', amountReceived, currencyReceived: 'EUR', commission, totalToPay: amountCFA };
@@ -819,7 +820,7 @@ export class Converter {
         const amountSent = this.netFromTotal(totalEUR);
         const commission = getCommission(amountSent);
         const totalToPay = amountSent + commission;
-        const amountReceived = Math.round(amountSent * 650);
+        const amountReceived = Math.round(amountSent * getSendRate());
         this.result = { direction: 'EUR_TO_CFA', amountSent, currencySent: 'EUR', amountReceived, currencyReceived: 'CFA', commission, totalToPay };
         if (eurInput) eurInput.value = this.inputNum(amountSent);
         if (cfaInput) cfaInput.value = amountReceived.toString();
@@ -827,7 +828,7 @@ export class Converter {
         const grossEUR = totalEUR;
         const commission = getCommission(grossEUR);
         const amountReceived = Math.max(0, Math.floor(grossEUR - commission));
-        const amountToDeposit = Math.round(grossEUR * 660);
+        const amountToDeposit = Math.round(grossEUR * getWithdrawalRate());
         this.result = { direction: 'CFA_TO_EUR', amountSent: amountToDeposit, currencySent: 'CFA', amountReceived, currencyReceived: 'EUR', commission, totalToPay: amountToDeposit };
         if (eurInput) eurInput.value = amountReceived.toString();
         if (cfaInput) cfaInput.value = amountToDeposit.toString();
@@ -963,7 +964,7 @@ export class Converter {
       this.setVal('#res-received', this.fmt(this.result.amountReceived, 'CFA'), true);
     } else {
       this.setVal('#res-sent', this.fmt(this.result.amountSent, 'CFA'));
-      this.setVal('#res-gross', this.fmt(this.result.amountSent / 660, 'EUR'));
+      this.setVal('#res-gross', this.fmt(this.result.amountSent / getWithdrawalRate(), 'EUR'));
       this.setVal('#res-commission', `− ${commLabel}`);
       this.setVal('#res-received', this.fmt(this.result.amountReceived, 'EUR'), true);
     }

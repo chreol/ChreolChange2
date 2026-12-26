@@ -7,6 +7,7 @@ import {
 } from '@/services/clientOrders';
 import { COUNTRY_OPTIONS } from '@/services/receiptCountries';
 import { bindMobileMoneyAgreement, enhancePhoneInputs } from '@/components/PhoneField';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 
 export type TransactionChannelSlug = 'mobile-money' | 'paypal' | 'virement';
 type PayoutMode = 'IRIS' | 'VIREMENT' | 'ESPECES' | 'MOMO';
@@ -126,7 +127,7 @@ export class TransactionPage {
     const baseFee = this.meta.feePerBracket;
 
     if (this.meta.channel === 'MOMO' && this.dir === 'RETRAIT') {
-      const grossEur = amt / 660;
+      const grossEur = amt / getWithdrawalRate();
       const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
       const commissionEur = tranches * baseFee;
       const netEur = Math.max(0, Math.floor(grossEur - commissionEur));
@@ -149,7 +150,7 @@ export class TransactionPage {
         currencySent: 'EUR',
         tranches,
         commissionEur,
-        netReceive: Math.round(netEur * 650),
+        netReceive: Math.round(netEur * getSendRate()),
         currencyReceive: 'FCFA',
       };
     }
@@ -165,17 +166,17 @@ export class TransactionPage {
         currencySent: 'EUR',
         tranches,
         commissionEur,
-        netReceive: isMomoOut ? Math.round(netEur * 650) : netEur,
+        netReceive: isMomoOut ? Math.round(netEur * getSendRate()) : netEur,
         currencyReceive: isMomoOut ? 'FCFA' : 'EUR',
       };
     }
 
     // Envoi PayPal ou Envoi Virement (option EUR / FCFA)
-    const grossEur = this.currency === 'FCFA' ? amt / 650 : amt;
+    const grossEur = this.currency === 'FCFA' ? amt / getSendRate() : amt;
     const tranches = grossEur > 0 ? Math.ceil(grossEur / 100) : 0;
     const commissionEur = tranches * baseFee;
     const netEur = Math.max(0, Number((grossEur - commissionEur).toFixed(2)));
-    const netReceive = this.currency === 'FCFA' ? Math.round(netEur * 650) : netEur;
+    const netReceive = this.currency === 'FCFA' ? Math.round(netEur * getSendRate()) : netEur;
 
     return {
       amountSent: amt,
@@ -348,7 +349,14 @@ export class TransactionPage {
     const p = this.computePreview();
     const isEnvoi = this.dir === 'ENVOI';
     const title = isEnvoi ? this.meta.envoiTitle : this.meta.retraitTitle;
-    const badge = isEnvoi ? this.meta.envoiBadge : this.meta.retraitBadge;
+    const badge =
+      this.meta.channel === 'MOMO'
+        ? isEnvoi
+          ? `3 € / tranche de 100 € · 1 € = ${getSendRate()} FCFA`
+          : `3 € / tranche de 100 € · ${getWithdrawalRate()} FCFA = 1 €`
+        : isEnvoi
+          ? this.meta.envoiBadge
+          : this.meta.retraitBadge;
     const subtitle = isEnvoi ? this.meta.envoiSubtitle : this.meta.retraitSubtitle;
 
     const inputCls =

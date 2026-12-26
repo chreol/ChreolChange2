@@ -1,5 +1,6 @@
 // src/pages/Services.ts
 import { Layout } from '@/components/Layout';
+import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 
 export class ServicesPage {
   private container: HTMLElement;
@@ -167,7 +168,7 @@ export class ServicesPage {
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-bold">
-                1 € = 650 FCFA (Envoi) · 660 FCFA (Retrait)
+                1 € = ${getSendRate()} FCFA (Envoi) · ${getWithdrawalRate()} FCFA (Retrait)
               </span>
               <button type="button" id="tarifs-toggle" aria-expanded="false" aria-controls="tarifs-panel"
                       class="px-3.5 py-1.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer hover:brightness-105 transition-all">
@@ -189,20 +190,20 @@ export class ServicesPage {
                 </thead>
                 <tbody class="divide-y divide-white/10 text-blue-100">
                   ${[
-                    [50, 3, 53, 32500],
-                    [100, 3, 103, 65000],
-                    [200, 6, 206, 130000],
-                    [300, 9, 309, 195000],
-                    [500, 15, 515, 325000],
-                    [1000, 30, 1030, 650000],
+                    [50, 3, 53],
+                    [100, 3, 103],
+                    [200, 6, 206],
+                    [300, 9, 309],
+                    [500, 15, 515],
+                    [1000, 30, 1030],
                   ]
                     .map(
-                      ([s, c, t, f]) => `
+                      ([s, c, t]) => `
                     <tr class="hover:bg-white/5 transition-colors">
                       <td class="py-3 px-4 font-bold text-white">${s} €</td>
                       <td class="py-3 px-4 text-center text-amber-300 font-semibold">${c} €</td>
                       <td class="py-3 px-4 text-center font-bold">${t} €</td>
-                      <td class="py-3 px-4 text-right font-extrabold text-emerald-400">${f.toLocaleString('fr-FR')} FCFA</td>
+                      <td class="py-3 px-4 text-right font-extrabold text-emerald-400">${(s * getSendRate()).toLocaleString('fr-FR')} FCFA</td>
                     </tr>
                   `
                     )
