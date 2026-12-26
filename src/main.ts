@@ -44,11 +44,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             L'euro part d'ici.<br/>
             <span class="text-[#C4A46A]">Le CFA arrive là-bas.</span>
           </h1>
-          <p class="text-blue-100/90 text-base md:text-lg mt-3 max-w-3xl leading-relaxed">
+          <p class="hero-copy text-blue-100/90 text-base md:text-lg mt-3 max-w-3xl leading-relaxed">
             Le taux est écrit avant que vous payiez : <strong class="text-amber-300">1 € = <span data-rate="send">${getSendRate()}</span> FCFA</strong>.
             Votre proche reçoit sur Mobile Money, dès 5 minutes après confirmation.
           </p>
-          <div class="flex flex-wrap gap-2 mt-4">
+          <div class="hero-rates flex flex-wrap gap-2 mt-4">
             <span class="trust-badge">💶 1 € = <span data-rate="send">${getSendRate()}</span> FCFA</span>
             <span class="trust-badge">🌍 Retrait : <span data-rate="withdrawal">${getWithdrawalRate()}</span> FCFA = 1 €</span>
             <span class="trust-badge">📍 Athènes · Yaoundé · Douala</span>
