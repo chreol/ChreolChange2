@@ -193,13 +193,14 @@ header {
   /* ── Bouton or premium ── */
   .btn-gold {
     @apply inline-flex items-center justify-center gap-2
-           text-slate-900 font-extrabold text-sm px-5 py-3 rounded-xl
-           shadow-lg transition-all duration-200 active:scale-95
-           hover:shadow-amber-400/40 hover:shadow-xl;
-    background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%);
+           font-extrabold text-sm px-5 py-3 rounded-xl
+           shadow-lg transition-all duration-200 active:scale-95;
+    color: #100E0B;
+    background: #C4A46A;
   }
   .btn-gold:hover {
-    background: linear-gradient(135deg, #fcd34d 0%, #fbbf24 100%);
+    background: #C4A46A;
+    filter: brightness(1.06);
   }
 
   /* ── Toggle Envoi / Retrait ── */
@@ -710,8 +711,8 @@ header {
   border-radius: 0.85rem;
   font-weight: 800;
   font-size: 0.9rem;
-  color: #0f172a;
-  background: linear-gradient(135deg, #fcd34d, #f59e0b);
+  color: #100E0B;
+  background: #C4A46A;
   box-shadow: 0 10px 24px -12px rgba(245, 158, 11, 0.95);
 }
 
@@ -756,9 +757,9 @@ body.scrolled-away .sim-jump-bar {
   margin-top: 0.85rem;
   padding: 0.75rem;
   border-radius: 0.85rem;
-  background: #fff;
-  border: 1px solid #fcd34d;
-  color: #1e293b;
+  background: #1A1713;
+  border: 1px solid #4A4338;
+  color: #F3EEE4;
   font-size: 0.875rem;
   font-weight: 600;
   line-height: 1.35;
@@ -1007,8 +1008,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   width: min(40rem, 100%);
   max-height: min(86vh, 40rem);
   overflow: auto;
-  background: #fff;
-  color: #0f172a;
+  background: #1A1713;
+  color: #F3EEE4;
   border-radius: 1.25rem;
   padding: 1.25rem 1.25rem 1.5rem;
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
@@ -1028,7 +1029,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .legal-card p, .legal-card li {
   font-size: 0.92rem;
   line-height: 1.45;
-  color: #334155;
+  color: #B5AD9F;
 }
 .legal-card ul {
   margin: 0.75rem 0 0;

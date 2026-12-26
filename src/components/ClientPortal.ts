@@ -464,7 +464,7 @@ export class ClientPortal {
               <button type="button" data-open-order="PAYPAL:ENVOI" aria-expanded="${paypalActive && this.paypalDir === 'ENVOI' ? 'true' : 'false'}" class="py-2.5 rounded-xl font-extrabold text-xs text-center cursor-pointer transition-colors ${
                 paypalActive && this.paypalDir === 'ENVOI'
                   ? 'bg-blue-50 text-slate-950 ring-2 ring-blue-200'
-                  : 'bg-white text-slate-950 hover:bg-blue-50'
+                  : 'bg-[#C4A46A] text-[#100E0B] hover:brightness-105'
               }">
                 📤 Envoi
               </button>
@@ -1016,7 +1016,7 @@ export class ClientPortal {
                   <input name="notes" type="text" placeholder="Remarque / précision (optionnel)" class="${inputCls}" />
                   ${this.loyaltyOrderFields(inputCls, labelCls)}
 
-                  <button type="submit" class="w-full py-3 px-4 rounded-xl bg-white hover:bg-blue-50 text-slate-950 font-extrabold text-sm shadow-lg cursor-pointer">
+                  <button type="submit" class="w-full py-3 px-4 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-sm shadow-lg cursor-pointer">
                     ${this.paypalDir === 'ENVOI' ? '💳 Valider Envoi PayPal' : '💳 Valider Retrait PayPal'}
                   </button>
                 </form>
@@ -1212,12 +1212,12 @@ export class ClientPortal {
                           <div class="grid grid-cols-2 gap-2">
                             <button type="button" data-auth-mode="login" class="py-2 rounded-lg text-xs font-bold border cursor-pointer ${
                               this.authMode === 'login'
-                                ? 'bg-white text-slate-950 border-white'
+                                ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A]'
                                 : 'bg-[#050d1f] text-blue-100 border-white/15'
                             }">Se connecter</button>
                             <button type="button" data-auth-mode="register" class="py-2 rounded-lg text-xs font-bold border cursor-pointer ${
                               this.authMode === 'register'
-                                ? 'bg-white text-slate-950 border-white'
+                                ? 'bg-[#C4A46A] text-[#100E0B] border-[#C4A46A]'
                                 : 'bg-[#050d1f] text-blue-100 border-white/15'
                             }">Créer un compte</button>
                           </div>
@@ -1244,8 +1244,8 @@ export class ClientPortal {
                                   <input id="reg-email" type="email" required placeholder="Email obligatoire pour la carte fidélité *" class="${inputCls}" />
                                   ${this.referralFieldHtml(inputCls)}
                                   <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / Code PIN (4+ car.) *" class="${inputCls}" />
-                                  <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-extrabold text-sm cursor-pointer">
-                                    ✨ Créer mon compte sans confirmation
+                                  <button type="submit" class="w-full py-2.5 rounded-xl bg-[#C4A46A] hover:brightness-105 text-[#100E0B] font-extrabold text-sm cursor-pointer">
+                                    Créer mon compte
                                   </button>
                                 </form>
                               `
@@ -2618,7 +2618,7 @@ export class ClientPortal {
             ${this.referralFieldHtml('w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white')}
             <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / PIN *" class="w-full rounded-xl border border-amber-400/30 bg-[#081229]/90 px-3.5 py-2.5 text-sm text-white" />
             <input id="reg-wants-email" type="checkbox" class="hidden" checked />
-            <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-400 text-slate-950 font-extrabold text-sm cursor-pointer">Créer mon compte</button>
+            <button type="submit" class="w-full py-2.5 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-sm cursor-pointer">Créer mon compte</button>
           </form>
         </div>
       `;
@@ -2674,7 +2674,7 @@ export class ClientPortal {
                   }
                   <div class="flex flex-wrap gap-2 pt-3">
                     <button type="button" id="loyalty-download-jpg" class="px-3 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold cursor-pointer">Télécharger JPG</button>
-                    <button type="button" id="loyalty-download-pdf" class="px-3 py-2 rounded-xl bg-white text-slate-950 text-xs font-extrabold cursor-pointer">Télécharger PDF</button>
+                    <button type="button" id="loyalty-download-pdf" class="px-3 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">Télécharger PDF</button>
                     <button type="button" id="loyalty-share-ref" class="px-3 py-2 rounded-xl border border-amber-400/50 text-amber-300 text-xs font-extrabold cursor-pointer">Partager le code</button>
                   </div>
                 </div>
@@ -2715,7 +2715,7 @@ export class ClientPortal {
           <input id="loyalty-scan-input" type="text" placeholder="CHL-50001 ou contenu du QR" class="w-full rounded-xl border border-amber-400/30 bg-[#050d1f] px-3.5 py-2.5 text-sm text-white" />
           <input id="loyalty-scan-file" type="file" accept="image/*" class="w-full text-xs text-blue-100" />
           <div class="flex flex-wrap gap-2">
-            <button type="submit" class="px-4 py-2 rounded-xl bg-white text-slate-950 font-extrabold text-xs cursor-pointer">Lire la carte</button>
+            <button type="submit" class="px-4 py-2 rounded-xl bg-[#C4A46A] text-[#100E0B] font-extrabold text-xs cursor-pointer">Lire la carte</button>
             <button type="button" id="loyalty-camera-btn" class="px-4 py-2 rounded-xl border border-amber-400/40 text-amber-300 font-extrabold text-xs cursor-pointer">Ouvrir la caméra</button>
             <button type="button" id="loyalty-camera-stop" class="px-4 py-2 rounded-xl border border-red-400/40 text-red-300 font-extrabold text-xs cursor-pointer">Arrêter</button>
           </div>

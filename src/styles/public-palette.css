@@ -1,0 +1,416 @@
+/* Palette premium du site public. L’administration n’importe pas ce fichier. */
+:root {
+  --ink: #100e0b;
+  --velvet: #1a1713;
+  --ivory: #f3eee4;
+  --sand: #b5ad9f;
+  --gold: #c4a46a;
+  --olive: #8eaa88;
+  --copper: #d0894a;
+  --line: #4a4338;
+}
+
+body.public-chrome {
+  background-color: var(--ink) !important;
+  color: var(--ivory);
+}
+
+body.public-chrome :where(a, button, summary, input, textarea, select, [tabindex]):focus-visible {
+  outline-color: var(--gold);
+}
+
+/* Surfaces claires → velours, pour supprimer les bandes blanches */
+body.public-chrome .bg-white:not(img),
+body.public-chrome .bg-white\/95,
+body.public-chrome .bg-white\/90,
+body.public-chrome .bg-slate-50,
+body.public-chrome .bg-slate-50\/60,
+body.public-chrome .bg-gray-50,
+body.public-chrome .bg-gray-800,
+body.public-chrome .bg-slate-100,
+body.public-chrome .bg-gray-100,
+body.public-chrome .bg-amber-50,
+body.public-chrome .bg-amber-50\/50,
+body.public-chrome .bg-amber-50\/70,
+body.public-chrome .bg-amber-50\/80,
+body.public-chrome .bg-green-50,
+body.public-chrome .bg-green-50\/70,
+body.public-chrome .bg-blue-50,
+body.public-chrome .bg-indigo-50,
+body.public-chrome .bg-sky-50,
+body.public-chrome .bg-purple-50,
+body.public-chrome .bg-orange-50,
+body.public-chrome .bg-yellow-50,
+body.public-chrome .bg-blue-100,
+body.public-chrome .bg-sky-100,
+body.public-chrome .bg-purple-100,
+body.public-chrome .from-blue-50,
+body.public-chrome .to-indigo-50,
+body.public-chrome .from-white,
+body.public-chrome .from-white\/95,
+body.public-chrome .via-slate-50\/95,
+body.public-chrome .to-white\/95,
+body.public-chrome .bg-gradient-to-b.from-white\/95,
+body.public-chrome .bg-gradient-to-br.from-blue-50 {
+  background-color: var(--velvet) !important;
+  background-image: none !important;
+}
+
+body.public-chrome img.bg-white {
+  background-color: var(--ivory) !important;
+}
+
+/* Texte sombre resté sur une surface devenue sombre */
+body.public-chrome .text-slate-950,
+body.public-chrome .text-slate-900,
+body.public-chrome .text-slate-800,
+body.public-chrome .text-gray-900,
+body.public-chrome .text-gray-800,
+body.public-chrome .text-gray-700 {
+  color: var(--ivory) !important;
+}
+
+body.public-chrome .text-slate-600,
+body.public-chrome .text-slate-500,
+body.public-chrome .text-slate-400,
+body.public-chrome .text-gray-600,
+body.public-chrome .text-gray-500,
+body.public-chrome .text-gray-400 {
+  color: var(--sand) !important;
+}
+
+body.public-chrome .text-blue-700,
+body.public-chrome .text-blue-800,
+body.public-chrome .text-amber-600,
+body.public-chrome .text-amber-700,
+body.public-chrome .text-amber-800,
+body.public-chrome .text-amber-900 {
+  color: var(--gold) !important;
+}
+
+body.public-chrome .text-green-600,
+body.public-chrome .text-green-800,
+body.public-chrome .text-green-300,
+body.public-chrome .text-green-400,
+body.public-chrome .text-emerald-600,
+body.public-chrome .text-emerald-700 {
+  color: var(--olive) !important;
+}
+
+body.public-chrome .border-slate-200,
+body.public-chrome .border-slate-200\/80,
+body.public-chrome .border-gray-200,
+body.public-chrome .border-gray-300,
+body.public-chrome .border-slate-300,
+body.public-chrome .border-amber-200,
+body.public-chrome .border-amber-300,
+body.public-chrome .border-green-200,
+body.public-chrome .border-green-300,
+body.public-chrome .border-green-500,
+body.public-chrome .border-orange-500,
+body.public-chrome .border-yellow-400,
+body.public-chrome .border-blue-200 {
+  border-color: var(--line) !important;
+}
+
+/* Bouton principal : or, texte encre */
+body.public-chrome .btn-gold,
+body.public-chrome .btn-primary,
+body.public-chrome .btn-secondary,
+body.public-chrome .sim-cta,
+body.public-chrome .sim-jump-bar,
+body.public-chrome button.bg-white,
+body.public-chrome a.bg-white,
+body.public-chrome .bg-amber-400,
+body.public-chrome .bg-emerald-400,
+body.public-chrome .from-amber-300:not(.bg-clip-text) {
+  background: var(--gold) !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  border-color: var(--gold) !important;
+  box-shadow: none;
+}
+
+body.public-chrome .bg-clip-text {
+  background: none !important;
+  background-image: none !important;
+  color: var(--gold) !important;
+  -webkit-text-fill-color: var(--gold);
+}
+
+body.public-chrome .btn-gold:hover,
+body.public-chrome .sim-cta:hover,
+body.public-chrome button.bg-white:hover {
+  filter: brightness(1.06);
+}
+
+body.public-chrome .btn-gold,
+body.public-chrome .sim-jump-bar {
+  color: var(--ink) !important;
+}
+
+/* Bouton secondaire : contour or, texte ivoire */
+body.public-chrome .btn-outline,
+body.public-chrome .btn-navy,
+body.public-chrome .wa-btn-cancel {
+  background: transparent !important;
+  background-image: none !important;
+  color: var(--ivory) !important;
+  border: 1px solid var(--gold) !important;
+}
+
+body.public-chrome .btn-outline:hover,
+body.public-chrome .btn-navy:hover {
+  background: rgba(196, 164, 106, 0.12) !important;
+  color: var(--ivory) !important;
+}
+
+/* Champs */
+body.public-chrome .input-field,
+body.public-chrome input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+body.public-chrome textarea,
+body.public-chrome select {
+  background-color: var(--velvet);
+  color: var(--ivory);
+  border-color: var(--line);
+}
+
+body.public-chrome input::placeholder,
+body.public-chrome textarea::placeholder {
+  color: var(--sand);
+}
+
+body.public-chrome .amount-card,
+body.public-chrome .step-card,
+body.public-chrome .card,
+body.public-chrome .faq-card,
+body.public-chrome .faq-col,
+body.public-chrome .premium-table-wrap {
+  background: var(--velvet) !important;
+  border-color: var(--line) !important;
+  color: var(--ivory);
+}
+
+body.public-chrome .amount-field,
+body.public-chrome .dir-toggle,
+body.public-chrome .rate-hint,
+body.public-chrome .swap-badge {
+  background: var(--ink) !important;
+  border-color: var(--line) !important;
+  color: var(--sand);
+}
+
+body.public-chrome .amount-input,
+body.public-chrome .section-title,
+body.public-chrome .acc-title,
+body.public-chrome .faq-qtext,
+body.public-chrome .faq-col h3 {
+  color: var(--ivory) !important;
+}
+
+body.public-chrome .section-title em,
+body.public-chrome .section-sub,
+body.public-chrome .faq-col p,
+body.public-chrome .faq-a p,
+body.public-chrome .amount-label,
+body.public-chrome .step-label {
+  color: var(--sand) !important;
+}
+
+body.public-chrome .section-title em {
+  color: var(--gold) !important;
+}
+
+body.public-chrome .badge-gold,
+body.public-chrome .badge-navy {
+  color: var(--gold) !important;
+  background: rgba(196, 164, 106, 0.12) !important;
+  border-color: var(--line) !important;
+}
+
+body.public-chrome .hero-empire,
+body.public-chrome .hero-premium,
+body.public-chrome .summary-panel,
+body.public-chrome .cta-info-banner,
+body.public-chrome .step-head,
+body.public-chrome .premium-table thead tr,
+body.public-chrome .wa-dialog-panel,
+body.public-chrome .faq-line-wrap,
+body.public-chrome .guide-line,
+body.public-chrome .guide-col {
+  background: var(--ink) !important;
+  background-image: none !important;
+  color: var(--ivory);
+  border-color: var(--line);
+}
+
+body.public-chrome .summary-panel,
+body.public-chrome .glass-sim,
+body.public-chrome .faq-card,
+body.public-chrome .wa-dialog-panel {
+  background: var(--velvet) !important;
+  border-color: var(--line) !important;
+}
+
+body.public-chrome .summary-hero {
+  background: rgba(142, 170, 136, 0.14) !important;
+  border-color: var(--olive) !important;
+}
+
+body.public-chrome .summary-hero > span,
+body.public-chrome .summary-hero > b,
+body.public-chrome .text-emerald-300,
+body.public-chrome .text-emerald-400 {
+  color: var(--olive) !important;
+}
+
+body.public-chrome .text-amber-300,
+body.public-chrome .text-amber-400,
+body.public-chrome .row-total > b {
+  color: var(--gold) !important;
+}
+
+body.public-chrome .dir-btn-active {
+  background: var(--gold) !important;
+  color: var(--ink) !important;
+}
+
+body.public-chrome .pill-eur,
+body.public-chrome .pill-cfa,
+body.public-chrome .pill-total,
+body.public-chrome .step-num,
+body.public-chrome .faq-num,
+body.public-chrome .hero-check-icon,
+body.public-chrome .faq-col h3 span {
+  background: var(--gold) !important;
+  color: var(--ink) !important;
+  border-color: var(--gold) !important;
+}
+
+body.public-chrome .dest-banner {
+  background: rgba(208, 137, 74, 0.12) !important;
+  border-color: var(--copper) !important;
+}
+
+body.public-chrome .dest-banner span,
+body.public-chrome .dest-banner strong {
+  color: var(--copper) !important;
+}
+
+body.public-chrome .terms-check,
+body.public-chrome .legal-card {
+  background: var(--velvet) !important;
+  color: var(--ivory) !important;
+  border-color: var(--line) !important;
+}
+
+body.public-chrome .legal-card p,
+body.public-chrome .legal-card li {
+  color: var(--sand) !important;
+}
+
+body.public-chrome .legal-kicker {
+  color: var(--gold) !important;
+}
+
+body.public-chrome .legal-close {
+  background: var(--gold) !important;
+  color: var(--ink) !important;
+}
+
+body.public-chrome .cash-thumb,
+body.public-chrome .cash-thumb img {
+  background: var(--velvet) !important;
+}
+
+body.public-chrome .whatsapp-float {
+  background: var(--olive) !important;
+  color: var(--ink) !important;
+}
+
+body.public-chrome .wa-btn-send {
+  background: var(--olive) !important;
+  color: var(--ink) !important;
+}
+
+body.public-chrome .nav-dropdown-panel,
+body.public-chrome #global-search-results {
+  background: var(--velvet) !important;
+  border-color: var(--line) !important;
+}
+
+body.public-chrome #page-scrollbar {
+  background: var(--ink) !important;
+  border-left-color: var(--line) !important;
+}
+
+body.public-chrome #page-scrollbar-thumb {
+  background: var(--gold) !important;
+  box-shadow: none;
+}
+
+body.public-chrome .africa-embed .step-card,
+body.public-chrome .africa-embed .country-btn,
+body.public-chrome .africa-embed .input-field,
+body.public-chrome .africa-embed .amount-field,
+body.public-chrome .africa-embed .pay-btn,
+body.public-chrome .africa-embed .net-btn {
+  background: var(--velvet) !important;
+  color: var(--ivory) !important;
+  border-color: var(--line) !important;
+}
+
+body.public-chrome .africa-embed .section-title,
+body.public-chrome .africa-embed .amount-input,
+body.public-chrome .africa-embed label {
+  color: var(--ivory) !important;
+}
+
+body.public-chrome .africa-embed .section-sub,
+body.public-chrome .africa-embed .amount-label,
+body.public-chrome .africa-embed .country-btn span {
+  color: var(--sand) !important;
+}
+
+body.public-chrome .country-btn,
+body.public-chrome .net-btn,
+body.public-chrome .pay-btn,
+body.public-chrome .payout-btn,
+body.public-chrome .cm-net {
+  background: var(--velvet) !important;
+  color: var(--ivory) !important;
+  border-color: var(--line) !important;
+}
+
+body.public-chrome [class*="081229"],
+body.public-chrome [class*="050d1f"],
+body.public-chrome [class*="0d1c3d"],
+body.public-chrome [class*="071226"] {
+  background-color: var(--velvet) !important;
+}
+
+body.public-chrome header,
+body.public-chrome footer,
+body.public-chrome .hero-empire,
+body.public-chrome .hero-premium {
+  background-color: var(--ink) !important;
+}
+
+body.public-chrome .text-blue-100,
+body.public-chrome .text-blue-200,
+body.public-chrome .text-blue-50 {
+  color: var(--sand) !important;
+}
+
+body.public-chrome button[class*="bg-[#25D366]"],
+body.public-chrome a[class*="bg-[#25D366]"] {
+  background: var(--gold) !important;
+  background-image: none !important;
+  color: var(--ink) !important;
+  border-color: var(--gold) !important;
+}
+
+body.public-chrome .whatsapp-float {
+  background: var(--olive) !important;
+  color: var(--ink) !important;
+}

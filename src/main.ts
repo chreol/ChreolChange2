@@ -1,5 +1,6 @@
 // src/main.ts
 import './styles/main.css';
+import './styles/public-palette.css';
 import { Converter } from '@/components/Converter';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { SEOHead } from '@/components/SEOHead';
@@ -39,7 +40,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <span class="hero-pill"><span class="dot-live"></span> CHANGE EUR ↔ CFA · GRÈCE ET AFRIQUE</span>
           <h1 class="text-3xl md:text-4xl xl:text-5xl font-extrabold leading-[1.05] mt-4 tracking-tight">
             L'euro part d'ici.<br/>
-            <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500">Le CFA arrive là-bas.</span>
+            <span class="text-[#C4A46A]">Le CFA arrive là-bas.</span>
           </h1>
           <p class="text-blue-100/90 text-base md:text-lg mt-3 max-w-3xl leading-relaxed">
             Le taux est écrit avant que vous payiez : <strong class="text-amber-300">1 € = 650 FCFA</strong>.
@@ -111,7 +112,7 @@ document.addEventListener('DOMContentLoaded', () => {
       </section>
 
       <!-- ── Images expliquées · storytelling ── -->
-      <section class="py-16 md:py-24 bg-white/95">
+      <section class="py-16 md:py-24 bg-[#100E0B]">
         <div class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10">
           <div class="section-head">
             <span class="section-badge badge-navy">POURQUOI CHREOL EMPIRE</span>
@@ -152,17 +153,17 @@ document.addEventListener('DOMContentLoaded', () => {
                 cta: 'Commencer maintenant →', href: '#converter', gold: true,
               },
             ].map(s => `
-            <article class="group bg-white rounded-[1.75rem] border border-slate-200 shadow-lg hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col">
-              <div class="relative overflow-hidden flex-shrink-0" style="background:linear-gradient(135deg,#f8fafc,#fff7ed)">
+            <article class="group bg-[#1A1713] rounded-[1.75rem] border border-[#4A4338] shadow-lg hover:shadow-2xl hover:-translate-y-1 transition-all duration-300 overflow-hidden flex flex-col">
+              <div class="relative overflow-hidden flex-shrink-0 bg-[#1A1713]">
                 <img src="${s.src}" alt="${s.title}"
                      class="w-full h-52 object-contain p-4 transition-transform duration-500 group-hover:scale-[1.05]"
                      onerror="this.closest('div').style.display='none'"/>
                 <span class="absolute top-3 left-3 text-[10px] font-extrabold tracking-wide px-3 py-1.5 rounded-full shadow ${s.badgeCls}">${s.badge}</span>
               </div>
               <div class="p-6 flex flex-col flex-1">
-                <h3 class="text-lg font-extrabold text-slate-800 tracking-tight">${s.title}</h3>
-                <p class="text-sm text-slate-500 leading-relaxed mt-2 flex-1">${s.text}</p>
-                <a href="${s.href}" class="inline-flex items-center gap-1.5 mt-4 font-extrabold text-sm transition-all ${s.gold ? 'text-amber-600 hover:text-amber-500' : 'text-blue-700 hover:text-amber-600'}">
+                <h3 class="text-lg font-extrabold text-[#F3EEE4] tracking-tight">${s.title}</h3>
+                <p class="text-sm text-[#B5AD9F] leading-relaxed mt-2 flex-1">${s.text}</p>
+                <a href="${s.href}" class="inline-flex items-center gap-1.5 mt-4 font-extrabold text-sm transition-all text-[#C4A46A] hover:text-[#F3EEE4]">
                   ${s.cta}
                   <span class="transition-transform group-hover:translate-x-1">→</span>
                 </a>
@@ -182,7 +183,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 </ul>
                 <a href="#converter" class="btn-gold w-full mt-6 text-base">💱 Simuler mon transfert</a>
                 <button type="button" data-wa-contact data-wa-context="Demande d'informations — carte CTA storytelling"
-                   class="inline-flex items-center justify-center gap-2 w-full mt-3 bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold py-3 px-6 rounded-xl transition-all active:scale-95 cursor-pointer">
+                   class="inline-flex items-center justify-center gap-2 w-full mt-3 bg-transparent hover:bg-[#C4A46A]/10 border border-[#C4A46A] text-[#F3EEE4] font-semibold py-3 px-6 rounded-xl transition-all active:scale-95 cursor-pointer">
                   ℹ️ Demander des informations
                 </button>
               </div>
@@ -194,12 +195,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
       <div class="guide-line">
       <!-- Comment ça marche — accordion -->
-      <details class="guide-col bg-white/95 border-r border-slate-200" id="how-it-works">
+      <details class="guide-col bg-[#100E0B] border-r border-[#4A4338]" id="how-it-works">
         <summary class="cursor-pointer flex justify-between items-center list-none gap-2">
           <h2 class="acc-title">📋 Comment ça marche</h2>
           <span class="acc-arrow">▼</span>
         </summary>
-        <div class="pb-10 bg-gray-50">
+        <div class="pb-10 bg-[#100E0B]">
           <div class="max-w-4xl mx-auto px-4 pt-4">
             <div class="grid grid-cols-1 gap-3">
               ${[
@@ -209,7 +210,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 ['📸', '4. Preuve', 'Envoyez la capture de votre paiement sur WhatsApp'],
                 ['✅', '5. Validation', 'On confirme sur WhatsApp — réception dès 5 minutes'],
               ].map(([icon, title, desc]) => `
-                <div class="bg-white rounded-2xl p-4 shadow text-center border-t-4 border-amber-400">
+                <div class="bg-[#1A1713] rounded-2xl p-4 shadow text-center border-t-4 border-[#C4A46A] text-[#F3EEE4]">
                   <div class="text-3xl mb-2">${icon}</div>
                   <h3 class="font-bold text-sm mb-1">${title}</h3>
                   <p class="text-gray-500 text-xs">${desc}</p>
@@ -220,103 +221,103 @@ document.addEventListener('DOMContentLoaded', () => {
       </details>
 
       <!-- Méthodes de dépôt — accordion -->
-      <details class="guide-col bg-white/95" id="deposit-methods">
+      <details class="guide-col bg-[#100E0B]" id="deposit-methods">
         <summary class="cursor-pointer flex justify-between items-center list-none gap-2">
           <h2 class="acc-title">📥 Comment déposer l'argent ?</h2>
           <span class="acc-arrow">▼</span>
         </summary>
-        <div class="pb-10 bg-gradient-to-br from-blue-50 to-indigo-50">
+        <div class="pb-10 bg-[#100E0B]">
           <div class="max-w-6xl mx-auto px-4 pt-4">
             <div class="grid grid-cols-1 gap-4 mb-6">
 
               <!-- Espèces -->
-              <div class="bg-white rounded-2xl shadow-xl overflow-hidden border-2 border-green-500">
-                <div class="bg-gradient-to-r from-green-500 to-emerald-600 p-4 text-center">
+              <div class="bg-[#1A1713] rounded-2xl shadow-xl overflow-hidden border-2 border-[#4A4338]">
+                <div class="bg-[#1A1713] border-b border-[#4A4338] p-4 text-center">
                   <div class="text-5xl mb-2">💵</div>
-                  <h3 class="text-xl font-bold text-white">En Espèces</h3>
-                  <span class="inline-block bg-white/20 text-white text-xs px-3 py-1 rounded-full mt-2">Athènes</span>
+                  <h3 class="text-xl font-bold text-[#F3EEE4]">En Espèces</h3>
+                  <span class="inline-block bg-[#C4A46A]/15 text-[#C4A46A] text-xs px-3 py-1 rounded-full mt-2">Athènes</span>
                 </div>
                 <div class="p-5">
-                  <div class="bg-green-50 border-2 border-green-300 rounded-lg p-3 mb-3">
-                    <p class="font-semibold text-gray-800 text-sm">📍 Tenedou 4 — Restaurant Pakistanais</p>
-                    <p class="text-gray-500 text-xs mt-1">Platia Amerikis, Athènes</p>
+                  <div class="bg-[#100E0B] border border-[#4A4338] rounded-lg p-3 mb-3">
+                    <p class="font-semibold text-[#F3EEE4] text-sm">📍 Tenedou 4 — Restaurant Pakistanais</p>
+                    <p class="text-[#B5AD9F] text-xs mt-1">Platia Amerikis, Athènes</p>
                   </div>
-                  <ul class="text-sm space-y-1.5 text-gray-700">
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Sans frais de transaction</li>
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Sur rendez-vous</li>
-                    <li class="flex gap-2"><span class="text-amber-600">⚠</span> Filmez votre dépôt sur le comptoir</li>
+                  <ul class="text-sm space-y-1.5 text-[#B5AD9F]">
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Sans frais de transaction</li>
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Sur rendez-vous</li>
+                    <li class="flex gap-2"><span class="text-[#D0894A]">⚠</span> Filmez votre dépôt sur le comptoir</li>
                   </ul>
                 </div>
               </div>
 
               <!-- Orange Money -->
-              <div class="bg-white rounded-2xl shadow-xl overflow-hidden border-2 border-orange-500">
-                <div class="bg-gradient-to-r from-orange-500 to-red-500 p-4 flex items-center gap-3">
+              <div class="bg-[#1A1713] rounded-2xl shadow-xl overflow-hidden border-2 border-[#4A4338]">
+                <div class="bg-[#1A1713] border-b border-[#4A4338] p-4 flex items-center gap-3">
                   <img src="${orangeImg}" alt="Orange Money"
-                       class="w-14 h-14 object-contain rounded-xl bg-white p-1 shadow flex-shrink-0"
+                       class="w-14 h-14 object-contain rounded-xl bg-[#F3EEE4] p-1 shadow flex-shrink-0"
                        onerror="this.outerHTML='<div class=\'text-5xl flex-shrink-0\'>🟠</div>'"/>
                   <div>
-                    <h3 class="text-xl font-bold text-white">Orange Money</h3>
-                    <span class="inline-block bg-white/20 text-white text-xs px-2 py-0.5 rounded-full mt-1">Populaire</span>
+                    <h3 class="text-xl font-bold text-[#F3EEE4]">Orange Money</h3>
+                    <span class="inline-block bg-[#C4A46A]/15 text-[#C4A46A] text-xs px-2 py-0.5 rounded-full mt-1">Populaire</span>
                   </div>
                 </div>
                 <div class="p-5">
-                  <div class="bg-orange-50 border-2 border-orange-300 rounded-lg p-3 mb-3">
-                    <code class="text-sm font-mono text-gray-800 break-all">#150*14*518554*692251299*MONTANT#</code>
+                  <div class="bg-[#100E0B] border border-[#4A4338] rounded-lg p-3 mb-3">
+                    <code class="text-sm font-mono text-[#F3EEE4] break-all">#150*14*518554*692251299*MONTANT#</code>
                   </div>
-                  <ul class="text-sm space-y-1.5 text-gray-700">
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Traitement instantané</li>
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Traitement de 8h à 22h, 7j/7</li>
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Frais Orange à votre charge</li>
+                  <ul class="text-sm space-y-1.5 text-[#B5AD9F]">
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Traitement instantané</li>
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Traitement de 8h à 22h, 7j/7</li>
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Frais Orange à votre charge</li>
                   </ul>
                 </div>
               </div>
 
               <!-- MTN -->
-              <div class="bg-white rounded-2xl shadow-xl overflow-hidden border-2 border-yellow-400">
-                <div class="bg-gradient-to-r from-yellow-400 to-amber-500 p-4 flex items-center gap-3">
+              <div class="bg-[#1A1713] rounded-2xl shadow-xl overflow-hidden border-2 border-[#4A4338]">
+                <div class="bg-[#1A1713] border-b border-[#4A4338] p-4 flex items-center gap-3">
                   <img src="${mtnImg}" alt="MTN MoMo"
-                       class="w-14 h-14 object-contain rounded-xl bg-white p-1 shadow flex-shrink-0"
+                       class="w-14 h-14 object-contain rounded-xl bg-[#F3EEE4] p-1 shadow flex-shrink-0"
                        onerror="this.outerHTML='<div class=\'text-5xl flex-shrink-0\'>🟡</div>'"/>
                   <div>
-                    <h3 class="text-xl font-bold text-white">MTN MoMo</h3>
-                    <span class="inline-block bg-white/20 text-white text-xs px-2 py-0.5 rounded-full mt-1">Recommandé ⚡</span>
+                    <h3 class="text-xl font-bold text-[#F3EEE4]">MTN MoMo</h3>
+                    <span class="inline-block bg-[#C4A46A]/15 text-[#C4A46A] text-xs px-2 py-0.5 rounded-full mt-1">Recommandé ⚡</span>
                   </div>
                 </div>
                 <div class="p-5">
-                  <div class="bg-yellow-50 border-2 border-yellow-300 rounded-lg p-3 mb-3">
-                    <code class="text-sm font-mono text-gray-800 break-all">*126*14*672416141*MONTANT#</code>
+                  <div class="bg-[#100E0B] border border-[#4A4338] rounded-lg p-3 mb-3">
+                    <code class="text-sm font-mono text-[#F3EEE4] break-all">*126*14*672416141*MONTANT#</code>
                   </div>
-                  <ul class="text-sm space-y-1.5 text-gray-700">
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Traitement instantané</li>
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Traitement de 8h à 22h, 7j/7</li>
-                    <li class="flex gap-2"><span class="text-green-600">✓</span> Frais MTN à votre charge</li>
+                  <ul class="text-sm space-y-1.5 text-[#B5AD9F]">
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Traitement instantané</li>
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Traitement de 8h à 22h, 7j/7</li>
+                    <li class="flex gap-2"><span class="text-[#8EAA88]">✓</span> Frais MTN à votre charge</li>
                   </ul>
                 </div>
               </div>
             </div>
 
-            <div class="bg-white rounded-2xl shadow-lg p-5">
+            <div class="bg-[#1A1713] rounded-2xl shadow-lg p-5 border border-[#4A4338]">
               <h3 class="text-lg font-bold mb-4 text-center">🏦 Autres méthodes</h3>
               <div class="grid md:grid-cols-3 gap-4">
-                <div class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                  <div class="bg-blue-100 p-2 rounded text-xl">📲</div>
-                  <div><p class="font-semibold text-gray-800 text-sm">IRIS / Virement Bancaire</p><p class="text-xs text-gray-500">Disponible via le convertisseur</p></div>
+                <div class="flex items-center gap-3 p-3 bg-[#100E0B] border border-[#4A4338] rounded-lg">
+                  <div class="bg-[#1A1713] p-2 rounded text-xl">📲</div>
+                  <div><p class="font-semibold text-[#F3EEE4] text-sm">IRIS / Virement Bancaire</p><p class="text-xs text-[#B5AD9F]">Disponible via le convertisseur</p></div>
                 </div>
-                <div class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                  <div class="bg-sky-100 p-2 rounded text-xl">🅿️</div>
-                  <div><p class="font-semibold text-gray-800 text-sm">PayPal</p><p class="text-xs text-gray-500">larambambo@gmail.com</p></div>
+                <div class="flex items-center gap-3 p-3 bg-[#100E0B] border border-[#4A4338] rounded-lg">
+                  <div class="bg-[#1A1713] p-2 rounded text-xl">🅿️</div>
+                  <div><p class="font-semibold text-[#F3EEE4] text-sm">PayPal</p><p class="text-xs text-[#B5AD9F]">larambambo@gmail.com</p></div>
                 </div>
-                <div class="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-                  <div class="bg-purple-100 p-2 rounded text-xl">🌐</div>
-                  <div><p class="font-semibold text-gray-800 text-sm">ZEN International</p><p class="text-xs text-gray-500">IBAN LT08 — SEPA Europe</p></div>
+                <div class="flex items-center gap-3 p-3 bg-[#100E0B] border border-[#4A4338] rounded-lg">
+                  <div class="bg-[#1A1713] p-2 rounded text-xl">🌐</div>
+                  <div><p class="font-semibold text-[#F3EEE4] text-sm">ZEN International</p><p class="text-xs text-[#B5AD9F]">IBAN LT08 — SEPA Europe</p></div>
                 </div>
               </div>
             </div>
 
-            <div class="mt-6 bg-amber-50 border-l-4 border-amber-500 p-5 rounded-r-lg">
-              <h4 class="font-bold text-amber-900 mb-2">⚠️ Conseils de sécurité</h4>
-              <ul class="text-sm text-amber-800 space-y-1">
+            <div class="mt-6 bg-[#1A1713] border-l-4 border-[#D0894A] p-5 rounded-r-lg">
+              <h4 class="font-bold text-[#D0894A] mb-2">⚠️ Conseils de sécurité</h4>
+              <ul class="text-sm text-[#B5AD9F] space-y-1">
                 <li>• Dépôt espèces : <strong>filmez toujours votre dépôt</strong></li>
                 <li>• Mobile Money : <strong>conservez le reçu</strong> jusqu'à confirmation</li>
                 <li>• Envoyez la preuve sur WhatsApp : <strong>+30 697 359 8677</strong></li>
@@ -347,8 +348,8 @@ document.addEventListener('DOMContentLoaded', () => {
               🌍 Voir tous les pays Africa →
             </a>
               <button type="button" data-wa-contact data-wa-context="Envoi vers un autre pays africain"
-                      class="inline-flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 backdrop-blur
-                             text-white font-semibold py-3 px-8 rounded-xl transition-all text-sm border border-white/20 cursor-pointer">
+                      class="inline-flex items-center justify-center gap-2 bg-transparent hover:bg-[#C4A46A]/10
+                             text-[#F3EEE4] font-semibold py-3 px-8 rounded-xl transition-all text-sm border border-[#C4A46A] cursor-pointer">
               <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004c-1.775 0-3.548-.534-5.058-1.597l-.22-.155-2.33.61.62-2.27-.148-.236c-.99-1.577-1.514-3.397-1.514-5.268 0-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z"/></svg>
               Nous contacter
               </button>

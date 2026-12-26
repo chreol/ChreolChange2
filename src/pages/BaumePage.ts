@@ -94,7 +94,7 @@ export class BaumePage {
       ${Layout.getHeader('baume')}
 
       <main class="max-w-5xl mx-auto px-4 sm:px-6 lg:px-10 py-10 sm:py-14">
-        <section id="baume-shop" class="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#081229] via-[#0d1c3d] to-[#171310] p-6 sm:p-10 shadow-2xl space-y-6">
+        <section id="baume-shop" class="rounded-3xl border border-[#4A4338] bg-[#1A1713] p-6 sm:p-10 shadow-2xl space-y-6">
           <div>
             <span class="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-extrabold tracking-widest uppercase">
               Produits CHREOL EMPIRE
@@ -107,9 +107,9 @@ export class BaumePage {
               <strong class="text-amber-300">uniquement dans un rayon de ${BAUME_DELIVERY_RADIUS_KM} km</strong> autour de Platia Amerikis.
             </p>
             <div class="mt-6 flex flex-wrap gap-3">
-              <span class="px-3 py-1.5 rounded-full bg-emerald-500/15 border border-emerald-400/40 text-emerald-300 text-xs font-bold">5 € · sans commission</span>
-              <span class="px-3 py-1.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold">Livraison 2 € · ${BAUME_DELIVERY_RADIUS_KM} km</span>
-              <span class="px-3 py-1.5 rounded-full bg-sky-500/15 border border-sky-400/40 text-sky-200 text-xs font-bold">Retrait Platia Amerikis</span>
+              <span class="px-3 py-1.5 rounded-full bg-[#8EAA88]/15 border border-[#8EAA88]/40 text-[#8EAA88] text-xs font-bold">5 € · sans commission</span>
+              <span class="px-3 py-1.5 rounded-full bg-[#C4A46A]/15 border border-[#C4A46A]/40 text-[#C4A46A] text-xs font-bold">Livraison 2 € · ${BAUME_DELIVERY_RADIUS_KM} km</span>
+              <span class="px-3 py-1.5 rounded-full bg-[#1A1713] border border-[#4A4338] text-[#B5AD9F] text-xs font-bold">Retrait Platia Amerikis</span>
             </div>
           </div>
 

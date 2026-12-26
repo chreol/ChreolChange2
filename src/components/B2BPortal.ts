@@ -84,7 +84,7 @@ export class B2BPortal {
         <!-- En-tête B2B Corporate -->
         <div class="rounded-2xl border border-amber-400/35 bg-[#081229]/90 backdrop-blur-xl p-6 shadow-2xl flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div class="flex items-center gap-4">
-            <img src="${logoB2bImg}" alt="CHREOL EMPIRE B2B" class="w-16 h-16 rounded-2xl object-contain bg-[#FAF6EE] p-1.5 border-2 border-[#C59A4A] shrink-0" />
+            <img src="${logoB2bImg}" alt="CHREOL EMPIRE B2B" class="w-16 h-16 rounded-2xl object-contain bg-[#1A1713] p-1.5 border-2 border-[#C4A46A] shrink-0" />
             <div>
               <span class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-extrabold mb-1.5">
                 🏢 CHREOL EMPIRE B2B · RÈGLEMENTS CORPORATE
@@ -219,10 +219,10 @@ export class B2BPortal {
               </button>
             </div>
 
-            <div class="rounded-2xl border border-[#C59A4A]/40 bg-[#FAF6EE] text-[#171310] p-5 space-y-2 shadow-xl">
-              <div class="text-xs font-extrabold uppercase tracking-wider text-[#92400E]">Mentions Officielles</div>
+            <div class="rounded-2xl border border-[#4A4338] bg-[#1A1713] text-[#F3EEE4] p-5 space-y-2 shadow-xl">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-[#C4A46A]">Mentions Officielles</div>
               <div class="text-sm font-extrabold">CHREOL EMPIRE TRANSFERT — chreolempire.com</div>
-              <p class="text-xs text-[#6B5E4F] leading-relaxed">
+              <p class="text-xs text-[#B5AD9F] leading-relaxed">
                 CHREOL EMPIRE SARL · RCCM CM-NSI-02-2026-B12-0898 · NIU M092618984598Y · Sis à : Ekie Dernier poteau Yaoundé - Cameroun
               </p>
             </div>

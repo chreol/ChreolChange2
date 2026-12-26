@@ -1,5 +1,6 @@
 // src/africa.ts
 import './styles/main.css';
+import './styles/public-palette.css';
 import { AfricaPage } from '@/pages/Africa';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { applyPremiumBackground } from '@/utils/background';

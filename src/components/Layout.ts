@@ -30,7 +30,7 @@ export class Layout {
       : 'border-amber-400/45 hover:bg-amber-400/15';
 
     return `
-      <header class="bg-[#050d1f]/92 backdrop-blur-xl shadow-[0_12px_44px_-12px_rgba(0,0,0,0.75)] sticky top-0 z-30 border-b border-amber-400/20">
+      <header class="bg-[#100E0B]/95 backdrop-blur-xl shadow-[0_12px_44px_-12px_rgba(0,0,0,0.75)] sticky top-0 z-30 border-b border-[#4A4338]">
         <div class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-3">
           <div class="flex items-center gap-2 xl:gap-3 min-w-0">
 
@@ -38,8 +38,8 @@ export class Layout {
               <img src="${logoImg}" alt="CHREOL EMPIRE"
                    class="w-10 h-10 object-contain rounded-full bg-white/5 ring-1 ring-amber-400/50 p-0.5 shadow-[0_0_16px_-2px_rgba(251,191,36,0.6)]"
                    onerror="this.outerHTML='<span class=\'text-2xl\'>🔄</span>'"/>
-              <span class="text-lg xl:text-xl 2xl:text-2xl font-bold text-white group-hover:text-amber-400 transition-colors tracking-tight whitespace-nowrap">
-                CHREOL <span class="text-amber-400 group-hover:text-white transition-colors">EMPIRE</span>
+              <span class="text-lg xl:text-xl 2xl:text-2xl font-bold text-[#F3EEE4] group-hover:text-[#C4A46A] transition-colors tracking-tight whitespace-nowrap">
+                CHREOL <span class="text-[#C4A46A] group-hover:text-[#F3EEE4] transition-colors">EMPIRE</span>
               </span>
             </a>
 
@@ -56,9 +56,9 @@ export class Layout {
                 type="search"
                 placeholder="🔍 Rechercher pays, tarif, CMD-..."
                 autocomplete="off"
-                class="w-full rounded-full border border-amber-400/35 bg-white/10 px-3.5 py-1.5 text-xs text-white placeholder-blue-100/60 focus:border-amber-400 focus:bg-[#050d1f] focus:outline-none"
+                class="w-full rounded-full border border-[#4A4338] bg-[#1A1713] px-3.5 py-1.5 text-xs text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:bg-[#100E0B] focus:outline-none"
               />
-              <div id="global-search-results" class="hidden absolute left-0 right-0 mt-1.5 rounded-xl border border-amber-400/40 bg-[#050d1f]/98 backdrop-blur-xl shadow-2xl overflow-hidden z-50"></div>
+              <div id="global-search-results" class="hidden absolute left-0 right-0 mt-1.5 rounded-xl border border-[#4A4338] bg-[#1A1713]/98 backdrop-blur-xl shadow-2xl overflow-hidden z-50"></div>
             </div>
 
             <div class="flex items-center gap-2 ml-auto shrink-0">
@@ -84,15 +84,15 @@ export class Layout {
                 👤 Espace Client
               </a>
               <a href="${active === 'home' ? '#converter-container' : 'index.html#converter'}"
-                 class="sim-cta hidden xl:inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap text-slate-900 px-3.5 py-2 rounded-lg shadow transition-all active:scale-95"
-                 style="background:linear-gradient(135deg,#fcd34d,#f59e0b)">
+                 class="sim-cta hidden xl:inline-flex items-center gap-1.5 text-xs font-bold whitespace-nowrap text-[#100E0B] px-3.5 py-2 rounded-lg shadow transition-all active:scale-95"
+                 style="background:#C4A46A">
                 💱 Simuler un transfert
               </a>
               <button type="button" data-wa-contact data-wa-context="Contact général depuis le header"
-                      class="hidden xl:flex items-center gap-1.5 whitespace-nowrap border border-green-500/60 text-green-300 hover:bg-green-500/15 hover:border-green-400 text-xs font-bold py-2 px-3.5 rounded-full transition-all shadow-[0_0_18px_-6px_rgba(37,211,102,0.7)]">
+                      class="hidden xl:flex items-center gap-1.5 whitespace-nowrap border border-[#C4A46A] bg-transparent text-[#F3EEE4] hover:bg-[#C4A46A]/10 text-xs font-bold py-2 px-3.5 rounded-full transition-all">
                 ${waSvg('w-4 h-4')} Contactez-nous
               </button>
-              <button type="button" data-wa-contact data-wa-context="Contact général depuis le header" class="xl:hidden text-green-400 p-1.5" aria-label="Nous contacter sur WhatsApp">
+              <button type="button" data-wa-contact data-wa-context="Contact général depuis le header" class="xl:hidden text-[#8EAA88] p-1.5" aria-label="Nous contacter sur WhatsApp">
                 ${waSvg('w-6 h-6')}
               </button>
               <button id="mobile-menu-btn" class="lg:hidden p-1.5 text-gray-300 hover:text-white">
@@ -129,12 +129,12 @@ export class Layout {
                   id="global-site-search-mobile"
                   type="search"
                   placeholder="🔍 Rechercher pays, tarif, CMD-..."
-                  class="w-full rounded-full border border-amber-400/35 bg-white/10 px-3.5 py-2 text-xs text-white placeholder-blue-100/60 focus:border-amber-400 focus:outline-none"
+                  class="w-full rounded-full border border-[#4A4338] bg-[#1A1713] px-3.5 py-2 text-xs text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none"
                 />
               </div>
               <a href="index.html#converter" class="px-3 py-2 rounded transition-colors text-amber-400 font-bold hover:bg-white/10">💱 Simuler un transfert</a>
               <button type="button" data-wa-contact data-wa-context="Assistance WhatsApp (menu mobile)"
-                      class="px-3.5 py-2 rounded-full text-sm text-green-300 font-bold hover:bg-green-500/15 border border-green-500/40 text-left transition-all">
+                      class="px-3.5 py-2 rounded-full text-sm text-[#F3EEE4] font-bold hover:bg-[#C4A46A]/10 border border-[#C4A46A] text-left transition-all">
                 📞 WhatsApp — Écrire au staff
               </button>
             </nav>
@@ -150,9 +150,9 @@ export class Layout {
   static getMarquee(): string {
     const content = () => `
       <div class="flex items-center gap-8 mx-8">
-        <span class="flex items-center gap-2 font-bold"><span class="text-blue-400">💶</span> EUR→CFA: <span class="text-amber-400">650 F</span></span>
-        <span class="flex items-center gap-2 font-bold"><span class="text-cyan-400">🌍</span> CFA→EUR: <span class="text-amber-400">660 F</span></span>
-        <span class="flex items-center gap-2"><span class="text-green-400">✓</span> Réception dès 5 min</span>
+        <span class="flex items-center gap-2 font-bold"><span class="text-[#C4A46A]">💶</span> EUR→CFA: <span class="text-[#C4A46A]">650 F</span></span>
+        <span class="flex items-center gap-2 font-bold"><span class="text-[#C4A46A]">🌍</span> CFA→EUR: <span class="text-[#C4A46A]">660 F</span></span>
+        <span class="flex items-center gap-2"><span class="text-[#8EAA88]">✓</span> Réception dès 5 min</span>
         <span class="flex items-center gap-2"><span class="text-blue-400">📱</span> 7j/7 · 8h–22h</span>
         <span class="text-white/25 font-bold">•</span>
         <span class="font-bold text-amber-300 tracking-wide">🌍 PAYS COUVERTS :</span>
@@ -160,7 +160,7 @@ export class Layout {
         <span class="font-bold text-amber-300">🇬🇷 Grèce — Athènes</span>
       </div>`;
     return `
-      <div class="bg-gradient-to-r from-gray-900 via-blue-900 to-indigo-900 text-white py-3 overflow-hidden border-y border-blue-700">
+      <div class="bg-[#1A1713] text-[#F3EEE4] py-3 overflow-hidden border-y border-[#4A4338]">
         <div class="flex whitespace-nowrap" style="animation:marquee 30s linear infinite">
           ${content()}${content()}
         </div>
@@ -173,7 +173,7 @@ export class Layout {
 
   static getFooter(): string {
     return `
-      <footer class="bg-gray-900 text-gray-300 py-14">
+      <footer class="bg-[#100E0B] text-[#B5AD9F] py-14 border-t border-[#4A4338]">
         <div class="max-w-7xl mx-auto px-4">
           <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-8 mb-10">
 
@@ -214,9 +214,9 @@ export class Layout {
                 <li class="mt-3">
                   <span class="text-xs font-semibold text-gray-500 uppercase tracking-wider">Taux du moment</span>
                 </li>
-                <li class="bg-gray-800 rounded-lg px-3 py-2 text-xs space-y-1 mt-1">
+                <li class="bg-[#1A1713] border border-[#4A4338] rounded-lg px-3 py-2 text-xs space-y-1 mt-1">
                   <div class="flex justify-between"><span class="text-gray-400">EUR → FCFA</span><span class="text-amber-400 font-bold">650 FCFA/€</span></div>
-                  <div class="flex justify-between"><span class="text-gray-400">FCFA → EUR</span><span class="text-green-400 font-bold">660 FCFA/€</span></div>
+                  <div class="flex justify-between"><span class="text-gray-400">FCFA → EUR</span><span class="text-[#8EAA88] font-bold">660 FCFA/€</span></div>
                 </li>
               </ul>
             </div>
@@ -232,8 +232,8 @@ export class Layout {
                   <span>Repère : Restaurant Pakistanais – Tenedou 4,<br/>Platia Amerikis, 11252,<br/>Athènes, GRÈCE</span>
                 </p>
                 <button type="button" data-wa-contact data-wa-context="Agence d'Athènes — point de change"
-                        class="flex items-center gap-2 hover:text-white transition-colors font-semibold text-green-300">
-                  ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
+                        class="flex items-center gap-2 hover:text-[#F3EEE4] transition-colors font-semibold text-[#8EAA88]">
+                  ${waSvg('w-4 h-4 text-[#8EAA88] flex-shrink-0')}
                   <span>+30 697 359 8677</span>
                 </button>
                 <p class="flex items-start gap-2 text-xs text-gray-500">
@@ -251,17 +251,17 @@ export class Layout {
                   <p class="text-gray-200 font-semibold">📍 Yaoundé — Bureau principal</p>
                   <p class="mt-1 ml-6">Ekier, dernier poteau<br/>Yaoundé, Cameroun</p>
                   <button type="button" data-wa-contact data-wa-context="Yaoundé — bureau principal (Ekier dernier poteau)"
-                          class="flex items-center gap-2 hover:text-white transition-colors mt-2 ml-6 font-semibold text-green-300">
-                    ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
+                          class="flex items-center gap-2 hover:text-[#F3EEE4] transition-colors mt-2 ml-6 font-semibold text-[#8EAA88]">
+                    ${waSvg('w-4 h-4 text-[#8EAA88] flex-shrink-0')}
                     <span>+237 697 657 734</span>
                   </button>
                 </div>
-                <div class="border-t border-gray-800 pt-3">
+                <div class="border-t border-[#4A4338] pt-3">
                   <p class="text-gray-400 font-semibold">🏢 Annexe — Douala</p>
                   <p class="mt-1 ml-6">Vallée 3 Boutiques – Deido,<br/>Douala, Cameroun</p>
                   <button type="button" data-wa-contact data-wa-context="Douala — annexe (Vallée 3 Boutiques, Deido)"
-                          class="flex items-center gap-2 hover:text-white transition-colors mt-2 ml-6 font-semibold text-green-300">
-                    ${waSvg('w-4 h-4 text-green-400 flex-shrink-0')}
+                          class="flex items-center gap-2 hover:text-[#F3EEE4] transition-colors mt-2 ml-6 font-semibold text-[#8EAA88]">
+                    ${waSvg('w-4 h-4 text-[#8EAA88] flex-shrink-0')}
                     <span>+237 697 657 734</span>
                   </button>
                   <p class="flex items-start gap-2 text-xs text-gray-500 mt-2 ml-6">
@@ -274,7 +274,7 @@ export class Layout {
 
           </div>
 
-          <div class="border-t border-gray-800 pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
+          <div class="border-t border-[#4A4338] pt-8 flex flex-col md:flex-row justify-between items-center gap-4">
             <p class="text-sm text-gray-500">© 2026 CHREOL EMPIRE — Tous droits réservés</p>
             <div class="flex gap-6 text-sm">
               <button type="button" data-legal="mentions" class="text-gray-400 hover:text-amber-300 transition-colors">Mentions légales</button>
