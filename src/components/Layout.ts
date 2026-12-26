@@ -32,25 +32,25 @@ export class Layout {
     return `
       <header class="bg-[#050d1f]/92 backdrop-blur-xl shadow-[0_12px_44px_-12px_rgba(0,0,0,0.75)] sticky top-0 z-30 border-b border-amber-400/20">
         <div class="max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-3">
-          <div class="flex justify-between items-center">
+          <div class="flex items-center gap-2 xl:gap-3 min-w-0">
 
-            <a href="index.html" class="flex items-center gap-2.5 group">
+            <a href="index.html" class="flex items-center gap-2.5 group shrink-0">
               <img src="${logoImg}" alt="CHREOL EMPIRE"
                    class="w-10 h-10 object-contain rounded-full bg-white/5 ring-1 ring-amber-400/50 p-0.5 shadow-[0_0_16px_-2px_rgba(251,191,36,0.6)]"
                    onerror="this.outerHTML='<span class=\'text-2xl\'>🔄</span>'"/>
-              <span class="text-xl md:text-2xl font-bold text-white group-hover:text-amber-400 transition-colors tracking-tight whitespace-nowrap">
+              <span class="text-lg xl:text-xl 2xl:text-2xl font-bold text-white group-hover:text-amber-400 transition-colors tracking-tight whitespace-nowrap">
                 CHREOL <span class="text-amber-400 group-hover:text-white transition-colors">EMPIRE</span>
               </span>
             </a>
 
-            <nav class="hidden lg:flex items-center space-x-2 xl:space-x-3">
+            <nav class="hidden lg:flex items-center gap-1 xl:gap-2 shrink-0">
               ${link('index.html', 'Accueil', 'home')}
               ${link('services.html', 'Services', 'services')}
               ${link('baumes.html', 'Baumes', 'baume')}
             </nav>
 
             <!-- Barre de recherche globale -->
-            <div class="hidden md:block relative w-44 xl:w-56">
+            <div class="hidden 2xl:block relative w-44 2xl:w-56 min-w-0">
               <input
                 id="global-site-search"
                 type="search"
@@ -61,7 +61,7 @@ export class Layout {
               <div id="global-search-results" class="hidden absolute left-0 right-0 mt-1.5 rounded-xl border border-amber-400/40 bg-[#050d1f]/98 backdrop-blur-xl shadow-2xl overflow-hidden z-50"></div>
             </div>
 
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 ml-auto shrink-0">
               <div class="nav-dropdown relative hidden lg:block" id="nav-commande">
                 <div class="inline-flex items-center rounded-lg border text-amber-300 transition-all ${commandeLinkClass}">
                   <a href="commande.html" class="inline-flex items-center gap-1.5 text-xs font-extrabold whitespace-nowrap pl-3 pr-1 py-2">
@@ -89,10 +89,10 @@ export class Layout {
                 💱 Simuler un transfert
               </a>
               <button type="button" data-wa-contact data-wa-context="Contact général depuis le header"
-                      class="hidden lg:flex items-center gap-1.5 whitespace-nowrap border border-green-500/60 text-green-300 hover:bg-green-500/15 hover:border-green-400 text-xs font-bold py-2 px-3.5 rounded-full transition-all shadow-[0_0_18px_-6px_rgba(37,211,102,0.7)]">
+                      class="hidden xl:flex items-center gap-1.5 whitespace-nowrap border border-green-500/60 text-green-300 hover:bg-green-500/15 hover:border-green-400 text-xs font-bold py-2 px-3.5 rounded-full transition-all shadow-[0_0_18px_-6px_rgba(37,211,102,0.7)]">
                 ${waSvg('w-4 h-4')} Contactez-nous
               </button>
-              <button type="button" data-wa-contact data-wa-context="Contact général depuis le header" class="lg:hidden text-green-400 p-1.5" aria-label="Nous contacter sur WhatsApp">
+              <button type="button" data-wa-contact data-wa-context="Contact général depuis le header" class="xl:hidden text-green-400 p-1.5" aria-label="Nous contacter sur WhatsApp">
                 ${waSvg('w-6 h-6')}
               </button>
               <button id="mobile-menu-btn" class="lg:hidden p-1.5 text-gray-300 hover:text-white">
@@ -152,8 +152,6 @@ export class Layout {
       <div class="flex items-center gap-8 mx-8">
         <span class="flex items-center gap-2 font-bold"><span class="text-blue-400">💶</span> EUR→CFA: <span class="text-amber-400">650 F</span></span>
         <span class="flex items-center gap-2 font-bold"><span class="text-cyan-400">🌍</span> CFA→EUR: <span class="text-amber-400">660 F</span></span>
-        <span class="flex items-center gap-2"><span class="text-yellow-400">🟡</span> MTN: <code class="bg-yellow-900/50 px-2 py-1 rounded text-xs">*126*14*672416141*montant#</code></span>
-        <span class="flex items-center gap-2"><span class="text-orange-400">🟠</span> Orange: <code class="bg-orange-900/50 px-2 py-1 rounded text-xs">#150*14*518554*692251299*montant#</code></span>
         <span class="flex items-center gap-2"><span class="text-green-400">✓</span> Réception dès 5 min</span>
         <span class="flex items-center gap-2"><span class="text-blue-400">📱</span> 7j/7 · 8h–22h</span>
         <span class="text-white/25 font-bold">•</span>
@@ -228,9 +226,10 @@ export class Layout {
               <h3 class="text-white font-bold text-lg mb-4">🇬🇷 CHREOL EMPIRE ATHÈNES</h3>
               <div class="text-sm text-gray-400 space-y-2">
                 <p class="text-gray-300 font-medium">Point de change — Athènes</p>
+                <p class="text-xs text-gray-500">Dépôt et retrait au point de change CHREOL EMPIRE.</p>
                 <p class="flex items-start gap-2">
                   <span class="text-lg flex-shrink-0">📍</span>
-                  <span>Restaurant Pakistanais – Tenedou 4,<br/>Platia Amerikis, 11252,<br/>Athènes, GRÈCE</span>
+                  <span>Repère : Restaurant Pakistanais – Tenedou 4,<br/>Platia Amerikis, 11252,<br/>Athènes, GRÈCE</span>
                 </p>
                 <button type="button" data-wa-contact data-wa-context="Agence d'Athènes — point de change"
                         class="flex items-center gap-2 hover:text-white transition-colors font-semibold text-green-300">
@@ -305,6 +304,23 @@ export class Layout {
     }
     Layout.bindLegal();
     Layout.bindGlobalSearch();
+    document.body.classList.add('public-chrome');
+    Layout.bindFloatingSafeArea();
+  }
+
+  static bindFloatingSafeArea(): void {
+    const footer = document.querySelector('footer');
+    if (footer) {
+      const observer = new IntersectionObserver(([entry]) => {
+        document.body.classList.toggle('near-footer', entry.isIntersecting);
+      }, { threshold: 0.08 });
+      observer.observe(footer);
+    }
+    const syncScroll = () => {
+      document.body.classList.toggle('scrolled-away', window.pageYOffset > 90);
+    };
+    window.addEventListener('scroll', syncScroll, { passive: true });
+    syncScroll();
   }
 
   static bindCommandeNav(): void {
@@ -472,7 +488,7 @@ function mentions(): { title: string; html: string } {
     html: `
       <p>CHREOL EMPIRE propose un service de change EUR / FCFA entre l'Europe et l'Afrique, ainsi que des services annexes (flyers, CV, réservation de vol) sur demande.</p>
       <ul>
-        <li>Point d'Athènes : Restaurant Pakistanais, Tenedou 4, Platia Amerikis, 11252 Athènes, Grèce. WhatsApp +30 697 359 8677.</li>
+        <li>Point de change d'Athènes : Tenedou 4, Platia Amerikis, 11252 Athènes, Grèce. Repère : Restaurant Pakistanais. WhatsApp +30 697 359 8677.</li>
         <li>Bureau de Yaoundé : Ekier, dernier poteau. WhatsApp +237 697 657 734.</li>
         <li>Annexe de Douala : Vallée 3 Boutiques, Deido. Rendez-vous obligatoire avant de s'y rendre.</li>
         <li>Horaires : 7j/7, de 8h à 22h. Réception dès 5 minutes après confirmation de la preuve.</li>
@@ -487,10 +503,11 @@ function privacy(): { title: string; html: string } {
   return {
     title: 'Confidentialité',
     html: `
-      <p>Le site ne crée pas de compte et n'enregistre pas de mot de passe.</p>
+      <p>Le site permet de créer un compte client pour suivre les commandes et la carte de fidélité.</p>
       <ul>
-        <li>Le nom, le téléphone, l'IBAN ou le numéro IRIS saisis servent uniquement à exécuter le transfert demandé.</li>
-        <li>La demande est envoyée par WhatsApp au numéro de CHREOL EMPIRE. La conversation est ensuite gérée dans WhatsApp.</li>
+        <li>Le compte client enregistre le nom, le téléphone, l’email s’il est fourni, et un mot de passe ou un accès Google.</li>
+        <li>Le nom, le téléphone, l'IBAN ou le numéro IRIS saisis servent à exécuter le transfert demandé et à retrouver l’historique du compte.</li>
+        <li>La demande peut être suivie dans l’espace client et, si besoin, poursuivie par WhatsApp au numéro de CHREOL EMPIRE.</li>
         <li>Ces informations ne sont pas vendues ni cédées à un tiers commercial.</li>
         <li>La preuve de paiement (capture ou photo) est demandée pour vérifier le dépôt avant d'envoyer l'argent.</li>
       </ul>`,

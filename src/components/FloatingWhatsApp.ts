@@ -1,4 +1,3 @@
-// src/components/FloatingWhatsApp.ts
 import { openContactDialog } from '@/components/ContactDialog';
 
 export class FloatingWhatsApp {
@@ -7,6 +6,7 @@ export class FloatingWhatsApp {
   private phone: string;
   private defaultText: string;
   private bubbleTimer: ReturnType<typeof setTimeout> | null = null;
+  private shownOnce = false;
 
   constructor({ phone, defaultText = 'Bonjour, j\'ai une question concernant le change EUR/CFA.' }: {
     phone: string;
@@ -28,22 +28,11 @@ export class FloatingWhatsApp {
                      background:none;border:none;cursor:pointer;color:#6b7280;font-weight:bold">×</button>
       <p style="font-weight:700;margin:0 0 4px;font-size:14px">Besoin d'aide ? 🦁</p>
       <p style="margin:0;font-size:12px;color:#4b5563;line-height:1.5">Notre équipe répond<br/>en quelques minutes !</p>
-      <!-- Arrow pointing right/down toward the button -->
       <div style="position:absolute;bottom:-8px;right:22px;width:0;height:0;
                   border-left:8px solid transparent;border-right:8px solid transparent;
                   border-top:8px solid white;filter:drop-shadow(0 2px 2px rgba(0,0,0,.12))"></div>
     `;
     Object.assign(el.style, {
-      position: 'fixed',
-      bottom: '88px',
-      right: '16px',
-      background: 'white',
-      borderRadius: '16px',
-      boxShadow: '0 8px 32px rgba(0,0,0,.18)',
-      padding: '14px 18px 14px 14px',
-      zIndex: '49',
-      maxWidth: '210px',
-      border: '1.5px solid #dcfce7',
       opacity: '0',
       transform: 'translateY(8px) scale(0.95)',
       transition: 'opacity 0.35s ease, transform 0.35s ease',
@@ -52,14 +41,47 @@ export class FloatingWhatsApp {
     return el;
   }
 
+  private overlapsCriticalUi(el: HTMLElement): boolean {
+    const rect = el.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return false;
+    const nodes = document.querySelectorAll<HTMLElement>(
+      'footer, #converter-container, .glass-sim, form, article, summary, details, input, textarea, select, button, a.btn-gold, #baume-track-form button, #baume-order-panel, #baume-choice, [data-client-tab], .summary-panel'
+    );
+    for (const node of nodes) {
+      if (node === el || el.contains(node) || node.contains(el)) continue;
+      if (node.closest('#wa-bubble') || node.classList.contains('whatsapp-float') || node.classList.contains('sim-jump-bar')) continue;
+      const other = node.getBoundingClientRect();
+      if (other.width < 8 || other.height < 8) continue;
+      if (other.bottom < 0 || other.top > window.innerHeight) continue;
+      const hit = !(rect.right <= other.left || rect.left >= other.right || rect.bottom <= other.top || rect.top >= other.bottom);
+      if (hit) return true;
+    }
+    return false;
+  }
+
+  private avoidCovering(): void {
+    const nearFooter = document.body.classList.contains('near-footer');
+    this.button.classList.toggle('is-tucked', nearFooter || this.overlapsCriticalUi(this.button));
+    if (nearFooter || (Number(this.bubble.style.opacity) > 0 && this.overlapsCriticalUi(this.bubble))) {
+      this.hideBubble();
+    }
+  }
+
   private showBubble(): void {
+    if (window.innerWidth < 768) return;
+    if (document.body.classList.contains('near-footer')) return;
     Object.assign(this.bubble.style, {
       opacity: '1',
       transform: 'translateY(0) scale(1)',
       pointerEvents: 'auto',
     });
-    // Auto-dismiss after 7 s
-    this.bubbleTimer = setTimeout(() => this.hideBubble(), 7000);
+    if (this.overlapsCriticalUi(this.bubble)) {
+      this.hideBubble();
+      return;
+    }
+    this.shownOnce = true;
+    this.bubbleTimer = setTimeout(() => this.hideBubble(), 5000);
+    this.avoidCovering();
   }
 
   private hideBubble(): void {
@@ -87,18 +109,12 @@ export class FloatingWhatsApp {
   }
 
   private bindEvents(): void {
-    let lastScroll = 0;
-    window.addEventListener('scroll', () => {
-      const y = window.pageYOffset;
-      if (y > 300) {
-        this.button.classList.remove('opacity-0', 'translate-y-4');
-        this.button.classList.add('opacity-100', 'translate-y-0');
-      } else if (y < 100 && y < lastScroll) {
-        this.button.classList.add('opacity-0', 'translate-y-4');
-        this.button.classList.remove('opacity-100', 'translate-y-0');
-      }
-      lastScroll = y;
-    }, { passive: true });
+    const onMove = () => {
+      this.avoidCovering();
+      if (!this.shownOnce && window.pageYOffset > 220) this.showBubble();
+    };
+    window.addEventListener('scroll', onMove, { passive: true });
+    window.addEventListener('resize', onMove);
 
     this.button.addEventListener('click', () => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -108,20 +124,25 @@ export class FloatingWhatsApp {
       }
     });
 
-    // Bulle : clic (hors ×) → même dialogue, jamais de message vide
     this.bubble.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).id === 'wa-bubble-close') return;
       this.hideBubble();
       openContactDialog(this.defaultText);
     });
 
-    // Show bubble after 2 s on first load
-    setTimeout(() => this.showBubble(), 2000);
-
-    // Close button (delegation after bubble is in DOM)
     document.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).id === 'wa-bubble-close') this.hideBubble();
     });
+
+    const footer = document.querySelector('footer');
+    if (footer) {
+      const observer = new IntersectionObserver(([entry]) => {
+        document.body.classList.toggle('near-footer', entry.isIntersecting);
+        if (entry.isIntersecting) this.hideBubble();
+        this.avoidCovering();
+      }, { threshold: 0.08 });
+      observer.observe(footer);
+    }
   }
 
   public updateMessage(text: string): void {
@@ -132,6 +153,8 @@ export class FloatingWhatsApp {
   public mount(): void {
     document.body.appendChild(this.bubble);
     document.body.appendChild(this.button);
+    document.body.classList.add('public-chrome');
+    window.setTimeout(() => this.avoidCovering(), 50);
   }
 
   public unmount(): void {

@@ -15,7 +15,10 @@ const fav = Object.assign(document.createElement('link'), {
 document.head.appendChild(fav);
 
 document.addEventListener('DOMContentLoaded', () => {
-  SEOHead.inject();
+  SEOHead.inject({
+    title: 'Passer une commande — CHREOL EMPIRE',
+    description: 'Passez et suivez une commande de transfert EUR/FCFA. Mobile Money, PayPal ou virement. Taux affiché avant paiement.',
+  });
   applyPremiumBackground(logoImg);
   initWhatsAppContact();
 

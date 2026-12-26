@@ -7,8 +7,7 @@ import {
   paymentMethodLabel,
   type AcceptedPaymentMethod,
 } from '@/components/PaymentMethods';
-import francoisImg from '@/../assets/baume-francois.webp';
-import leonImg from '@/../assets/baume-leon.webp';
+import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 import {
   BAUME_DELIVERY_FEE_EUR,
   BAUME_DELIVERY_RADIUS_KM,
@@ -40,8 +39,8 @@ import { validateProofFile } from '@/services/clientOrders';
 import { WhatsAppService } from '@/services/whatsapp';
 
 const BAUME_PHOTOS: Record<BaumeProductId, string> = {
-  francois: francoisImg,
-  leon: leonImg,
+  francois: logoImg,
+  leon: logoImg,
 };
 
 function esc(text: unknown): string {
@@ -128,9 +127,9 @@ export class BaumePage {
               (product) => `
               <button type="button" data-baume-product="${product.id}"
                       class="baume-choice-card text-left rounded-3xl border border-amber-400/25 bg-[#050d1f] p-4 sm:p-5 cursor-pointer hover:border-amber-400/60 transition-all">
-                <div class="baume-photo-slot relative aspect-square rounded-2xl overflow-hidden border border-amber-400/20 bg-[#081229]"
+                <div class="baume-photo-slot relative h-36 sm:h-44 rounded-2xl overflow-hidden border border-amber-400/20 bg-[#081229] flex items-center justify-center"
                      data-baume-photo="${product.id}">
-                  <img src="${BAUME_PHOTOS[product.id]}" alt="${product.name}" class="w-full h-full object-cover" />
+                  <img src="${BAUME_PHOTOS[product.id]}" alt="${product.name}" class="w-20 h-20 sm:w-24 sm:h-24 object-contain" />
                 </div>
                 <h2 class="text-xl font-extrabold text-white mt-4">${product.name}</h2>
                 <p class="text-sm text-blue-100/75 mt-1">${BAUME_UNIT_PRICE_EUR} € · sans commission</p>

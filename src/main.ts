@@ -9,16 +9,14 @@ import { applyPremiumBackground } from '@/utils/background';
 import { initWhatsAppContact } from '@/components/ContactDialog';
 import mtnImg from '@/../assets/Mtn_Money.webp';
 import orangeImg from '@/../assets/oange_Money.webp';
+import irisImg from '@/../assets/iris_payment.webp';
+import paypalImg from '@/../assets/paypal.webp';
+import earthImg from '@/../assets/earth-night.jpg';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 // Favicon dynamique via Vite
 const _fav = Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/png', href: logoImg });
 document.head.appendChild(_fav);
-
-// Files with spaces in name — use new URL() to avoid Vite static analysis issues
-const carteImg = new URL("../assets/Votre Carte bancaire fait defaut.webp", import.meta.url).href;
-const carteQImg = new URL("../assets/Une photo d'une carte bancaire a.webp", import.meta.url).href;
-const paysImg = new URL("../assets/Differents pays et Tarifs de transactions.webp", import.meta.url).href;
 
 document.addEventListener('DOMContentLoaded', () => {
   SEOHead.inject();
@@ -37,9 +35,26 @@ document.addEventListener('DOMContentLoaded', () => {
     <main>
       <!-- Hero Empire : proposition de valeur + simulateur glass, globe en fond -->
       <section class="hero-empire" id="converter">
-        <div class="hero-grid relative max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 py-10 md:py-14 grid lg:grid-cols-5 gap-10 lg:gap-12 items-start">
+        <div class="hero-intro relative max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 md:pt-8 pb-2">
+          <span class="hero-pill"><span class="dot-live"></span> CHANGE EUR ↔ CFA · GRÈCE ET AFRIQUE</span>
+          <h1 class="text-3xl md:text-4xl xl:text-5xl font-extrabold leading-[1.05] mt-4 tracking-tight">
+            L'euro part d'ici.<br/>
+            <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500">Le CFA arrive là-bas.</span>
+          </h1>
+          <p class="text-blue-100/90 text-base md:text-lg mt-3 max-w-3xl leading-relaxed">
+            Le taux est écrit avant que vous payiez : <strong class="text-amber-300">1 € = 650 FCFA</strong>.
+            Votre proche reçoit sur Mobile Money, dès 5 minutes après confirmation.
+          </p>
+          <div class="flex flex-wrap gap-2 mt-4">
+            <span class="trust-badge">💶 1 € = 650 FCFA</span>
+            <span class="trust-badge">🌍 Retrait : 660 FCFA = 1 €</span>
+            <span class="trust-badge">📍 Athènes · Yaoundé · Douala</span>
+          </div>
+        </div>
 
-          <!-- ── Gauche : Terre interactive + proposition de valeur ── -->
+        <div class="hero-grid relative max-w-[1920px] mx-auto px-4 sm:px-6 lg:px-10 pb-10 md:pb-14 grid lg:grid-cols-5 gap-10 lg:gap-12 items-start">
+
+          <!-- ── Gauche : Terre interactive + points de confiance ── -->
           <div class="lg:col-span-2">
             <div class="globe-stage">
               <div class="globe-banner">
@@ -61,18 +76,6 @@ document.addEventListener('DOMContentLoaded', () => {
               </div>
               <p class="globe-hint">Glissez pour faire pivoter le globe 3D · Flux bidirectionnel en temps réel · 14+ pays interconnectés</p>
             </div>
-            <span class="hero-pill"><span class="dot-live"></span> CHANGE EUR ↔ CFA · GRÈCE ET AFRIQUE</span>
-
-            <h1 class="text-4xl md:text-5xl xl:text-6xl 2xl:text-7xl font-extrabold leading-[1.05] mt-6 tracking-tight">
-              L'euro part d'ici.<br/>
-              <span class="text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-amber-400 to-amber-500">Le CFA arrive là-bas.</span>
-            </h1>
-
-            <p class="text-blue-100/90 text-base md:text-lg mt-5 max-w-lg leading-relaxed">
-              Le taux est écrit avant que vous payiez : 1 € = 650 FCFA.
-              Votre proche reçoit sur Mobile Money, dès 5 minutes après confirmation.
-            </p>
-
             <ul class="mt-7 space-y-3 max-w-md">
               <li class="hero-check"><span class="hero-check-icon">✓</span> Taux affiché, pas de frais cachés</li>
               <li class="hero-check"><span class="hero-check-icon">✓</span> 3 € de commission par tranche de 100 €</li>
@@ -82,11 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             <div class="mt-9">
               <div class="flex flex-wrap gap-2">
-                <span class="trust-badge">💶 1 € = 650 FCFA</span>
-                <span class="trust-badge">📍 Athènes · Yaoundé · Douala</span>
                 <span class="trust-badge">🌍 15 pays</span>
-              </div>
-              <div class="flex flex-wrap gap-2 mt-3">
                 <span class="trust-badge">🛡️ Preuve de paiement exigée</span>
                 <span class="trust-badge">🔒 Échange suivi sur WhatsApp</span>
                 <button type="button" data-wa-contact data-wa-context="Demande d'informations — hero" class="trust-badge hover:bg-white/15 transition-colors cursor-pointer">ℹ️ Demander des informations</button>
@@ -135,19 +134,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 cta: 'Voir les pays couverts →', href: 'africa.html', gold: false,
               },
               {
-                src: paysImg, badge: '💱 TARIFS CLAIRS', badgeCls: 'bg-blue-700 text-white',
+                src: earthImg, badge: '💱 TARIFS CLAIRS', badgeCls: 'bg-blue-700 text-white',
                 title: '14 pays, un taux simple : 1 € = 650 FCFA',
                 text: 'Aucun frais caché : 3 € par tranche de 100 €, affichés en direct dans le simulateur — avant même de payer.',
                 cta: 'Vérifier dans le simulateur →', href: '#converter', gold: false,
               },
               {
-                src: carteImg, badge: '💵 SANS CARTE BANCAIRE ?', badgeCls: 'bg-emerald-600 text-white',
+                src: irisImg, badge: '💵 SANS CARTE BANCAIRE ?', badgeCls: 'bg-emerald-600 text-white',
                 title: 'Votre carte bancaire fait défaut ?',
                 text: 'Déposez en espèces à Athènes (Tenedou 4), ou par IRIS, virement IBAN, PayPal et ZEN. Nous convertissons pour vous.',
                 cta: 'Voir comment déposer →', href: '#deposit-methods', gold: false,
               },
               {
-                src: carteQImg, badge: '✅ 5 ÉTAPES', badgeCls: 'bg-slate-900 text-amber-300',
+                src: paypalImg, badge: '✅ 5 ÉTAPES', badgeCls: 'bg-slate-900 text-amber-300',
                 title: 'Besoin de liquidités pour vos proches ?',
                 text: 'Montant → bénéficiaire → paiement → preuve sur WhatsApp → réception. Tout se fait depuis cette page, en quelques minutes.',
                 cta: 'Commencer maintenant →', href: '#converter', gold: true,

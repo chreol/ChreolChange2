@@ -21,7 +21,10 @@ document.addEventListener('DOMContentLoaded', () => {
     return;
   }
 
-  SEOHead.inject();
+  SEOHead.inject({
+    title: 'Espace client — CHREOL EMPIRE',
+    description: 'Connectez-vous à votre espace client CHREOL EMPIRE pour suivre vos commandes, votre fidélité et votre historique.',
+  });
   applyPremiumBackground(logoImg);
   initWhatsAppContact();
 

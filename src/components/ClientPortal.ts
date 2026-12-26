@@ -80,6 +80,7 @@ declare global {
         id?: {
           initialize: (cfg: {
             client_id: string;
+            locale?: string;
             callback: (res: { credential?: string }) => void;
           }) => void;
           renderButton: (el: HTMLElement, opts: Record<string, unknown>) => void;
@@ -1172,7 +1173,7 @@ export class ClientPortal {
                     <div>
                       <h2 class="text-lg font-extrabold text-white">👤 Mon Compte Client</h2>
                       <p class="text-xs text-blue-100/75 mt-1">
-                        Connectez-vous avec Google ou créez un compte instantanément (sans email de confirmation) pour garder l'historique de vos commandes.
+                        Connectez-vous avec Google ou créez un compte pour garder l'historique de vos commandes.
                       </p>
                     </div>
 
@@ -1510,6 +1511,7 @@ export class ClientPortal {
         try {
           window.google.accounts.id.initialize({
             client_id: GOOGLE_CLIENT_ID,
+            locale: 'fr',
             callback: async (res) => {
               if (!res.credential) {
                 this.setGoogleError('Jeton Google non reçu. Réessayez.');
@@ -1545,9 +1547,10 @@ export class ClientPortal {
           window.google.accounts.id.renderButton(target, {
             theme: 'filled_black',
             size: 'large',
-            text: 'continue_with',
+            text: 'signin_with',
             shape: 'pill',
             width: 300,
+            locale: 'fr',
           });
         } catch (err) {
           this.setGoogleError(
@@ -2127,7 +2130,7 @@ export class ClientPortal {
         this.render();
         this.bindEvents();
         this.showToast(
-          this.loyaltyError || `Compte #${this.profile.member_number ?? 50001} créé sans email de confirmation !`,
+          this.loyaltyError || `Compte #${this.profile.member_number ?? 50001} créé. Vous pouvez suivre vos commandes.`,
           this.loyaltyError ? 'error' : 'success'
         );
       } catch (err) {
