@@ -108,6 +108,50 @@ export interface AccountingSummary {
   netProfitEur: number;
 }
 
+export interface AccountingAdjustmentGraphSlice {
+  key: 'BONUS' | 'LOSS' | 'ERROR';
+  label: string;
+  value: number;
+  signedEur: number;
+  color: string;
+}
+
+export interface AccountingAdjustmentGraph {
+  slices: AccountingAdjustmentGraphSlice[];
+  netEur: number;
+}
+
+/** Séries du graphe d’ajustements : bonus, pertes et erreurs, avec le net bonus − pertes − erreurs. */
+export function buildAccountingAdjustmentGraph(summary: AccountingSummary): AccountingAdjustmentGraph {
+  const slices: AccountingAdjustmentGraphSlice[] = [
+    {
+      key: 'BONUS',
+      label: 'Bonus',
+      value: Math.max(0, summary.bonusesTotalEur),
+      signedEur: summary.bonusesTotalEur,
+      color: '#34D399',
+    },
+    {
+      key: 'LOSS',
+      label: 'Pertes',
+      value: Math.max(0, summary.lossesTotalEur),
+      signedEur: -summary.lossesTotalEur,
+      color: '#FB7185',
+    },
+    {
+      key: 'ERROR',
+      label: 'Erreurs',
+      value: Math.max(0, summary.errorsTotalEur),
+      signedEur: -summary.errorsTotalEur,
+      color: '#F87171',
+    },
+  ];
+  return {
+    slices,
+    netEur: Number((summary.bonusesTotalEur - summary.lossesAndErrorsTotalEur).toFixed(2)),
+  };
+}
+
 export function computeAccountingSummary(rows: SupabaseReceiptRow[]): AccountingSummary {
   let transactionsCount = 0;
   let commissionsTotalEur = 0;
