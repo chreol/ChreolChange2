@@ -2,6 +2,7 @@ export const ADMIN_LAYOUT_TABS = [
   'overview',
   'orders',
   'clients',
+  'caisse',
   'senders',
   'beneficiaries',
   'facturier',
@@ -21,16 +22,34 @@ export interface AdminLayoutState {
   locked: boolean;
   tabOrder: AdminLayoutTab[];
   blocks: Record<string, string[]>;
+  statsPinned: boolean;
+  version: number;
 }
 
 export const ADMIN_LAYOUT_KEY = 'chreol_admin_layout';
+export const ADMIN_LAYOUT_VERSION = 2;
+export const OVERVIEW_ROOT_BLOCK_KEY = 'overview:root';
 
 export function defaultAdminLayout(): AdminLayoutState {
   return {
     locked: true,
     tabOrder: [...ADMIN_LAYOUT_TABS],
     blocks: {},
+    statsPinned: false,
+    version: ADMIN_LAYOUT_VERSION,
   };
+}
+
+export function migrateAdminLayoutBlocks(
+  blocks: Record<string, string[]>,
+  version: number
+): { blocks: Record<string, string[]>; version: number; migrated: boolean } {
+  if (version >= ADMIN_LAYOUT_VERSION) {
+    return { blocks, version, migrated: false };
+  }
+  const next = { ...blocks };
+  delete next[OVERVIEW_ROOT_BLOCK_KEY];
+  return { blocks: next, version: ADMIN_LAYOUT_VERSION, migrated: true };
 }
 
 export function normalizeTabOrder(saved: unknown): AdminLayoutTab[] {
@@ -44,7 +63,15 @@ export function normalizeTabOrder(saved: unknown): AdminLayoutTab[] {
     }
   }
   for (const tab of ADMIN_LAYOUT_TABS) {
-    if (!order.includes(tab)) order.push(tab);
+    if (order.includes(tab)) continue;
+    if (tab === 'caisse') {
+      const clientsIndex = order.indexOf('clients');
+      if (clientsIndex >= 0) {
+        order.splice(clientsIndex + 1, 0, tab);
+        continue;
+      }
+    }
+    order.push(tab);
   }
   return order;
 }
@@ -74,11 +101,17 @@ export function loadAdminLayout(): AdminLayoutState {
         if (Array.isArray(value)) blocks[key] = value.filter((item) => typeof item === 'string');
       }
     }
-    return {
+    const savedVersion = typeof parsed.version === 'number' ? parsed.version : 1;
+    const migrated = migrateAdminLayoutBlocks(blocks, savedVersion);
+    const state: AdminLayoutState = {
       locked: parsed.locked !== false,
       tabOrder: normalizeTabOrder(parsed.tabOrder),
-      blocks,
+      blocks: migrated.blocks,
+      statsPinned: parsed.statsPinned === true,
+      version: migrated.version,
     };
+    if (migrated.migrated) saveAdminLayout(state);
+    return state;
   } catch {
     return fallback;
   }
@@ -92,6 +125,8 @@ export function saveAdminLayout(state: AdminLayoutState): void {
         locked: state.locked,
         tabOrder: normalizeTabOrder(state.tabOrder),
         blocks: state.blocks,
+        statsPinned: state.statsPinned === true,
+        version: state.version ?? ADMIN_LAYOUT_VERSION,
       })
     );
   } catch {

@@ -1,5 +1,6 @@
 import type { AcceptedPaymentMethod } from '@/components/PaymentMethods';
-import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/PaymentMethods';
+import { paymentMethodLabel } from '@/components/PaymentMethods';
+import { CASH_BOXES, normalizeCashBoxId, parseCashBoxFromText, type CashBoxId } from '@/services/cashCount';
 import type { BaumeOrder } from '@/services/baumeOrders';
 import type { ClientMessage, ClientOrder, ClientOrderStatus } from '@/services/clientOrders';
 import { resolveLinkedReceiptNumber, receiptTransactionRef } from '@/services/orderInvoice';
@@ -66,7 +67,7 @@ export interface ReconciliationItem {
 }
 
 export interface DayCashRow {
-  method: AcceptedPaymentMethod | 'UNKNOWN';
+  method: CashBoxId | 'UNKNOWN';
   label: string;
   count: number;
   amountEur: number;
@@ -145,6 +146,7 @@ export function parsePaymentMethodFromText(raw: string | null | undefined): Acce
   if (/\biris\b/.test(text)) return 'IRIS';
   if (/\bpaypal\b/.test(text)) return 'PAYPAL';
   if (/\bzen\b/.test(text)) return 'ZEN';
+  if (/\bmomopay\b|\bmomo\s*pay\b/.test(text)) return null;
   if (/\bvirement\b|\bbank\b|\biban\b|alphabank|piraeus/.test(text)) return 'VIREMENT';
   return null;
 }
@@ -403,21 +405,30 @@ export function findSentReceiptsWithoutOrder(
     }));
 }
 
+function cashBoxForClientOrder(order: ClientOrder): CashBoxId | 'UNKNOWN' {
+  if (parseCashBoxFromText(order.notes) === 'MOMOPAY') return 'MOMOPAY';
+  return normalizeCashBoxId(paymentMethodForClientOrder(order)) ?? 'UNKNOWN';
+}
+
 export function computeDayCash(input: {
   orders: ClientOrder[];
   baumeOrders: BaumeOrder[];
+  receipts?: SupabaseReceiptRow[];
   now?: Date;
 }): DayCashSummary {
   const now = input.now ?? new Date();
   const today = todayLocalKey(now);
-  const totals = new Map<AcceptedPaymentMethod | 'UNKNOWN', DayCashRow>();
+  const totals = new Map<CashBoxId | 'UNKNOWN', DayCashRow>();
 
-  const ensure = (method: AcceptedPaymentMethod | 'UNKNOWN'): DayCashRow => {
+  const ensure = (method: CashBoxId | 'UNKNOWN'): DayCashRow => {
     const existing = totals.get(method);
     if (existing) return existing;
     const row: DayCashRow = {
       method,
-      label: method === 'UNKNOWN' ? 'Mode non indiqué' : paymentMethodLabel(method),
+      label:
+        method === 'UNKNOWN'
+          ? 'Mode non indiqué'
+          : CASH_BOXES.find((box) => box.id === method)?.label ?? paymentMethodLabel(method),
       count: 0,
       amountEur: 0,
     };
@@ -425,12 +436,12 @@ export function computeDayCash(input: {
     return row;
   };
 
-  for (const method of ACCEPTED_PAYMENT_METHODS) ensure(method.id);
+  for (const box of CASH_BOXES) ensure(box.id);
 
   for (const order of input.orders) {
     if (order.status === 'ANNULE') continue;
     if (localDayKey(order.created_at, now) !== today) continue;
-    const method = paymentMethodForClientOrder(order) ?? 'UNKNOWN';
+    const method = cashBoxForClientOrder(order);
     const row = ensure(method);
     row.count += 1;
     row.amountEur += orderPaidEur(order);
@@ -439,13 +450,26 @@ export function computeDayCash(input: {
   for (const order of input.baumeOrders) {
     if (order.status === 'ANNULE') continue;
     if (localDayKey(order.created_at, now) !== today) continue;
-    const row = ensure(order.payment_method);
+    const row = ensure(normalizeCashBoxId(order.payment_method) ?? 'UNKNOWN');
     row.count += 1;
     row.amountEur += Number(order.total_eur) || 0;
   }
 
+  for (const receipt of input.receipts ?? []) {
+    if (receipt.status === 'ANNULE' || receipt.is_accounting_only) continue;
+    if (localDayKey(receipt.created_at, now) !== today) continue;
+    const isMobileMoney =
+      receipt.service_type === 'MM_ENVOI' ||
+      receipt.service_type === 'MM_RETRAIT' ||
+      (!receipt.service_type && receipt.canal === 'mobile_money');
+    if (!isMobileMoney) continue;
+    const row = ensure('MOBILE_MONEY');
+    row.count += 1;
+    row.amountEur += Number(receipt.amount_eur) || 0;
+  }
+
   const rows = [
-    ...ACCEPTED_PAYMENT_METHODS.map((method) => totals.get(method.id)!),
+    ...CASH_BOXES.map((box) => totals.get(box.id)!),
     ...(totals.get('UNKNOWN')?.count ? [totals.get('UNKNOWN')!] : []),
   ].map((row) => ({ ...row, amountEur: Number(row.amountEur.toFixed(2)) }));
 
@@ -469,7 +493,12 @@ export function computeDayCash(input: {
 
   return {
     rows,
-    totalEur: Number(rows.reduce((sum, row) => sum + row.amountEur, 0).toFixed(2)),
+    totalEur: Number(
+      rows
+        .filter((row) => row.method !== 'MOBILE_MONEY' && row.method !== 'MOMOPAY')
+        .reduce((sum, row) => sum + row.amountEur, 0)
+        .toFixed(2)
+    ),
     mobileMoneyToSendCount,
     mobileMoneyToSendFcfa: Math.round(mobileMoneyToSendFcfa),
     mobileMoneyToSendEur: Number(mobileMoneyToSendEur.toFixed(2)),

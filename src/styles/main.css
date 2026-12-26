@@ -976,6 +976,13 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .admin-collapse-btn {
   box-shadow: 0 0 0 2px rgba(196, 164, 106, 0.35);
 }
+#stats-bar-slot.admin-stats-pinned {
+  position: sticky;
+  z-index: 25;
+  background: #100e0b;
+  padding-bottom: 0.45rem;
+  box-shadow: 0 10px 18px rgba(16, 14, 11, 0.55);
+}
 .admin-sidebar-collapsed .admin-collapse-btn {
   margin-inline: auto;
 }
@@ -1229,6 +1236,27 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 .flag-img-md {
   width: 2rem;
   height: 1.35rem;
+}
+.flag-img-banner {
+  width: 1.55rem;
+  height: 1.05rem;
+  display: inline-block;
+  vertical-align: middle;
+}
+.site-marquee-track {
+  animation: marquee 30s linear infinite;
+}
+.site-marquee-track:hover {
+  animation-play-state: paused;
+}
+.marquee-country {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+@keyframes marquee {
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-50%); }
 }
 
 /* Formulaire Africa intégré à la page Commander : navy + ambre */

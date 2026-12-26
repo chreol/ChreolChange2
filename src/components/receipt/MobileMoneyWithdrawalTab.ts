@@ -25,6 +25,8 @@ import { applyNetworkToSelects, enhancePhoneInputs, setPhoneDial } from '@/compo
 import { sanitizeFilenameSegment } from '@/services/receiptValidation';
 import { loadDispatchSettings } from '@/services/supabaseClient';
 import { deleteReceiptFromSupabase, saveReceiptToSupabase } from '@/services/receiptSupabase';
+import { cashBoxCurrency, cashBoxForWithdrawal } from '@/services/cashCount';
+import { promptCashSource } from '@/services/cashSourcePrompt';
 import { linkPublicOrderToReceipt } from '@/services/orderInvoice';
 import type { ClientOrder } from '@/services/clientOrders';
 import {
@@ -1255,6 +1257,26 @@ export class MobileMoneyWithdrawalController {
 
         const totals = computeWithdrawalTotals(this.data);
         const isPaypal = this.data.withdrawalSource === 'paypal';
+        const defaultCashBox = cashBoxForWithdrawal({
+          paypal: isPaypal,
+          paypalPayoutMethod: this.data.paypalPayoutMethod,
+          payoutCurrency: this.data.payoutCurrency,
+        });
+        const payoutFcfa = cashBoxCurrency(defaultCashBox) === 'FCFA';
+        const cashSource = await promptCashSource({
+          mode: 'out',
+          defaultAmount: payoutFcfa
+            ? Math.max(1, totals.netFcfa || totals.grossFcfa)
+            : Math.max(0.01, Number((totals.netEur || totals.grossEur).toFixed(2))),
+          defaultAmountNative: payoutFcfa,
+          defaultBox: defaultCashBox,
+          rateFcfa: totals.rate,
+          title: 'Source des fonds du retrait',
+        });
+        if (!cashSource) {
+          this.onToast('Enregistrement annulé : indiquez la source des fonds.', 'info');
+          return;
+        }
         const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
         const amountEur = Math.max(0.01, Number(totals.grossEur.toFixed(2)));
         const form = {
@@ -1281,6 +1303,8 @@ export class MobileMoneyWithdrawalController {
           paypalRecipientName: this.data.clientName.trim(),
           paypalIdentifier: this.data.paypalSenderId.trim(),
           amountEur,
+          cashBox: cashSource.cashBox,
+          cashReceivedEur: cashSource.amountEur,
           actualCostEur: this.data.actualCostEur,
           adjustmentType: this.data.adjustmentType ?? 'NONE',
           adjustmentAmountEur: this.data.adjustmentAmountEur,

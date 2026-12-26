@@ -15,6 +15,10 @@ import {
   buildReceiptAdminPatch,
   type ReceiptAdminEditInput,
 } from '@/services/adminRecordMutations';
+import {
+  reverseCashDeduction,
+  syncCashDeductionFromReceipt,
+} from '@/services/cashCount';
 
 const BUCKET_NAME = 'receipts-files';
 
@@ -166,6 +170,8 @@ export async function saveReceiptToSupabase(
     throw new Error(`Insertion Supabase échouée : ${error?.message ?? 'Erreur inconnue'}`);
   }
 
+  await syncCashDeductionFromReceipt(data, settings).catch(() => undefined);
+
   return data;
 }
 
@@ -262,6 +268,7 @@ export async function deleteReceiptFromSupabase(
   if (error) {
     throw new Error(`Suppression Supabase : ${error.message}`);
   }
+  await reverseCashDeduction(row.receipt_number, settings).catch(() => undefined);
 }
 
 export async function updateReceiptStatusInSupabase(
@@ -311,6 +318,7 @@ export async function updateReceiptRecordInSupabase(
   if (error || !data) {
     throw new Error(`Mise à jour de la facture impossible : ${error?.message ?? 'Erreur'}`);
   }
+  await syncCashDeductionFromReceipt(data, settings).catch(() => undefined);
   return data;
 }
 

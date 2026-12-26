@@ -79,6 +79,10 @@ export interface ReceiptFormData {
   adjustmentAmountEur?: number;
   adjustmentReason?: string;
   linkedReceiptNumber?: string;
+  /** Caisse ou canal de la source des fonds. */
+  cashBox?: string;
+  /** Montant réellement reçu, ou montant déduit pour un retrait / une sortie. */
+  cashReceivedEur?: number;
 }
 
 export interface CommissionBreakdown {

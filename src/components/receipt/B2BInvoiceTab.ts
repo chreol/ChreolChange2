@@ -16,6 +16,7 @@ import {
   promptDuplicateJustification,
 } from '@/services/receiptDuplicateCheck';
 import { renderInvoiceHeader } from '@/components/receipt/invoiceHeader';
+import { promptCashSource } from '@/services/cashSourcePrompt';
 
 export interface B2BInvoiceData {
   docTitle: string;
@@ -656,7 +657,6 @@ export class B2BInvoiceController {
           }
         }
 
-        const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
         const rate = this.data.sellRateFcfa > 0 ? this.data.sellRateFcfa : 700;
         const parsedAmount =
           Number.parseFloat(this.data.amount.replace(/\s+/g, '').replace(',', '.')) || 0;
@@ -666,6 +666,18 @@ export class B2BInvoiceController {
             : Math.max(1, parsedAmount);
         const commEur = Math.max(0, this.data.commissionEur || 0);
         const netEur = Math.max(0, Number((grossEur - commEur).toFixed(2)));
+        const cashSource = await promptCashSource({
+          mode: 'in',
+          defaultAmount: Math.max(0.01, grossEur),
+          defaultBox: 'IRIS_VIREMENT',
+          rateFcfa: rate,
+          title: 'Source des fonds B2B',
+        });
+        if (!cashSource) {
+          this.onToast('Sauvegarde B2B annulée : indiquez la source des fonds.', 'info');
+          return;
+        }
+        const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
 
         const form = {
           ...createDefaultFormData(),
@@ -697,7 +709,7 @@ export class B2BInvoiceController {
             controlCode: generateLocalControlCode(b2bNumber, form.amountEur, getDateKey(now)),
             serviceType: 'B2B',
             duplicateNote,
-            form,
+            form: { ...form, cashBox: cashSource.cashBox, cashReceivedEur: cashSource.amountEur },
             breakdown,
             recipientDisplayName: this.data.recipientName || 'Client B2B',
             pngDataUrl,

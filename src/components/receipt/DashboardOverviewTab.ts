@@ -15,6 +15,7 @@ import {
 } from '@/services/receiptReportExport';
 import {
   renderDashboardDayTools,
+  renderDashboardVolumeTools,
   type DashboardDayContext,
 } from '@/components/receipt/DashboardDayTools';
 
@@ -44,7 +45,7 @@ function buildDonutSvg(
       <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" class="shrink-0">
         <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="#4A4338" stroke-width="${strokeWidth}" />
         <text x="50%" y="48%" text-anchor="middle" fill="#F3EEE4" font-size="18" font-weight="800">${centerTop}</text>
-        <text x="50%" y="63%" text-anchor="middle" fill="#B5AD9F" font-size="10">${centerBottom}</text>
+        <text x="50%" y="63%" text-anchor="middle" fill="#E8DFD0" font-size="10">${centerBottom}</text>
       </svg>
     `;
   }
@@ -79,7 +80,7 @@ function buildDonutSvg(
       <circle cx="${size / 2}" cy="${size / 2}" r="${radius}" fill="none" stroke="#4A4338" stroke-width="${strokeWidth}" />
       ${arcs}
       <text x="50%" y="48%" text-anchor="middle" fill="#F3EEE4" font-size="16" font-weight="800">${centerTop}</text>
-      <text x="50%" y="63%" text-anchor="middle" fill="#B5AD9F" font-size="10">${centerBottom}</text>
+      <text x="50%" y="63%" text-anchor="middle" fill="#E8DFD0" font-size="10">${centerBottom}</text>
     </svg>
   `;
 }
@@ -206,7 +207,7 @@ export function renderPeriodSelectorBar(filter: PeriodFilter, scopePrefix: 'ov' 
 }
 
 export type OverviewAcctFilter = 'ALL' | AccountingFilterKey;
-export type OverviewDetailKey = 'bilan' | 'week' | 'period' | 'status';
+export type OverviewDetailKey = 'bilan' | 'week' | 'period' | 'status' | 'rapprochement' | 'file' | 'taux';
 
 function renderClosedDetail(key: OverviewDetailKey, title: string, hint: string): string {
   return `
@@ -260,7 +261,7 @@ export function renderDashboardOverviewTab(
     {
       label: 'Ajustements',
       value: marginAdjustmentEur,
-      color: '#C4A46A',
+      color: '#FDE047',
     },
   ];
   const marginRows = filterRowsByAccountingKey(rows, 'MARGINS');
@@ -350,10 +351,7 @@ export function renderDashboardOverviewTab(
   const enCoursCount = rows.filter((r) => r.status === 'EN_COURS').length;
 
   return `
-    <div class="space-y-5">
-      ${dayContext ? renderDashboardDayTools(dayContext) : ''}
-      ${renderPeriodSelectorBar(periodFilter, 'ov', periodOpen)}
-
+    <div class="space-y-5" data-layout-group="overview:root">
       <div id="dashboard-export-node" class="space-y-5 bg-[#100E0B] p-1 rounded-2xl">
         <!-- Bannière Secteur N°1 en Commissions -->
         <div class="rounded-2xl border border-[#C4A46A]/50 bg-gradient-to-r from-[#1A1713] via-[#1A1713] to-[#1A1713] p-4 flex flex-wrap items-center justify-between gap-3">
@@ -596,7 +594,7 @@ export function renderDashboardOverviewTab(
                 .join('')}
               <div class="flex items-center justify-between text-xs">
                 <div class="flex items-center gap-2">
-                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:#C4A46A;"></span>
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background-color:#FDE047;"></span>
                   <span class="text-[#F3EEE4] font-medium">Ajustements de marge</span>
                 </div>
                 <span class="font-bold text-[#D0894A] tabular-nums">+${fmtEur(marginAdjustmentEur)}</span>
@@ -798,9 +796,9 @@ export function renderDashboardOverviewTab(
                   const pct = d.eur > 0 ? Math.max(10, Math.round((d.eur / maxWeekEur) * 100)) : 4;
                   return `
                     <div class="flex flex-col items-center h-full justify-end gap-1.5">
-                      <div class="text-[10px] font-semibold text-[#B5AD9F] tabular-nums">${d.count > 0 ? `${Math.round(d.eur)}€` : '—'}</div>
-                      <div class="w-full max-w-[34px] rounded-t-md" style="height:${pct}%;background-color:${d.count > 0 ? '#C4A46A' : '#4A4338'};" title="${d.label}: ${d.count} op. · Brut ${fmtEur(d.eur)} · Comm ${fmtEur(d.comm)}"></div>
-                      <div class="text-[10px] text-[#B5AD9F] text-center leading-tight">${d.label}</div>
+                      <div class="text-[10px] font-semibold text-[#E8DFD0] tabular-nums">${d.count > 0 ? `${Math.round(d.eur)}€` : '—'}</div>
+                      <div class="w-full max-w-[34px] rounded-t-md" style="height:${pct}%;background-color:${d.count > 0 ? '#FDE047' : '#4A4338'};" title="${d.label}: ${d.count} op. · Brut ${fmtEur(d.eur)} · Comm ${fmtEur(d.comm)}"></div>
+                      <div class="text-[10px] text-[#E8DFD0] text-center leading-tight">${d.label}</div>
                     </div>
                   `;
                 })
@@ -839,9 +837,9 @@ export function renderDashboardOverviewTab(
                          const isBest = bestDays[0] && b.key === bestDays[0].key;
                          return `
                            <div class="flex flex-col items-center justify-end h-full min-w-[36px] flex-1 gap-1">
-                             <div class="text-[10px] text-[#B5AD9F] tabular-nums">${Math.round(b.eur)}€</div>
-                             <div class="w-full max-w-[30px] rounded-t-md" style="height:${pct}%;background-color:${isBest ? '#8EAA88' : '#C4A46A'};" title="${b.label}: ${b.count} op. · Brut ${fmtEur(b.eur)} · Comm ${fmtEur(b.comm)}"></div>
-                             <div class="text-[10px] text-[#B5AD9F] truncate max-w-[46px]">${b.label}</div>
+                             <div class="text-[10px] text-[#E8DFD0] tabular-nums">${Math.round(b.eur)}€</div>
+                             <div class="w-full max-w-[30px] rounded-t-md" style="height:${pct}%;background-color:${isBest ? '#4ADE80' : '#FDE047'};" title="${b.label}: ${b.count} op. · Brut ${fmtEur(b.eur)} · Comm ${fmtEur(b.comm)}"></div>
+                             <div class="text-[10px] text-[#E8DFD0] truncate max-w-[46px]">${b.label}</div>
                            </div>
                          `;
                        })
@@ -906,6 +904,24 @@ export function renderDashboardOverviewTab(
         }
         </div>
       </div>
+      ${
+        dayContext
+          ? renderDashboardDayTools(dayContext, {
+              fileOpen: openDetails.includes('file'),
+              tauxOpen: openDetails.includes('taux'),
+              rapprochementOpen: openDetails.includes('rapprochement'),
+            })
+          : ''
+      }
+      ${renderPeriodSelectorBar(periodFilter, 'ov', periodOpen)}
+
+      ${
+        dayContext
+          ? renderDashboardVolumeTools(dayContext, {
+              rapprochementOpen: openDetails.includes('rapprochement'),
+            })
+          : ''
+      }
     </div>
   `;
 }

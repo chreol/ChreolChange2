@@ -118,7 +118,8 @@ describe('dashboard day tools', () => {
       ],
     });
     expect(cash.rows.find((row) => row.method === 'PAYPAL')?.amountEur).toBe(103);
-    expect(cash.rows.find((row) => row.method === 'IRIS')?.amountEur).toBe(5);
+    expect(cash.rows.find((row) => row.method === 'IRIS_VIREMENT')?.amountEur).toBe(5);
+    expect(cash.rows.find((row) => row.method === 'IRIS_VIREMENT')?.label).toBe('IRIS / Virement bancaire');
     expect(cash.mobileMoneyToSendCount).toBe(1);
   });
 

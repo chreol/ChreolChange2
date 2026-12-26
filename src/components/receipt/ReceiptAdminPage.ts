@@ -91,6 +91,26 @@ import {
   saveDailyRates,
 } from '@/services/dailyRates';
 import {
+  adjustCashBalance,
+  bootCashCount,
+  CASH_BOXES,
+  CASH_COUNT_EVENT,
+  cashAmountToEur,
+  cashBoxCurrency,
+  clearCashReminder,
+  deleteCashMovement,
+  eurToCashAmount,
+  getCashDaySnapshot,
+  getLastCashReminder,
+  normalizeCashBoxId,
+  resolveCashBoxForReceipt,
+  roundCashAmount,
+  setCashMovementReview,
+  updateCashMovement,
+} from '@/services/cashCount';
+import { promptCashSource } from '@/services/cashSourcePrompt';
+import { renderCashAdjustModal, renderCashModuleTab } from '@/components/receipt/CashModuleTab';
+import {
   exportDashboardAsImage,
   exportReportCsv,
   exportReportJson,
@@ -206,7 +226,7 @@ import {
   type ContactSender,
 } from '@/services/contactDirectory';
 
-type AdminTab = 'overview' | 'orders' | 'clients' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'sorties' | 'baume' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
+type AdminTab = 'overview' | 'orders' | 'clients' | 'caisse' | 'senders' | 'beneficiaries' | 'fidelite' | 'facturier' | 'sorties' | 'baume' | 'withdrawal' | 'b2b' | 'history' | 'messages' | 'settings';
 
 const MM_COUNTRIES = [
   'Cameroun',
@@ -267,6 +287,7 @@ export class ReceiptAdminPage {
   private overviewPeriodOpen = false;
   private historyPeriodOpen = false;
   private freshNotices: Array<{ key: string; kind: AdminNoticeKind; label: string }> = [];
+  private cashCountReminder: { receiptNumber: string; reason: string } | null = null;
   private ordersFilter: OrdersFilter = { query: '', status: 'ALL' };
   private editingOrderId: string | null = null;
   private editingBaumeOrderId: string | null = null;
@@ -286,6 +307,8 @@ export class ReceiptAdminPage {
   private selectedOrderIds = new Set<string>();
   private selectedBaumeOrderIds = new Set<string>();
   private selectedReceiptIds = new Set<string>();
+  private selectedCashMovementIds = new Set<string>();
+  private cashAdjustSaving = false;
   private selectedLoyaltyCardNumbers = new Set<string>();
   private selectedLoyaltyAccountIds = new Set<string>();
   private loyaltyEditingAccountId: string | null = null;
@@ -360,26 +383,47 @@ export class ReceiptAdminPage {
       receipts: this.history,
       rates: getDailyRates(),
       periodFilter: this.periodFilter,
+      cashSnapshot: getCashDaySnapshot(),
     };
   }
 
   public async mount(): Promise<void> {
-    this.assets = await loadReceiptInlineAssets();
-    await bootDailyRates();
-    await this.refreshSupabaseData();
-    await this.loadContactDirectory();
-    await this.loadLoyaltyCardCount();
-    this.announceNewNotices();
-    this.syncReceiptNumberFromHistory();
     this.renderShell();
     this.bindEvents();
     this.updateLiveRegions();
-    window.addEventListener('resize', () => this.applyResponsivePreviewScale());
+    window.addEventListener('resize', () => {
+      this.applyResponsivePreviewScale();
+      this.syncStatsBarPin();
+    });
     this.watchAdminLayout();
     this.root.addEventListener('pointerdown', () => unlockAdminNoticeAudio(), { once: true });
     this.noticePollTimer = window.setInterval(() => {
       void this.pollAdminNotices();
     }, 20000);
+
+    const assetsTask = loadReceiptInlineAssets().then((assets) => {
+      this.assets = assets;
+    });
+    const ratesTask = bootDailyRates();
+    const cashTask = bootCashCount(this.settings);
+    const dataTask = this.refreshSupabaseData();
+    window.addEventListener(CASH_COUNT_EVENT, () => {
+      const reminder = getLastCashReminder();
+      if (reminder && !reminder.applied) {
+        this.cashCountReminder = { receiptNumber: reminder.receiptNumber, reason: reminder.reason };
+        if (!this.isSaving) this.refreshAdminView();
+      }
+    });
+    await Promise.allSettled([assetsTask, ratesTask, cashTask, dataTask]);
+    this.announceNewNotices();
+    this.syncReceiptNumberFromHistory();
+    this.refreshAdminView();
+
+    void this.loadContactDirectory();
+    void this.loadLoyaltyCardCount().then(() => {
+      this.refreshSidebarBadges();
+      this.refreshStatsBar();
+    });
   }
 
   private noticeEntries(): Array<{ key: string; kind: AdminNoticeKind }> {
@@ -444,6 +488,30 @@ export class ReceiptAdminPage {
     if (!slot) return;
     slot.innerHTML = this.renderStatsBar();
     this.bindNoticeBubbles();
+    this.bindStatsBarPin();
+    this.syncStatsBarPin();
+  }
+
+  private bindStatsBarPin(): void {
+    this.root.querySelector<HTMLButtonElement>('[data-stats-pin]')?.addEventListener('click', () => {
+      this.adminLayout = { ...this.adminLayout, statsPinned: !this.adminLayout.statsPinned };
+      this.persistAdminLayout();
+      this.refreshStatsBar();
+    });
+  }
+
+  private syncStatsBarPin(): void {
+    const slot = this.root.querySelector<HTMLElement>('#stats-bar-slot');
+    const header = this.root.querySelector<HTMLElement>('#admin-main-header');
+    if (!slot) return;
+    const pinned = this.adminLayout.statsPinned;
+    slot.classList.toggle('admin-stats-pinned', pinned);
+    slot.dataset.statsPinned = pinned ? '1' : '0';
+    if (pinned && header) {
+      slot.style.top = `${header.offsetHeight}px`;
+    } else {
+      slot.style.top = '';
+    }
   }
 
   private refreshSidebarBadges(): void {
@@ -599,8 +667,24 @@ export class ReceiptAdminPage {
   }
 
   private renderStatsBar(): string {
+    const pinned = this.adminLayout.statsPinned;
     return `
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
+        <div class="flex items-center justify-end mb-1.5">
+          <button
+            type="button"
+            data-stats-pin
+            class="px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer ${
+              pinned
+                ? 'border-[#C4A46A] bg-[#C4A46A]/20 text-[#F3EEE4]'
+                : 'border-[#4A4338] text-[#B5AD9F] hover:border-[#C4A46A] hover:text-[#F3EEE4]'
+            }"
+            aria-pressed="${pinned ? 'true' : 'false'}"
+            title="${pinned ? 'Désépingler la barre des totaux' : 'Épingler la barre des totaux'}"
+          >
+            ${pinned ? 'Désépingler' : 'Épingler'}
+          </button>
+        </div>
         <div class="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
           <div class="rounded-xl border border-[#C4A46A]/25 bg-[#1A1713] px-3.5 py-2.5">
             <div class="text-[11px] uppercase tracking-wider text-[#B5AD9F]">Total factures</div>
@@ -624,14 +708,27 @@ export class ReceiptAdminPage {
           </div>
         </div>
         ${
-          this.freshNotices.length === 0
+          this.freshNotices.length === 0 && !this.cashCountReminder
             ? ''
             : `<div class="mt-2 flex flex-wrap gap-2">${this.freshNotices
                 .map(
                   (notice) =>
                     `<button type="button" data-notice-open="${notice.key}" class="inline-flex items-center gap-1.5 rounded-full border border-[#C4A46A]/60 bg-[#C4A46A]/15 px-2.5 py-1 text-[11px] font-bold text-[#F3EEE4] cursor-pointer hover:bg-[#C4A46A]/30"><span class="w-2 h-2 rounded-full bg-[#C4A46A]"></span>${notice.label}</button>`
                 )
-                .join('')}</div>`
+                .join('')}${
+                this.cashCountReminder
+                  ? `<button type="button" data-cash-count-link class="inline-flex items-center gap-1.5 rounded-full border border-[#D0894A]/70 bg-[#D0894A]/15 px-2.5 py-1 text-[11px] font-bold text-[#F3EEE4] cursor-pointer hover:bg-[#D0894A]/30"><span class="w-2 h-2 rounded-full bg-[#D0894A]"></span>Décompte à faire${this.cashCountReminder.receiptNumber ? ` · ${this.cashCountReminder.receiptNumber}` : ''}</button>`
+                  : ''
+              }</div>`
+        }
+        ${
+          this.cashCountReminder
+            ? `<div class="mt-2 rounded-xl border border-[#D0894A]/50 bg-[#D0894A]/10 px-3 py-2 text-xs text-[#F3EEE4]" data-cash-count-bubble>
+                <div class="font-bold text-[#D0894A]">Source des fonds à indiquer</div>
+                <p class="mt-0.5 text-[#B5AD9F]">${this.cashCountReminder.reason} La facture est enregistrée : ouvrez Caisse pour garder les soldes justes.</p>
+                <button type="button" data-cash-count-link class="mt-1 font-bold text-[#C4A46A] underline cursor-pointer">Aller au module Caisse</button>
+              </div>`
+            : ''
         }
       </div>
     `;
@@ -764,6 +861,7 @@ export class ReceiptAdminPage {
   private invoiceChecklist(): { label: string; done: boolean }[] {
     const form = this.form;
     const items = [
+      { label: 'Source des fonds', done: Number(form.cashReceivedEur) > 0 && !!normalizeCashBoxId(form.cashBox) },
       { label: 'État du reçu', done: !!form.statusChosen },
       { label: 'Service exécutant', done: !!form.executingService.trim() },
       { label: 'Opérateur', done: !!form.operatorName.trim() },
@@ -848,6 +946,7 @@ export class ReceiptAdminPage {
       overview: '📊',
       orders: '🛒',
       clients: '👥',
+      caisse: '💶',
       senders: '📤',
       beneficiaries: '📥',
       facturier: '📝',
@@ -864,6 +963,7 @@ export class ReceiptAdminPage {
       overview: 'Tableau de bord',
       orders: 'Commandes',
       clients: 'Inscrits',
+      caisse: 'Caisse',
       senders: 'Expéditeurs',
       beneficiaries: 'Bénéficiaires',
       facturier: 'Facturier Envoi',
@@ -897,6 +997,7 @@ export class ReceiptAdminPage {
       overview: "Vue d'ensemble",
       orders: `Commandes (${this.clientOrders.length + this.baumeOrders.length})`,
       clients: `Inscrits (${this.clientProfiles.length})`,
+      caisse: 'Caisse',
       senders: `Expéditeurs (${this.contactSenders.length})`,
       beneficiaries: `Bénéficiaires (${this.contactBeneficiaries.length})`,
       facturier: 'Envois',
@@ -1027,6 +1128,10 @@ export class ReceiptAdminPage {
         title: 'Clients Inscrits (#50001+)',
         subtitle: 'Gestion complète des comptes clients : modifier, bloquer, changer mot de passe ou supprimer.',
       },
+      caisse: {
+        title: 'Caisse',
+        subtitle: 'Soldes en ligne, ajouts, diminutions, encaissements de factures et sorties de fonds.',
+      },
       fidelite: {
         title: 'FIDELITE',
         subtitle: 'Cartes, comptes, points, bonus, scan QR, rattachement, modification et suppression.',
@@ -1144,7 +1249,7 @@ export class ReceiptAdminPage {
         <!-- Zone principale -->
         <div class="flex-1 min-w-0 bg-[#100E0B] ${invoiceTab ? 'pb-28' : 'pb-12'}">
           <!-- En-tête principal -->
-          <header class="border-b border-[#4A4338] bg-[#100E0B]/95 backdrop-blur sticky top-0 z-30">
+          <header id="admin-main-header" class="border-b border-[#4A4338] bg-[#100E0B]/95 backdrop-blur sticky top-0 z-30">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-3 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div class="admin-title-mask">
@@ -1199,7 +1304,7 @@ export class ReceiptAdminPage {
           </header>
 
           <!-- Barre de compteurs croissants -->
-          <div id="stats-bar-slot">${this.renderStatsBar()}</div>
+          <div id="stats-bar-slot" class="${this.adminLayout.statsPinned ? 'admin-stats-pinned' : ''}">${this.renderStatsBar()}</div>
 
           <!-- Onglet 0 : Vue d'ensemble (Graphe de gestion) -->
           <section id="overview-tab-slot" data-admin-panel="overview" class="${this.activeTab === 'overview' ? viewAnimCls('overview') : 'hidden'} ${this.animateTabTransition && this.activeTab === 'overview' ? 'admin-stagger' : ''} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
@@ -1223,6 +1328,12 @@ export class ReceiptAdminPage {
           <section data-admin-panel="clients" class="${this.activeTab === 'clients' ? viewAnimCls('clients') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
             <div id="clients-tab-slot" class="${this.animateTabTransition && this.activeTab === 'clients' ? 'admin-stagger' : ''}">
               ${renderAdminClientsTab(this.clientProfiles, this.clientsFilter, this.editingClientId)}
+            </div>
+          </section>
+
+          <section data-admin-panel="caisse" class="${this.activeTab === 'caisse' ? viewAnimCls('caisse') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
+            <div id="caisse-tab-slot">
+              ${renderCashModuleTab(getCashDaySnapshot(), this.selectedCashMovementIds)}
             </div>
           </section>
 
@@ -1264,8 +1375,29 @@ export class ReceiptAdminPage {
         <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' || this.activeTab === 'sorties' ? viewAnimCls(this.activeTab) : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
           <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
+            <details class="fact-acc" data-fact-acc="cash-source" ${this.factAccOpenAttr('cash-source')}>
+            <summary class="fact-acc-summary">1. Source des fonds</summary>
+            <div class="fact-acc-body space-y-3">
+              <div>
+                <label for="field-cash-received" class="${labelCls}">${this.isSortiesMode() ? 'Montant à déduire' : 'Montant reçu'} (${normalizeCashBoxId(this.form.cashBox) && cashBoxCurrency(normalizeCashBoxId(this.form.cashBox)!) === 'FCFA' ? 'FCFA' : '€'}) *</label>
+                <input id="field-cash-received" type="number" min="${normalizeCashBoxId(this.form.cashBox) && cashBoxCurrency(normalizeCashBoxId(this.form.cashBox)!) === 'FCFA' ? '1' : '0.01'}" step="${normalizeCashBoxId(this.form.cashBox) && cashBoxCurrency(normalizeCashBoxId(this.form.cashBox)!) === 'FCFA' ? '1' : '0.01'}" value="${this.form.cashReceivedEur ?? ''}" class="${inputCls} text-base font-bold" />
+              </div>
+              <div>
+                <label for="field-cash-box" class="${labelCls}">${this.isSortiesMode() ? 'Caisse source' : 'Canal de réception'} *</label>
+                <select id="field-cash-box" class="${inputCls}">
+                  <option value="" ${this.form.cashBox ? '' : 'selected'}>Choisir…</option>
+                  ${CASH_BOXES.map(
+                    (box) =>
+                      `<option value="${box.id}" ${normalizeCashBoxId(this.form.cashBox) === box.id ? 'selected' : ''}>${box.label} (${box.currency})</option>`
+                  ).join('')}
+                </select>
+                <p class="text-[11px] text-[#B5AD9F] mt-1">IRIS et le virement bancaire sont le même service, en euros. MOMOPAY et Mobile Money sont en FCFA. La caisse se met à jour dès l’enregistrement.</p>
+              </div>
+            </div>
+            </details>
+
             <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
-            <summary class="fact-acc-summary">1. Opération</summary>
+            <summary class="fact-acc-summary">2. Opération</summary>
             <div class="fact-acc-body space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <span class="${labelCls} mb-0">Mode de paiement / Type d'opération</span>
@@ -1302,7 +1434,7 @@ export class ReceiptAdminPage {
             </details>
 
             <details class="fact-acc" data-fact-acc="sender" ${this.factAccOpenAttr('sender')}>
-            <summary class="fact-acc-summary">2. Expéditeur</summary>
+            <summary class="fact-acc-summary">3. Expéditeur</summary>
             <div class="fact-acc-body space-y-3.5">
               <div>
                 <label for="field-sender-pick" class="${labelCls}">Choisir un expéditeur enregistré</label>
@@ -1353,7 +1485,7 @@ export class ReceiptAdminPage {
             </details>
 
             <details class="fact-acc" data-fact-acc="amount" ${this.factAccOpenAttr('amount')}>
-            <summary class="fact-acc-summary">3. Montant</summary>
+            <summary class="fact-acc-summary">4. Montant</summary>
             <div class="fact-acc-body space-y-2">
               <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
@@ -1381,7 +1513,7 @@ export class ReceiptAdminPage {
             </details>
 
             <details class="fact-acc" id="acc-beneficiary" data-fact-acc="beneficiary" ${this.factAccOpenAttr('beneficiary')}>
-            <summary class="fact-acc-summary">4. Bénéficiaire</summary>
+            <summary class="fact-acc-summary">5. Bénéficiaire</summary>
             <div class="fact-acc-body space-y-2">
               <label for="field-beneficiary-pick" class="${labelCls}">Choisir un bénéficiaire enregistré</label>
               <select id="field-beneficiary-pick" class="${inputCls}">
@@ -1481,7 +1613,7 @@ export class ReceiptAdminPage {
             </details>
 
             <details class="fact-acc" data-fact-acc="rules" ${this.factAccOpenAttr('rules')}>
-            <summary class="fact-acc-summary">5. Règle interne</summary>
+            <summary class="fact-acc-summary">6. Règle interne</summary>
             <div class="fact-acc-body space-y-3">
               <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
@@ -1518,7 +1650,7 @@ export class ReceiptAdminPage {
             </details>
 
             <details class="fact-acc" data-fact-acc="receipt-text" ${this.factAccOpenAttr('receipt-text')}>
-            <summary class="fact-acc-summary">6. Texte du reçu</summary>
+            <summary class="fact-acc-summary">7. Texte du reçu</summary>
             <div class="fact-acc-body space-y-3">
               <div>
                 <label for="field-operator-note" class="${labelCls}">Particularité / Note sur la facture (optionnel)</label>
@@ -1542,7 +1674,7 @@ export class ReceiptAdminPage {
             </details>
 
             <details class="fact-acc" data-fact-acc="accounting" ${this.factAccOpenAttr('accounting')}>
-            <summary class="fact-acc-summary">7. Comptabilité</summary>
+            <summary class="fact-acc-summary">8. Comptabilité</summary>
             <div class="fact-acc-body space-y-3">
               <div class="flex items-center justify-between gap-2">
                 <span class="text-xs font-bold uppercase tracking-widest text-[#C4A46A]">Marge / Perte / Bonus / Erreur</span>
@@ -1668,6 +1800,8 @@ export class ReceiptAdminPage {
           </div>
         </section>
 
+        ${renderCashAdjustModal()}
+
         <!-- Onglet 3 : Paramètres -->
         <section data-admin-panel="settings" class="${this.activeTab === 'settings' ? viewAnimCls('settings') : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5">
           <div id="settings-tab-slot">
@@ -1787,7 +1921,7 @@ export class ReceiptAdminPage {
       if (!this.contactsBackfilled && directory.senders.length === 0) {
         const client = getSupabaseClient(this.settings);
         let receipts = this.history;
-        if (client) {
+        if (client && receipts.length === 0) {
           const { data } = await client.from('receipts').select('*').order('created_at', { ascending: false }).limit(1000);
           if (data) receipts = data as typeof this.history;
         }
@@ -2402,6 +2536,16 @@ export class ReceiptAdminPage {
         if (key) this.openFreshNotice(key);
       });
     });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-count-link]').forEach((button) => {
+      button.addEventListener('click', () => this.openCashCountSection());
+    });
+  }
+
+  private openCashCountSection(): void {
+    this.activeTab = 'caisse';
+    this.renderShell();
+    this.bindEvents();
+    this.updateLiveRegions();
   }
 
   private openFreshNotice(key: string): void {
@@ -2487,11 +2631,247 @@ export class ReceiptAdminPage {
           this.showToast(err instanceof Error ? err.message : 'Enregistrement des taux impossible', 'error');
         });
     });
+
+    this.bindCashModule();
+  }
+
+  private bindCashModule(): void {
+    const overlay = this.root.querySelector<HTMLElement>('#cash-adjust-overlay');
+    if (!overlay || overlay.dataset.cashBound === '1') return;
+    overlay.dataset.cashBound = '1';
+    const close = () => overlay?.classList.add('hidden');
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-adjust]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const cashBox = normalizeCashBoxId(button.dataset.cashAdjust);
+        const direction = button.dataset.cashDirection === 'out' ? 'out' : 'in';
+        if (!cashBox || !overlay) return;
+        const boxInput = overlay.querySelector<HTMLInputElement>('#cash-adjust-box');
+        const dirInput = overlay.querySelector<HTMLInputElement>('#cash-adjust-direction');
+        const title = overlay.querySelector<HTMLElement>('#cash-adjust-title');
+        const help = overlay.querySelector<HTMLElement>('#cash-adjust-help');
+        const amount = overlay.querySelector<HTMLInputElement>('#cash-adjust-amount');
+        const amountLabel = overlay.querySelector<HTMLElement>('#cash-adjust-amount-label');
+        const note = overlay.querySelector<HTMLTextAreaElement>('#cash-adjust-note');
+        const error = overlay.querySelector<HTMLElement>('#cash-adjust-error');
+        const fcfa = cashBoxCurrency(cashBox) === 'FCFA';
+        if (boxInput) boxInput.value = cashBox;
+        if (dirInput) dirInput.value = direction;
+        if (title) title.textContent = direction === 'in' ? 'Ajouter au solde' : 'Diminuer le solde';
+        if (help) {
+          help.textContent =
+            direction === 'in'
+              ? `Le montant sera ajouté au solde de cette caisse, en ${fcfa ? 'FCFA' : 'euros'}.`
+              : `Le montant sera retiré du solde de cette caisse, en ${fcfa ? 'FCFA' : 'euros'}.`;
+        }
+        if (amountLabel) amountLabel.textContent = `Montant (${fcfa ? 'FCFA' : '€'})`;
+        if (amount) {
+          amount.value = '';
+          amount.step = fcfa ? '1' : '0.01';
+          amount.min = fcfa ? '1' : '0.01';
+        }
+        if (note) note.value = '';
+        error?.classList.add('hidden');
+        overlay.classList.remove('hidden');
+        amount?.focus();
+      });
+    });
+    overlay?.querySelector('#cash-adjust-cancel')?.addEventListener('click', close);
+    overlay?.addEventListener('click', (event) => {
+      if (event.target === overlay) close();
+    });
+    overlay?.querySelector<HTMLFormElement>('#cash-adjust-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      if (this.cashAdjustSaving) return;
+      const cashBox = normalizeCashBoxId(overlay.querySelector<HTMLInputElement>('#cash-adjust-box')?.value);
+      const direction = overlay.querySelector<HTMLInputElement>('#cash-adjust-direction')?.value === 'out' ? 'out' : 'in';
+      const rawAmount = Number.parseFloat(
+        String(overlay.querySelector<HTMLInputElement>('#cash-adjust-amount')?.value ?? '').replace(',', '.')
+      );
+      const amountEur = cashBox ? roundCashAmount(cashBox, rawAmount) : rawAmount;
+      const note = overlay.querySelector<HTMLTextAreaElement>('#cash-adjust-note')?.value ?? '';
+      const error = overlay.querySelector<HTMLElement>('#cash-adjust-error');
+      if (!cashBox || !Number.isFinite(amountEur) || amountEur <= 0) {
+        if (error) {
+          error.textContent = 'Indiquez un montant supérieur à 0.';
+          error.classList.remove('hidden');
+        }
+        return;
+      }
+      this.cashAdjustSaving = true;
+      void adjustCashBalance({ cashBox, direction, amountEur, note }, this.settings)
+        .then((result) => {
+          this.cashCountReminder = null;
+          clearCashReminder();
+          this.showToast(result.message, result.persistedRemote ? 'success' : 'info');
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        })
+        .catch((err: unknown) => {
+          this.showToast(err instanceof Error ? err.message : 'Mise à jour du solde impossible', 'error');
+        })
+        .finally(() => {
+          this.cashAdjustSaving = false;
+        });
+    });
+
+    const refreshCashView = () => {
+      this.renderShell();
+      this.bindEvents();
+      this.updateLiveRegions();
+    };
+    const cashSlot = this.root.querySelector<HTMLElement>('#caisse-tab-slot') ?? this.root;
+    bindAdminBulkSelection(cashSlot, { 'cash-movements': this.selectedCashMovementIds }, refreshCashView);
+
+    const movementOverlay = this.root.querySelector<HTMLElement>('#cash-movement-overlay');
+    const closeMovement = () => movementOverlay?.classList.add('hidden');
+    const syncMovementAmountField = () => {
+      const cashBox = normalizeCashBoxId(movementOverlay?.querySelector<HTMLSelectElement>('#cash-movement-box')?.value);
+      const amount = movementOverlay?.querySelector<HTMLInputElement>('#cash-movement-amount');
+      const amountLabel = movementOverlay?.querySelector<HTMLElement>('#cash-movement-amount-label');
+      const fcfa = Boolean(cashBox && cashBoxCurrency(cashBox) === 'FCFA');
+      if (amountLabel) amountLabel.textContent = `Montant (${fcfa ? 'FCFA' : '€'})`;
+      if (amount) {
+        amount.step = fcfa ? '1' : '0.01';
+        amount.min = fcfa ? '1' : '0.01';
+      }
+    };
+    const openMovementEditor = (id: string, focusAmount: boolean, focusNote = false) => {
+      const movement = getCashDaySnapshot().movements.find((row) => row.id === id);
+      if (!movement || !movementOverlay) return;
+      const title = movementOverlay.querySelector<HTMLElement>('#cash-movement-title');
+      const help = movementOverlay.querySelector<HTMLElement>('#cash-movement-help');
+      const idInput = movementOverlay.querySelector<HTMLInputElement>('#cash-movement-id');
+      const box = movementOverlay.querySelector<HTMLSelectElement>('#cash-movement-box');
+      const direction = movementOverlay.querySelector<HTMLSelectElement>('#cash-movement-direction');
+      const amount = movementOverlay.querySelector<HTMLInputElement>('#cash-movement-amount');
+      const note = movementOverlay.querySelector<HTMLTextAreaElement>('#cash-movement-note');
+      const error = movementOverlay.querySelector<HTMLElement>('#cash-movement-error');
+      if (title) title.textContent = focusNote ? 'Note du mouvement' : focusAmount ? 'Ajuster le montant' : 'Modifier le mouvement';
+      if (help) {
+        help.textContent = focusNote
+          ? 'Écrivez ou corrigez la note de ce mouvement.'
+          : focusAmount
+            ? 'Corrigez le montant si la saisie est erronée. Le solde se recalcule tout de suite.'
+            : 'Corrigez le montant, la caisse ou le motif. Le solde se recalcule tout de suite.';
+      }
+      if (idInput) idInput.value = movement.id;
+      if (box) box.value = movement.cashBox;
+      if (direction) direction.value = movement.direction;
+      if (amount) amount.value = String(movement.amountEur);
+      if (note) note.value = movement.note;
+      error?.classList.add('hidden');
+      syncMovementAmountField();
+      movementOverlay.classList.remove('hidden');
+      if (focusNote) note?.focus();
+      else amount?.focus();
+    };
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-movement-edit]').forEach((button) => {
+      button.addEventListener('click', () => openMovementEditor(button.dataset.cashMovementEdit ?? '', false));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-movement-adjust]').forEach((button) => {
+      button.addEventListener('click', () => openMovementEditor(button.dataset.cashMovementAdjust ?? '', true));
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-movement-note]').forEach((button) => {
+      button.addEventListener('click', () => openMovementEditor(button.dataset.cashMovementNote ?? '', false, true));
+    });
+    movementOverlay?.querySelector('#cash-movement-box')?.addEventListener('change', syncMovementAmountField);
+    movementOverlay?.querySelector('#cash-movement-cancel')?.addEventListener('click', closeMovement);
+    movementOverlay?.addEventListener('click', (event) => {
+      if (event.target === movementOverlay) closeMovement();
+    });
+    movementOverlay?.querySelector<HTMLFormElement>('#cash-movement-form')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const id = movementOverlay.querySelector<HTMLInputElement>('#cash-movement-id')?.value ?? '';
+      const cashBox = normalizeCashBoxId(movementOverlay.querySelector<HTMLSelectElement>('#cash-movement-box')?.value);
+      const direction = movementOverlay.querySelector<HTMLSelectElement>('#cash-movement-direction')?.value === 'out' ? 'out' : 'in';
+      const rawAmount = Number.parseFloat(
+        String(movementOverlay.querySelector<HTMLInputElement>('#cash-movement-amount')?.value ?? '').replace(',', '.')
+      );
+      const amountEur = cashBox ? roundCashAmount(cashBox, rawAmount) : rawAmount;
+      const note = movementOverlay.querySelector<HTMLTextAreaElement>('#cash-movement-note')?.value ?? '';
+      const error = movementOverlay.querySelector<HTMLElement>('#cash-movement-error');
+      if (!id || !cashBox || !Number.isFinite(amountEur) || amountEur <= 0) {
+        if (error) {
+          error.textContent = 'Indiquez un montant supérieur à 0.';
+          error.classList.remove('hidden');
+        }
+        return;
+      }
+      void updateCashMovement(id, { cashBox, direction, amountEur, note }, this.settings)
+        .then((result) => {
+          this.showToast(result.message, result.persistedRemote ? 'success' : 'info');
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        })
+        .catch((err: unknown) => {
+          this.showToast(err instanceof Error ? err.message : 'Modification du mouvement impossible', 'error');
+        });
+    });
+
+    const applyReview = (ids: string[], status: 'exact' | 'review') => {
+      void setCashMovementReview(ids, status, this.settings)
+        .then((result) => {
+          this.showToast(result.message, result.persistedRemote ? 'success' : 'info');
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        })
+        .catch((err: unknown) => {
+          this.showToast(err instanceof Error ? err.message : 'Marquage du mouvement impossible', 'error');
+        });
+    };
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-movement-review]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.cashMovementReview ?? '';
+        const status = button.dataset.cashReview === 'review' ? 'review' : 'exact';
+        if (id) applyReview([id], status);
+      });
+    });
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-bulk-review]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const status = button.dataset.cashBulkReview === 'review' ? 'review' : 'exact';
+        applyReview([...this.selectedCashMovementIds], status);
+      });
+    });
+
+    const deleteMovements = (ids: string[]) => {
+      if (ids.length === 0) return;
+      const label = ids.length > 1 ? `${ids.length} mouvements` : 'ce mouvement';
+      if (!window.confirm(`Supprimer ${label} ? Le solde de caisse sera rétabli.`)) return;
+      void Promise.all(ids.map((id) => deleteCashMovement(id, this.settings)))
+        .then((results) => {
+          this.selectedCashMovementIds.clear();
+          const last = results[results.length - 1];
+          this.showToast(
+            ids.length > 1 ? `${ids.length} mouvements supprimés.` : last?.message ?? 'Mouvement supprimé.',
+            results.every((row) => row.persistedRemote) ? 'success' : 'info'
+          );
+          this.renderShell();
+          this.bindEvents();
+          this.updateLiveRegions();
+        })
+        .catch((err: unknown) => {
+          this.showToast(err instanceof Error ? err.message : 'Suppression du mouvement impossible', 'error');
+        });
+    };
+    this.root.querySelectorAll<HTMLButtonElement>('[data-cash-movement-delete]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const id = button.dataset.cashMovementDelete ?? '';
+        if (id) deleteMovements([id]);
+      });
+    });
+    this.root.querySelector<HTMLButtonElement>('[data-bulk-delete="cash-movements"]')?.addEventListener('click', () => {
+      deleteMovements([...this.selectedCashMovementIds]);
+    });
   }
 
   private bindEvents(): void {
     this.bindContactEvents();
     this.bindNoticeBubbles();
+    this.bindStatsBarPin();
+    this.syncStatsBarPin();
     this.bindDashboardDayEvents();
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
@@ -2521,7 +2901,7 @@ export class ReceiptAdminPage {
       this.updateLiveRegions();
     });
     this.root.querySelector('#btn-layout-reset')?.addEventListener('click', () => {
-      this.adminLayout = { ...defaultAdminLayout(), locked: false };
+      this.adminLayout = { ...defaultAdminLayout(), locked: false, statsPinned: this.adminLayout.statsPinned };
       this.persistAdminLayout();
       this.renderShell();
       this.bindEvents();
@@ -2637,6 +3017,40 @@ export class ReceiptAdminPage {
     });
     bindInput('#field-issuing-bank', (el) => {
       this.form.issuingBank = el.value;
+    });
+    bindInput('#field-cash-box', (el) => {
+      const previousBox = normalizeCashBoxId(this.form.cashBox);
+      this.form.cashBox = normalizeCashBoxId(el.value) ?? undefined;
+      const box = normalizeCashBoxId(this.form.cashBox);
+      const fcfa = Boolean(box && cashBoxCurrency(box) === 'FCFA');
+      const received = this.root.querySelector<HTMLInputElement>('#field-cash-received');
+      const label = this.root.querySelector<HTMLLabelElement>('label[for="field-cash-received"]');
+      const rate = this.form.exchangeRate || undefined;
+      if (box && this.form.cashReceivedEur && this.form.cashReceivedEur > 0) {
+        const eur = previousBox
+          ? cashAmountToEur(previousBox, this.form.cashReceivedEur, rate)
+          : this.form.cashReceivedEur;
+        this.form.cashReceivedEur = eurToCashAmount(box, eur, rate);
+      }
+      if (received) {
+        received.step = fcfa ? '1' : '0.01';
+        received.min = fcfa ? '1' : '0.01';
+        received.value =
+          this.form.cashReceivedEur && this.form.cashReceivedEur > 0
+            ? fcfa
+              ? String(Math.round(this.form.cashReceivedEur))
+              : this.form.cashReceivedEur.toFixed(2)
+            : '';
+      }
+      if (label) {
+        label.textContent = `${this.isSortiesMode() ? 'Montant à déduire' : 'Montant reçu'} (${fcfa ? 'FCFA' : '€'}) *`;
+      }
+    });
+    bindInput('#field-cash-received', (el) => {
+      const value = Number.parseFloat(el.value.replace(',', '.'));
+      const box = normalizeCashBoxId(this.form.cashBox);
+      this.form.cashReceivedEur =
+        Number.isFinite(value) && value > 0 ? (box ? roundCashAmount(box, value) : Number(value.toFixed(2))) : undefined;
     });
     bindInput('#field-transaction-number', (el) => {
       this.form.transactionNumber = el.value;
@@ -2908,7 +3322,6 @@ export class ReceiptAdminPage {
     this.bindMessagesEvents();
     this.bindHistoryEvents();
     this.bindPeriodAndReportEvents();
-    this.bindDashboardDayEvents();
     this.bindSettingsEvents();
     this.bindDatePickers();
     this.bindHeatmapEvents();
@@ -3225,6 +3638,30 @@ export class ReceiptAdminPage {
         this.form.amountEur = Number(order.amount_sent) || 100;
         this.form.transactionNumber = order.order_number;
         this.form.operatorNote = order.notes ?? '';
+        const orderCashBox = resolveCashBoxForReceipt({
+          operatorNote: order.notes,
+          serviceType: order.service_type,
+        });
+        this.form.cashBox = orderCashBox ?? undefined;
+        const paidAmount = Number(order.amount_sent) || 0;
+        const paidCommission = Number(order.commission_eur) || 0;
+        const paidCurrency = (order.currency_sent ?? '').toUpperCase();
+        const paidInFcfa =
+          paidCurrency === 'FCFA' || paidCurrency === 'XAF' || paidCurrency === 'XOF' || paidCurrency === 'CFA';
+        const receivedEur = paidInFcfa
+          ? paidAmount
+          : Number((paidAmount + (order.direction === 'EUR_TO_CFA' ? paidCommission : 0)).toFixed(2));
+        const rate = this.form.exchangeRate || undefined;
+        this.form.cashReceivedEur =
+          receivedEur > 0
+            ? orderCashBox
+              ? paidInFcfa
+                ? cashBoxCurrency(orderCashBox) === 'FCFA'
+                  ? Math.round(receivedEur)
+                  : cashAmountToEur(orderCashBox, receivedEur, rate)
+                : eurToCashAmount(orderCashBox, receivedEur, rate)
+              : receivedEur
+            : undefined;
         this.form.actualCostEur =
           typeof order.actual_cost_eur === 'number' && Number.isFinite(order.actual_cost_eur)
             ? order.actual_cost_eur
@@ -4875,8 +5312,7 @@ export class ReceiptAdminPage {
         return;
       }
       await this.refreshSupabaseData();
-      const statsSlot = this.root.querySelector('#stats-bar-slot');
-      if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
+      this.refreshStatsBar();
       this.showToast('Connexion Supabase réussie !');
     });
 
@@ -4974,6 +5410,27 @@ export class ReceiptAdminPage {
       this.showToast('Veuillez corriger les champs en rouge avant d’enregistrer.', 'error');
       return;
     }
+
+    const cashSource = await promptCashSource({
+      mode: this.isSortiesMode() ? 'out' : 'in',
+      defaultAmount: this.form.cashReceivedEur || this.form.amountEur,
+      defaultAmountNative: Boolean(this.form.cashReceivedEur),
+      defaultBox:
+        normalizeCashBoxId(this.form.cashBox) ??
+        resolveCashBoxForReceipt({
+          form: this.form,
+          canal: this.form.channel,
+          receiptNumber: this.receiptNumber,
+        }),
+      rateFcfa: this.form.exchangeRate || undefined,
+      title: this.isSortiesMode() ? 'Source des fonds de la sortie' : 'Source des fonds',
+    });
+    if (!cashSource) {
+      this.showToast('Enregistrement annulé : indiquez la source des fonds.', 'info');
+      return;
+    }
+    this.form.cashReceivedEur = cashSource.amountEur;
+    this.form.cashBox = cashSource.cashBox;
 
     const node = this.root.querySelector<HTMLElement>('#receipt-export-node');
     if (!node) {
@@ -5123,11 +5580,26 @@ export class ReceiptAdminPage {
             this.history.map((row) => row.receipt_number),
             this.issuedAt
           );
-      const statsSlot = this.root.querySelector('#stats-bar-slot');
-      if (statsSlot) statsSlot.innerHTML = this.renderStatsBar();
+      this.refreshStatsBar();
       const histTabBtn = this.root.querySelector('[data-admin-tab="history"]');
       if (histTabBtn) histTabBtn.textContent = `📚 Historique Supabase (${this.history.length})`;
       this.updateLiveRegions();
+
+      const cashReminder = getLastCashReminder();
+      if (cashReminder && !cashReminder.applied) {
+        this.cashCountReminder = { receiptNumber: cashReminder.receiptNumber, reason: cashReminder.reason };
+        this.renderShell();
+        this.bindEvents();
+        this.updateLiveRegions();
+      } else {
+        const cashSnap = getCashDaySnapshot();
+        if (!cashSnap.persistedRemote) {
+          this.showToast(
+            `Facture enregistrée. La caisse n’est pas encore en ligne : appliquez ${'024_cash_ledger.sql'}.`,
+            'info'
+          );
+        }
+      }
 
       if (dispatchRes.errors.length > 0) {
         this.showToast(

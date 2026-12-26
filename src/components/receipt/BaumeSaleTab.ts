@@ -33,6 +33,8 @@ import { ACCEPTED_PAYMENT_METHODS, paymentMethodLabel } from '@/components/Payme
 import { linkPublicOrderToReceipt, resolveLinkedReceiptNumber } from '@/services/orderInvoice';
 import { getOrderProofSignedUrl } from '@/services/clientOrders';
 import { getSendRate } from '@/services/dailyRates';
+import { normalizeCashBoxId } from '@/services/cashCount';
+import { promptCashSource } from '@/services/cashSourcePrompt';
 import {
   bindAdminBulkSelection,
   renderBulkActionBar,
@@ -691,6 +693,7 @@ export class BaumeSaleController {
       mmRecipientName: name,
       mmRecipientPhone: phone,
       transactionNumber: this.pendingOrder?.order_number,
+      cashBox: this.pendingOrder?.payment_method,
       operatorNote: [
         `${productName} × ${this.quantity}`,
         this.pendingOrder?.order_number,
@@ -720,6 +723,19 @@ export class BaumeSaleController {
       this.onToast('Aperçu de vente introuvable.', 'error');
       return;
     }
+
+    const cashSource = await promptCashSource({
+      mode: 'in',
+      defaultAmount: total,
+      defaultBox: normalizeCashBoxId(this.pendingOrder?.payment_method) ?? 'ESPECES',
+      title: 'Source des fonds de la vente',
+    });
+    if (!cashSource) {
+      this.onToast('Enregistrement annulé : indiquez la source des fonds.', 'info');
+      return;
+    }
+    form.cashReceivedEur = cashSource.amountEur;
+    form.cashBox = cashSource.cashBox;
 
     try {
       const { pngDataUrl, pdfDataUrl } = await captureReceiptDataUrls(node);
