@@ -86,8 +86,8 @@ export class AdminAuthGate {
 
   private renderLoading(): void {
     this.root.innerHTML = `
-      <div class="min-h-screen bg-[#171310] text-[#E8D8B8] flex items-center justify-center p-4">
-        <div class="text-sm font-semibold text-[#C59A4A] animate-pulse">
+      <div class="min-h-screen bg-[#100E0B] text-[#F3EEE4] flex items-center justify-center p-4">
+        <div class="text-sm font-semibold text-[#C4A46A] animate-pulse">
           Vérification de la session admin en cours...
         </div>
       </div>
@@ -98,15 +98,15 @@ export class AdminAuthGate {
     const isSupaReady = Boolean(getSupabaseClient());
 
     this.root.innerHTML = `
-      <div class="min-h-screen bg-[#171310] text-[#E8D8B8] flex items-center justify-center p-4">
-        <div class="w-full max-w-md rounded-2xl border border-[#C59A4A]/40 bg-[#1F1A16] p-6 shadow-2xl space-y-5">
-          <div class="flex items-center gap-3 border-b border-[#C59A4A]/25 pb-4">
-            <img src="${logoImg}" alt="Chreol Empire" class="w-11 h-11 object-contain rounded-xl bg-[#120E0C] border border-[#C59A4A]/40 p-1" />
+      <div class="min-h-screen bg-[#100E0B] text-[#F3EEE4] flex items-center justify-center p-4">
+        <div class="w-full max-w-md rounded-2xl border border-[#C4A46A]/40 bg-[#1A1713] p-6 shadow-2xl space-y-5">
+          <div class="flex items-center gap-3 border-b border-[#C4A46A]/25 pb-4">
+            <img src="${logoImg}" alt="Chreol Empire" class="w-11 h-11 object-contain rounded-xl bg-[#100E0B] border border-[#C4A46A]/40 p-1" />
             <div>
-              <h1 class="text-base font-extrabold tracking-wide text-[#C59A4A]">
+              <h1 class="text-base font-extrabold tracking-wide text-[#C4A46A]">
                 CHREOL EMPIRE · ACCÈS ADMIN
               </h1>
-              <p class="text-xs text-[#E8D8B8]/70">
+              <p class="text-xs text-[#B5AD9F]">
                 Connexion sécurisée par code OTP (Email + Telegram)
               </p>
             </div>
@@ -124,15 +124,15 @@ export class AdminAuthGate {
             <button
               type="button"
               id="btn-request-otp"
-              class="w-full py-2.5 px-4 rounded-xl bg-[#C59A4A] hover:bg-[#d8ad5d] text-[#171310] font-extrabold text-sm transition-all cursor-pointer"
+              class="w-full py-2.5 px-4 rounded-xl bg-[#C4A46A] hover:bg-[#D4B67A] text-[#100E0B] font-extrabold text-sm transition-all cursor-pointer"
             >
               ${this.codeSent ? '🔄 Renvoyer le code par Email & Telegram' : '🔐 Recevoir le code par Email & Telegram'}
             </button>
           </div>
 
-          <div class="${this.codeSent ? '' : 'opacity-60'} border-t border-[#C59A4A]/20 pt-4 space-y-3">
+          <div class="${this.codeSent ? '' : 'opacity-60'} border-t border-[#C4A46A]/20 pt-4 space-y-3">
             <div>
-              <label for="otp-code" class="block text-xs font-semibold uppercase tracking-wider text-[#E8D8B8]/80 mb-1">
+              <label for="otp-code" class="block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1">
                 Code de vérification à 10 caractères (chiffres &amp; lettres)
               </label>
               <input
@@ -142,21 +142,21 @@ export class AdminAuthGate {
                 autocomplete="one-time-code"
                 placeholder="A7K9M2P4X8"
                 value="${this.pendingOtp}"
-                class="w-full rounded-lg border border-[#C59A4A]/45 bg-[#120E0C] px-3 py-2.5 text-center text-lg sm:text-xl font-mono font-extrabold uppercase tracking-[0.2em] text-white placeholder-[#E8D8B8]/25 focus:border-[#C59A4A] focus:outline-none"
+                class="w-full rounded-lg border border-[#C4A46A]/45 bg-[#100E0B] px-3 py-2.5 text-center text-lg sm:text-xl font-mono font-extrabold uppercase tracking-[0.2em] text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none"
               />
             </div>
 
             <button
               type="button"
               id="btn-paste-otp"
-              class="w-full py-2.5 px-4 rounded-xl border border-[#C59A4A]/50 text-[#E8D8B8] font-extrabold text-sm transition-all cursor-pointer"
+              class="w-full py-2.5 px-4 rounded-xl border border-[#C4A46A]/50 text-[#F3EEE4] font-extrabold text-sm transition-all cursor-pointer"
             >
               📋 Coller le code reçu
             </button>
             <button
               type="button"
               id="btn-verify-otp"
-              class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-[#052e16] font-extrabold text-sm transition-all cursor-pointer"
+              class="w-full py-2.5 px-4 rounded-xl bg-[#8EAA88] hover:bg-[#8EAA88] text-[#100E0B] font-extrabold text-sm transition-all cursor-pointer"
             >
               ✅ Valider &amp; Accéder à l'admin
             </button>
@@ -167,7 +167,7 @@ export class AdminAuthGate {
               ? `<div class="rounded-xl border px-3 py-2.5 text-xs font-semibold ${
                   this.statusError
                     ? 'border-red-500/40 bg-red-950/50 text-red-200'
-                    : 'border-emerald-500/40 bg-emerald-950/50 text-emerald-200'
+                    : 'border-[#8EAA88]/40 bg-[#1A1713] text-[#8EAA88]'
                 }">${this.statusMessage}</div>`
               : ''
           }

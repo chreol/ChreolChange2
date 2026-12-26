@@ -830,9 +830,9 @@ header {
 .phone-dial-custom.hidden { display: none; }
 
 .fact-acc {
-  border: 1px solid rgba(197, 154, 74, 0.28);
+  border: 1px solid rgba(196, 164, 106, 0.28);
   border-radius: 0.9rem;
-  background: #171310;
+  background: #1a1713;
   padding: 0 0.75rem;
 }
 .fact-acc > summary {
@@ -849,7 +849,7 @@ header {
   font-weight: 800;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: #C59A4A;
+  color: #C4A46A;
 }
 .fact-acc-summary::after {
   content: "▾";
@@ -860,7 +860,7 @@ header {
   padding: 0 0 0.85rem;
 }
 .facturier-preview {
-  background: #0F0F12;
+  background: #100E0B;
 }
 @media (max-width: 1023px) {
   .facturier-preview {
@@ -920,7 +920,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   font-size: 1.15rem;
 }
 .admin-collapse-btn {
-  box-shadow: 0 0 0 2px rgba(197, 154, 74, 0.35);
+  box-shadow: 0 0 0 2px rgba(196, 164, 106, 0.35);
 }
 .admin-sidebar-collapsed .admin-collapse-btn {
   margin-inline: auto;
@@ -1117,9 +1117,9 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   width: 1.7rem;
   height: 1.7rem;
   border-radius: 0.5rem;
-  border: 1px solid rgba(197, 154, 74, 0.55);
-  background: #171310;
-  color: #fde68a;
+  border: 1px solid rgba(196, 164, 106, 0.55);
+  background: #1a1713;
+  color: #c4a46a;
   font-size: 11px;
   line-height: 1;
   cursor: grab;
@@ -1132,7 +1132,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 }
 .admin-layout-dragging {
   opacity: 0.72;
-  outline: 1px dashed rgba(197, 154, 74, 0.8);
+  outline: 1px dashed rgba(196, 164, 106, 0.8);
 }
 
 /* Pilule pleine glissante (façon Tessel shared-element pill) */
@@ -1142,8 +1142,8 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   bottom: 4px;
   left: 0;
   border-radius: 999px;
-  background: linear-gradient(135deg, rgba(197, 154, 74, 0.28) 0%, rgba(245, 158, 11, 0.16) 100%);
-  border: 1px solid rgba(197, 154, 74, 0.55);
+  background: linear-gradient(135deg, rgba(196, 164, 106, 0.28) 0%, rgba(208, 137, 74, 0.16) 100%);
+  border: 1px solid rgba(196, 164, 106, 0.55);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   pointer-events: none;
   will-change: transform, width;

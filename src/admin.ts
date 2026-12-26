@@ -1,4 +1,5 @@
 import './styles/main.css';
+import './styles/admin-palette.css';
 import { ReceiptAdminPage } from '@/components/receipt/ReceiptAdminPage';
 import { AdminAuthGate } from '@/components/receipt/AdminAuthGate';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';

@@ -104,37 +104,37 @@ export function promptDuplicateJustification(candidate: DuplicateCandidate): Pro
     });
 
     overlay.innerHTML = `
-      <div class="w-full max-w-md rounded-2xl border border-amber-500/60 bg-[#18181D] p-5 text-zinc-100 shadow-2xl space-y-4">
+      <div class="w-full max-w-md rounded-2xl border border-[#D0894A]/60 bg-[#1A1713] p-5 text-[#F3EEE4] shadow-2xl space-y-4">
         <div class="flex items-start gap-3">
-          <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-xl shrink-0">⚠️</div>
+          <div class="w-10 h-10 rounded-xl bg-[#D0894A]/20 border border-[#D0894A]/40 flex items-center justify-center text-xl shrink-0">⚠️</div>
           <div>
-            <h3 class="text-base font-extrabold text-amber-300">Facture en doublon (il y a ${minutesAgo} min)</h3>
-            <p class="text-xs text-zinc-400 mt-1">
+            <h3 class="text-base font-extrabold text-[#D0894A]">Facture en doublon (il y a ${minutesAgo} min)</h3>
+            <p class="text-xs text-[#B5AD9F] mt-1">
               Une facture existe déjà pour ce bénéficiaire à <strong>${timeStr}</strong>. Choisissez la suite.
             </p>
           </div>
         </div>
 
-        <div class="rounded-xl border border-[#27272A] bg-[#0F0F12] p-3 text-xs space-y-1">
-          <div><span class="text-zinc-400">Numéro :</span> <strong class="text-[#C59A4A] font-mono">${existing.receipt_number}</strong></div>
-          <div><span class="text-zinc-400">Bénéficiaire :</span> <strong class="text-white">${recipient}</strong></div>
-          <div><span class="text-zinc-400">Montant :</span> <strong class="text-emerald-400">${Number(existing.amount_eur).toFixed(2)} €</strong></div>
+        <div class="rounded-xl border border-[#4A4338] bg-[#100E0B] p-3 text-xs space-y-1">
+          <div><span class="text-[#B5AD9F]">Numéro :</span> <strong class="text-[#C4A46A] font-mono">${existing.receipt_number}</strong></div>
+          <div><span class="text-[#B5AD9F]">Bénéficiaire :</span> <strong class="text-[#F3EEE4]">${recipient}</strong></div>
+          <div><span class="text-[#B5AD9F]">Montant :</span> <strong class="text-[#8EAA88]">${Number(existing.amount_eur).toFixed(2)} €</strong></div>
         </div>
 
         <div class="grid grid-cols-1 gap-2">
-          <button type="button" data-dup-choice="modify" class="w-full px-4 py-2.5 rounded-lg bg-[#C59A4A] text-[#171310] text-xs font-extrabold cursor-pointer">
+          <button type="button" data-dup-choice="modify" class="w-full px-4 py-2.5 rounded-lg bg-[#C4A46A] text-[#100E0B] text-xs font-extrabold cursor-pointer">
             Modifier les informations
           </button>
-          <button type="button" data-dup-choice="follow" class="w-full px-4 py-2.5 rounded-lg border border-emerald-400/50 text-emerald-300 text-xs font-extrabold cursor-pointer">
+          <button type="button" data-dup-choice="follow" class="w-full px-4 py-2.5 rounded-lg border border-[#8EAA88]/50 text-[#8EAA88] text-xs font-extrabold cursor-pointer">
             Suivre la mise à jour
           </button>
-          <button type="button" data-dup-choice="redo" class="w-full px-4 py-2.5 rounded-lg border border-white/20 text-zinc-100 text-xs font-bold cursor-pointer">
+          <button type="button" data-dup-choice="redo" class="w-full px-4 py-2.5 rounded-lg border border-[#4A4338] text-[#F3EEE4] text-xs font-bold cursor-pointer">
             Refaire la facture
           </button>
           <button type="button" data-dup-choice="delete" class="w-full px-4 py-2.5 rounded-lg border border-red-500/40 text-red-300 text-xs font-bold cursor-pointer">
             Supprimer la facture existante
           </button>
-          <button type="button" data-dup-choice="cancel" class="w-full px-4 py-2 rounded-lg text-xs font-bold text-zinc-400 cursor-pointer">
+          <button type="button" data-dup-choice="cancel" class="w-full px-4 py-2 rounded-lg text-xs font-bold text-[#B5AD9F] cursor-pointer">
             Annuler
           </button>
         </div>
