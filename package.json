@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "npm run build:sw && tsc && vite build",
     "preview": "vite preview",
-    "build:sw": "esbuild sw.ts --bundle --outfile=public/sw.js --format=esm --minify",
+    "build:sw": "esbuild sw.ts --bundle --outfile=public/sw.js --format=iife --minify",
     "build:all": "npm run build:sw && npm run build",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit",

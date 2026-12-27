@@ -7,6 +7,7 @@ import { applyPremiumBackground } from '@/utils/background';
 import { initWhatsAppContact } from '@/components/ContactDialog';
 import { ClientPortal } from '@/components/ClientPortal';
 import { bootDailyRates } from '@/services/dailyRates';
+import { bootPwa } from '@/utils/pwa';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 const fav = Object.assign(document.createElement('link'), {
@@ -17,6 +18,7 @@ const fav = Object.assign(document.createElement('link'), {
 document.head.appendChild(fav);
 
 document.addEventListener('DOMContentLoaded', async () => {
+  bootPwa();
   await bootDailyRates();
   const params = new URLSearchParams(window.location.search);
   if (params.get('order') || window.location.hash.startsWith('#form-')) {

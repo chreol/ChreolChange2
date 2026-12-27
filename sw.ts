@@ -1,12 +1,13 @@
 ﻿/// <reference lib="webworker" />
 
-const CACHE_NAME = 'chreol-change-v2';
+const CACHE_NAME = 'chreol-change-v3';
 // Fichiers réellement servis en production (chemins relatifs : compatibles GitHub Pages / Vercel)
 const ASSETS_TO_CACHE = [
   './',
   './index.html',
   './africa.html',
   './services.html',
+  './commande.html',
   './manifest.json',
   './icons/icon-192x192.png',
   './icons/icon-512x512.png',

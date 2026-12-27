@@ -6,12 +6,14 @@ import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { applyPremiumBackground } from '@/utils/background';
 import { initWhatsAppContact } from '@/components/ContactDialog';
 import { bootDailyRates } from '@/services/dailyRates';
+import { bootPwa } from '@/utils/pwa';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 const _fav = Object.assign(document.createElement('link'), { rel: 'icon', type: 'image/png', href: logoImg });
 document.head.appendChild(_fav);
 
 document.addEventListener('DOMContentLoaded', async () => {
+  bootPwa();
   await bootDailyRates();
   applyPremiumBackground(logoImg);
   initWhatsAppContact();

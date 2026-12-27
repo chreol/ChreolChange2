@@ -1259,6 +1259,50 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   100% { transform: translateX(-50%); }
 }
 
+#pwa-install-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  width: min(34rem, calc(100vw - 1.5rem));
+  transform: translateX(-50%);
+  padding: 0.85rem 1rem;
+  border: 1px solid #4a4338;
+  border-radius: 1rem;
+  background: #1a1713;
+  color: #f3eee4;
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+}
+#pwa-install-banner .pwa-install-copy {
+  flex: 1;
+  min-width: 0;
+}
+#pwa-install-banner #pwa-install-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 800;
+}
+#pwa-install-banner .pwa-install-copy p:last-child {
+  margin: 0.2rem 0 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #b5ad9f;
+}
+#pwa-install-banner #pwa-install-btn {
+  flex-shrink: 0;
+  padding: 0.55rem 0.9rem;
+  border: 0;
+  border-radius: 0.7rem;
+  background: #c4a46a;
+  color: #100e0b;
+  font-size: 0.8rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
 /* Formulaire Africa intégré à la page Commander : navy + ambre */
 .africa-embed {
   background: transparent;

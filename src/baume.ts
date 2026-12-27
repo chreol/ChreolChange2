@@ -4,6 +4,7 @@ import { BaumePage } from '@/pages/BaumePage';
 import { FloatingWhatsApp } from '@/components/FloatingWhatsApp';
 import { applyPremiumBackground } from '@/utils/background';
 import { initWhatsAppContact } from '@/components/ContactDialog';
+import { bootPwa } from '@/utils/pwa';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 const fav = Object.assign(document.createElement('link'), {
@@ -14,6 +15,7 @@ const fav = Object.assign(document.createElement('link'), {
 document.head.appendChild(fav);
 
 document.addEventListener('DOMContentLoaded', () => {
+  bootPwa();
   applyPremiumBackground(logoImg);
   initWhatsAppContact();
   const app = document.querySelector<HTMLElement>('#app');

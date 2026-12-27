@@ -9,6 +9,7 @@ import { HeroGlobe, type FlowDir, type GlobePlace } from '@/components/HeroGlobe
 import { applyPremiumBackground } from '@/utils/background';
 import { bootDailyRates, getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 import { initWhatsAppContact } from '@/components/ContactDialog';
+import { bootPwa, mountHomeInstallBanner } from '@/utils/pwa';
 import mtnImg from '@/../assets/Mtn_Money.webp';
 import orangeImg from '@/../assets/oange_Money.webp';
 import irisImg from '@/../assets/iris_payment.webp';
@@ -21,6 +22,8 @@ const _fav = Object.assign(document.createElement('link'), { rel: 'icon', type: 
 document.head.appendChild(_fav);
 
 document.addEventListener('DOMContentLoaded', async () => {
+  bootPwa();
+  mountHomeInstallBanner();
   await bootDailyRates();
   SEOHead.inject();
 
