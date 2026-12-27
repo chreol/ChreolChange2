@@ -9,6 +9,7 @@ import type {
   SupabaseReceiptRow,
 } from '@/types/receipt';
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { invokeAdminApi } from '@/services/adminApi';
 import { getDateKey } from '@/services/receiptStorage';
 import { getTodayIsoDate } from '@/services/receiptStats';
 import {
@@ -160,15 +161,10 @@ export async function saveReceiptToSupabase(
     pdf_url: uploadedPdfPath,
   };
 
-  const { data, error } = await client
-    .from('receipts')
-    .upsert(rowPayload, { onConflict: 'receipt_number' })
-    .select('*')
-    .single<SupabaseReceiptRow>();
-
-  if (error || !data) {
-    throw new Error(`Insertion Supabase échouée : ${error?.message ?? 'Erreur inconnue'}`);
-  }
+  const data = await invokeAdminApi<SupabaseReceiptRow>(
+    { action: 'upsert_receipt', payload: rowPayload },
+    settings
+  );
 
   await syncCashDeductionFromReceipt(data, settings).catch(() => undefined);
 
@@ -256,18 +252,11 @@ export async function deleteReceiptFromSupabase(
   row: SupabaseReceiptRow,
   settings: DispatchSettings
 ): Promise<void> {
-  const client = getSupabaseClient(settings);
-  if (!client) return;
-
   const paths = [row.png_url, row.pdf_url].filter((p): p is string => Boolean(p));
-  if (paths.length > 0) {
-    await client.storage.from(BUCKET_NAME).remove(paths);
-  }
-
-  const { error } = await client.from('receipts').delete().eq('id', row.id);
-  if (error) {
-    throw new Error(`Suppression Supabase : ${error.message}`);
-  }
+  await invokeAdminApi(
+    { action: 'delete_receipt', id: row.id, storagePaths: paths },
+    settings
+  );
   await reverseCashDeduction(row.receipt_number, settings).catch(() => undefined);
 }
 
@@ -302,22 +291,11 @@ export async function updateReceiptRecordInSupabase(
   input: ReceiptAdminEditInput,
   settings: DispatchSettings
 ): Promise<SupabaseReceiptRow> {
-  const client = getSupabaseClient(settings);
-  if (!client) {
-    throw new Error('Supabase non configuré.');
-  }
-
   const patch = buildReceiptAdminPatch(row, input);
-  const { data, error } = await client
-    .from('receipts')
-    .update(patch)
-    .eq('id', row.id)
-    .select('*')
-    .single<SupabaseReceiptRow>();
-
-  if (error || !data) {
-    throw new Error(`Mise à jour de la facture impossible : ${error?.message ?? 'Erreur'}`);
-  }
+  const data = await invokeAdminApi<SupabaseReceiptRow>(
+    { action: 'update_receipt', id: row.id, patch },
+    settings
+  );
   await syncCashDeductionFromReceipt(data, settings).catch(() => undefined);
   return data;
 }
@@ -350,38 +328,36 @@ export async function createAccountingEntryInSupabase(
   const receiptNumber = `${prefix}-${dateKey}-${rand}`;
   const amt = Math.max(0, Number(input.adjustmentAmountEur.toFixed(2)));
 
-  const { data, error } = await client
-    .from('receipts')
-    .insert({
-      receipt_number: receiptNumber,
-      status: input.linkedRow.status,
-      service_executant: input.linkedRow.service_executant,
-      service_type: input.linkedRow.service_type ?? 'MM_ENVOI',
-      canal: input.linkedRow.canal,
-      amount_eur: 0,
-      tranches: 0,
-      commission: 0,
-      net_amount: 0,
-      net_amount_fcfa: null,
-      actual_cost_eur: null,
-      margin_eur: 0,
-      adjustment_type: input.adjustmentType,
-      adjustment_amount_eur: amt,
-      adjustment_reason: input.adjustmentReason.trim(),
-      linked_receipt_number: input.linkedRow.receipt_number,
-      is_accounting_only: true,
-      recipient_data: input.linkedRow.recipient_data,
-      sender_name: input.linkedRow.sender_name,
-      sender_phone: input.linkedRow.sender_phone,
-      operator_name: input.operatorName.trim() || input.linkedRow.operator_name,
-      control_code: `ADJ-${rand}`,
-    })
-    .select('*')
-    .single<SupabaseReceiptRow>();
-
-  if (error || !data) {
-    throw new Error(`Enregistrement écriture comptable échoué : ${error?.message ?? 'Erreur'}`);
-  }
+  const data = await invokeAdminApi<SupabaseReceiptRow>(
+    {
+      action: 'insert_accounting_entry',
+      payload: {
+        receipt_number: receiptNumber,
+        status: input.linkedRow.status,
+        service_executant: input.linkedRow.service_executant,
+        service_type: input.linkedRow.service_type ?? 'MM_ENVOI',
+        canal: input.linkedRow.canal,
+        amount_eur: 0,
+        tranches: 0,
+        commission: 0,
+        net_amount: 0,
+        net_amount_fcfa: null,
+        actual_cost_eur: null,
+        margin_eur: 0,
+        adjustment_type: input.adjustmentType,
+        adjustment_amount_eur: amt,
+        adjustment_reason: input.adjustmentReason.trim(),
+        linked_receipt_number: input.linkedRow.receipt_number,
+        is_accounting_only: true,
+        recipient_data: input.linkedRow.recipient_data,
+        sender_name: input.linkedRow.sender_name,
+        sender_phone: input.linkedRow.sender_phone,
+        operator_name: input.operatorName.trim() || input.linkedRow.operator_name,
+        control_code: `ADJ-${rand}`,
+      },
+    },
+    settings
+  );
   return data;
 }
 

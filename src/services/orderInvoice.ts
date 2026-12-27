@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { invokeAdminApi } from '@/services/adminApi';
 import { isBaumeOrderNumber } from '@/services/baumeOrders';
 import type { SupabaseReceiptRow } from '@/types/receipt';
 
@@ -59,33 +60,5 @@ export async function linkPublicOrderToReceipt(
 export async function unlinkReceiptFromOrders(receiptNumber: string): Promise<void> {
   const receipt = receiptNumber.trim();
   if (!receipt) return;
-  const client = getSupabaseClient();
-  if (!client) return;
-
-  const patch = {
-    linked_receipt_number: null,
-    updated_at: new Date().toISOString(),
-  };
-
-  const clientOrders = await client
-    .from('client_orders')
-    .update(patch)
-    .eq('linked_receipt_number', receipt);
-  if (
-    clientOrders.error &&
-    !/linked_receipt_number|schema cache|column/i.test(clientOrders.error.message)
-  ) {
-    throw new Error(`Déliaison des commandes impossible : ${clientOrders.error.message}`);
-  }
-
-  const baumeOrders = await client
-    .from('baume_orders')
-    .update(patch)
-    .eq('linked_receipt_number', receipt);
-  if (
-    baumeOrders.error &&
-    !/linked_receipt_number|schema cache|column|does not exist|relation/i.test(baumeOrders.error.message)
-  ) {
-    throw new Error(`Déliaison des commandes baume impossible : ${baumeOrders.error.message}`);
-  }
+  await invokeAdminApi({ action: 'unlink_receipt_orders', receiptNumber: receipt });
 }

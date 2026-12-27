@@ -33,7 +33,16 @@ const EXPECTED_GOOGLE_CLIENT_IDS = [
 ];
 
 interface RequestBody {
-  action: 'google_auth' | 'notify_signup' | 'notify_order' | 'notify_message' | 'send_summary' | 'notify_baume_order';
+  action: 'google_auth' | 'get_human_challenge' | 'register_local' | 'notify_signup' | 'notify_order' | 'notify_message' | 'send_summary' | 'notify_baume_order';
+  adminToken?: string;
+  turnstileToken?: string;
+  challengeToken?: string;
+  challengeAnswer?: string;
+  honeypot?: string;
+  fullName?: string;
+  email?: string;
+  passwordHash?: string;
+  wantsEmailUpdates?: boolean;
   idToken?: string;
   phone?: string;
   orderId?: string;
@@ -269,6 +278,174 @@ async function dispatchSignupNotifications(
   return { emailSent: adminSent || clientSent, telegramSent };
 }
 
+async function isValidAdminToken(
+  supabase: ReturnType<typeof createClient>,
+  token: string | undefined
+): Promise<boolean> {
+  const raw = (token ?? '').trim();
+  if (!raw) return false;
+  const bytes = new TextEncoder().encode(raw);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hash = Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+  const { data } = await supabase
+    .from('admin_sessions')
+    .select('id')
+    .eq('token_hash', hash)
+    .gt('expires_at', new Date().toISOString())
+    .maybeSingle();
+  return Boolean(data);
+}
+
+async function signChallengePayload(payload: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(payload));
+  return Array.from(new Uint8Array(sig))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+async function createHumanChallenge(secret: string): Promise<{ question: string; token: string }> {
+  const rand = new Uint32Array(2);
+  crypto.getRandomValues(rand);
+  const a = 2 + (rand[0] % 8);
+  const b = 1 + (rand[1] % 8);
+  const expected = a + b;
+  const exp = Date.now() + 5 * 60 * 1000;
+  const nonce = crypto.randomUUID().slice(0, 8);
+  const raw = `${expected}:${exp}:${nonce}`;
+  const sig = await signChallengePayload(raw, secret);
+  return {
+    question: `${a} + ${b} = ?`,
+    token: `${exp}.${nonce}.${sig}`,
+  };
+}
+
+async function verifyHumanChallenge(
+  token: string | undefined,
+  answer: string | undefined,
+  secret: string
+): Promise<boolean> {
+  const cleanToken = (token ?? '').trim();
+  const cleanAns = Number.parseInt((answer ?? '').trim(), 10);
+  if (!cleanToken || !Number.isFinite(cleanAns)) return false;
+  const parts = cleanToken.split('.');
+  if (parts.length !== 3) return false;
+  const [expStr, nonce, sig] = parts;
+  const exp = Number.parseInt(expStr, 10);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const expectedSig = await signChallengePayload(`${cleanAns}:${exp}:${nonce}`, secret);
+  return expectedSig === sig;
+}
+
+async function verifyTurnstileToken(token: string | undefined, remoteIp: string): Promise<boolean> {
+  const secret = Deno.env.get('TURNSTILE_SECRET_KEY')?.trim();
+  if (!secret) return true; // Non configuré -> mode permissif en attendant les clés
+  const clean = (token ?? '').trim();
+  if (!clean) return false;
+
+  const form = new URLSearchParams();
+  form.set('secret', secret);
+  form.set('response', clean);
+  if (remoteIp && remoteIp !== 'unknown') form.set('remoteip', remoteIp);
+
+  const res = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+    method: 'POST',
+    body: form,
+  });
+  if (!res.ok) return false;
+  const data = (await res.json()) as { success?: boolean };
+  return Boolean(data.success);
+}
+
+function extractClientIp(req: Request): string {
+  const cf = req.headers.get('cf-connecting-ip')?.trim();
+  if (cf) return cf;
+  const xff = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  if (xff) return xff;
+  return req.headers.get('x-real-ip')?.trim() || 'unknown';
+}
+
+async function checkAndLogSecurity(
+  supabase: ReturnType<typeof createClient>,
+  req: Request,
+  body: RequestBody
+): Promise<{ blocked: boolean; reason?: string }> {
+  const ip = extractClientIp(req);
+  if (ip === 'unknown') return { blocked: false };
+
+  try {
+    const { data: ban } = await supabase
+      .from('blocked_ips')
+      .select('ip, reason, banned_until')
+      .eq('ip', ip)
+      .maybeSingle();
+
+    if (ban && (!ban.banned_until || new Date(ban.banned_until).getTime() > Date.now())) {
+      return { blocked: true, reason: ban.reason };
+    }
+
+    const email = (body.senderEmail ?? '').trim().toLowerCase();
+    const rawPayload = JSON.stringify(body).toLowerCase();
+    const isFakeDomain = email.endsWith('@example.com') || email.endsWith('@test.com');
+    const isXssOrScanner =
+      rawPayload.includes('<img ') ||
+      rawPayload.includes('onerror=') ||
+      rawPayload.includes('<script') ||
+      rawPayload.includes('artex');
+    const isSuspicious = isFakeDomain || isXssOrScanner;
+
+    await supabase.from('security_audit_logs').insert({
+      ip,
+      action: body.action ?? 'unknown',
+      email: email || null,
+      phone: (body.senderPhone ?? body.phone ?? '').trim() || null,
+      user_agent: req.headers.get('user-agent')?.slice(0, 200) || null,
+      is_suspicious: isSuspicious,
+    });
+
+    if (isSuspicious) {
+      await supabase.from('blocked_ips').upsert({
+        ip,
+        reason: isFakeDomain
+          ? `Auto-ban: email factice (${email})`
+          : `Auto-ban: payload suspect / XSS (${body.action ?? 'unknown'})`,
+        auto_banned: true,
+        banned_until: null,
+      });
+      return { blocked: true, reason: 'Activité suspecte détectée' };
+    }
+
+    const fiveMinAgo = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const { count } = await supabase
+      .from('security_audit_logs')
+      .select('id', { count: 'exact', head: true })
+      .eq('ip', ip)
+      .gte('created_at', fiveMinAgo);
+
+    if ((count ?? 0) > 15) {
+      await supabase.from('blocked_ips').upsert({
+        ip,
+        reason: `Auto-ban: rafale (${count} req / 5 min)`,
+        auto_banned: true,
+        banned_until: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+      });
+      return { blocked: true, reason: 'Trop de requêtes' };
+    }
+  } catch {
+    // Ne bloque pas si la migration 012 n'est pas encore appliquée
+  }
+
+  return { blocked: false };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -283,6 +460,106 @@ Deno.serve(async (req: Request) => {
 
     const body = (await req.json()) as RequestBody;
     const supabase = createClient(supabaseUrl, serviceRoleKey);
+
+    const sec = await checkAndLogSecurity(supabase, req, body);
+    if (sec.blocked) {
+      return jsonResponse({ error: 'Accès refusé (IP bloquée).' }, 403);
+    }
+
+    const requiresAdminAuth =
+      (body.action === 'notify_order' && body.eventType === 'status_updated') ||
+      (body.action === 'notify_baume_order' && body.eventType === 'status_updated') ||
+      (body.action === 'notify_message' && body.senderRole === 'admin');
+
+    if (requiresAdminAuth) {
+      const okAdmin = await isValidAdminToken(supabase, body.adminToken);
+      if (!okAdmin) {
+        return jsonResponse({ error: 'Session administrateur requise.' }, 401);
+      }
+    }
+
+    // 0a. Défi anti-robot autonome (sans dépendance Cloudflare)
+    if (body.action === 'get_human_challenge') {
+      const challenge = await createHumanChallenge(serviceRoleKey);
+      return jsonResponse(challenge);
+    }
+
+    // 0b. Inscription locale protégée par anti-robot (Turnstile OU défi HMAC + honeypot)
+    if (body.action === 'register_local') {
+      const ip = extractClientIp(req);
+
+      if ((body.honeypot ?? '').trim() !== '') {
+        if (ip !== 'unknown') {
+          await supabase.from('blocked_ips').upsert({
+            ip,
+            reason: 'Auto-ban: honeypot rempli par un bot',
+            auto_banned: true,
+            banned_until: null,
+          });
+        }
+        return jsonResponse({ error: 'Vérification anti-robot échouée.' }, 403);
+      }
+
+      const turnstileSecret = Deno.env.get('TURNSTILE_SECRET_KEY')?.trim();
+      if (turnstileSecret) {
+        const humanOk = await verifyTurnstileToken(body.turnstileToken, ip);
+        if (!humanOk) {
+          return jsonResponse({ error: 'Vérification anti-robot échouée. Cochez la case puis réessayez.' }, 403);
+        }
+      } else {
+        const challengeOk = await verifyHumanChallenge(
+          body.challengeToken,
+          body.challengeAnswer,
+          serviceRoleKey
+        );
+        if (!challengeOk) {
+          return jsonResponse(
+            { error: 'Vérification « Je ne suis pas un robot » invalide ou expirée.' },
+            403
+          );
+        }
+      }
+
+      const fullName = (body.fullName ?? '').trim();
+      const phone = (body.phone ?? '').trim();
+      const email = (body.email ?? '').trim().toLowerCase();
+      const passwordHash = (body.passwordHash ?? '').trim();
+      const wantsEmailUpdates = Boolean(body.wantsEmailUpdates);
+
+      if (!fullName || !phone || !email || !passwordHash) {
+        return jsonResponse({ error: 'Tous les champs obligatoires doivent être remplis.' }, 400);
+      }
+      if (/@(example|test)\./i.test(email) || /(<script|<img|onerror=|javascript:)/i.test(fullName)) {
+        return jsonResponse({ error: 'Données d’inscription refusées.' }, 403);
+      }
+
+      const profileInsert = {
+        full_name: fullName,
+        phone,
+        email,
+        wants_email_updates: wantsEmailUpdates,
+        auth_provider: 'local' as const,
+        password_hash: passwordHash,
+        phone_digits: phone.replace(/\D/g, ''),
+      };
+
+      const { data: created, error: createErr } = await supabase
+        .from('client_profiles')
+        .insert(profileInsert)
+        .select('id, member_number, email, full_name, phone, avatar_url, auth_provider, wants_email_updates, is_blocked, created_at')
+        .single<ProfileRow>();
+
+      if (createErr || !created) {
+        const msg = createErr?.message ?? 'Création profil échouée.';
+        return jsonResponse(
+          { error: msg.includes('duplicate') ? 'Un compte existe déjà avec cet email.' : msg },
+          400
+        );
+      }
+
+      const dispatch = await dispatchSignupNotifications(supabase, created);
+      return jsonResponse({ profile: created, ...dispatch });
+    }
 
     // 1. Authentification Google (sans email de confirmation)
     if (body.action === 'google_auth') {

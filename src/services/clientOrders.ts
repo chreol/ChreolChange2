@@ -1,4 +1,6 @@
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { invokeAdminApi } from '@/services/adminApi';
 import { getSendRate } from '@/services/dailyRates';
 import { getDateKey } from '@/services/receiptStorage';
 import {
@@ -135,6 +137,10 @@ export async function registerLocalClientAccount(input: {
   email?: string;
   wantsEmailUpdates: boolean;
   password: string;
+  turnstileToken?: string;
+  challengeToken?: string;
+  challengeAnswer?: string;
+  honeypot?: string;
 }): Promise<ClientProfile> {
   const client = getSupabaseClient();
   if (!client) throw new Error('Connexion Supabase indisponible.');
@@ -155,6 +161,34 @@ export async function registerLocalClientAccount(input: {
   const passwordHash = await sha256Hex(input.password.trim());
   if (!email) {
     throw new Error('Adresse email obligatoire pour créer le compte et la carte de fidélité.');
+  }
+
+  // Passer par l'Edge Function `client-order-notify` (`register_local`) pour
+  // vérifier Cloudflare Turnstile et bloquer les inscriptions factices côté serveur.
+  const { data: fnData, error: fnErr } = await client.functions.invoke('client-order-notify', {
+    body: {
+      action: 'register_local',
+      fullName: input.fullName.trim(),
+      phone,
+      email,
+      wantsEmailUpdates: input.wantsEmailUpdates,
+      passwordHash,
+      turnstileToken: input.turnstileToken,
+      challengeToken: input.challengeToken,
+      challengeAnswer: input.challengeAnswer,
+      honeypot: input.honeypot,
+    },
+  });
+
+  if (!fnErr && fnData) {
+    const res = fnData as { profile?: ClientProfile; error?: string };
+    if (res.error) throw new Error(res.error);
+    if (res.profile) {
+      setStoredClientProfile(res.profile);
+      return res.profile;
+    }
+  } else if (fnErr && /403|anti-robot|refusées|existe déjà/i.test(fnErr.message)) {
+    throw new Error(fnErr.message);
   }
 
   const profileInsert = {
@@ -370,16 +404,11 @@ export async function updateClientAccountDetails(
     patch.password_hash = await sha256Hex(updates.newPassword.trim());
   }
 
-  const { data, error } = await client
-    .from('client_profiles')
-    .update(patch)
-    .eq('id', clientId)
-    .select(PROFILE_COLUMNS)
-    .single<ClientProfile>();
-
-  if (error || !data) {
-    throw new Error(`Mise à jour compte échouée : ${error?.message ?? 'Erreur'}`);
-  }
+  const data = await invokeAdminApi<ClientProfile>({
+    action: 'update_client_profile',
+    id: clientId,
+    patch,
+  });
 
   const current = getStoredClientProfile();
   if (current && current.id === data.id) {
@@ -403,11 +432,7 @@ export async function fetchAllClientProfiles(): Promise<ClientProfile[]> {
 }
 
 export async function deleteClientProfile(clientId: string): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
-  const { error } = await client.from('client_profiles').delete().eq('id', clientId);
-  if (error) throw new Error(`Suppression compte échouée : ${error.message}`);
+  await invokeAdminApi({ action: 'delete_client_profile', id: clientId });
 }
 
 export function generateOrderNumber(): string {
@@ -618,20 +643,16 @@ export async function updateClientOrderStatus(
     patch.linked_receipt_number = linkedReceiptNumber;
   }
 
-  const { data, error } = await client
-    .from('client_orders')
-    .update(patch)
-    .eq('id', orderId)
-    .select('*')
-    .single<ClientOrder>();
+  const data = await invokeAdminApi<ClientOrder>({
+    action: 'update_order_status',
+    id: orderId,
+    patch,
+  });
 
-  if (error || !data) {
-    throw new Error(`Mise à jour statut : ${error?.message ?? 'Erreur'}`);
-  }
-
+  const adminToken = getStoredSessionToken() ?? undefined;
   await client.functions
     .invoke('client-order-notify', {
-      body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated' },
+      body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated', adminToken },
     })
     .catch(() => undefined);
 
@@ -678,20 +699,15 @@ export async function updateClientOrderDisbursed(
   const marginEur =
     cleanCost !== null ? computeOrderMarginAndGain(order, cleanCost).marginEur : 0;
 
-  const { data, error } = await client
-    .from('client_orders')
-    .update({
+  const data = await invokeAdminApi<ClientOrder>({
+    action: 'update_order_disbursed',
+    id: order.id,
+    patch: {
       actual_cost_eur: cleanCost,
       margin_eur: marginEur,
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', order.id)
-    .select('*')
-    .single<ClientOrder>();
-
-  if (error || !data) {
-    throw new Error(`Enregistrement montant déboursé : ${error?.message ?? 'Erreur'}`);
-  }
+    },
+  });
 
   return data;
 }
@@ -704,21 +720,17 @@ export async function updateClientOrder(
   if (!client) throw new Error('Supabase non configuré.');
 
   const patch = buildClientOrderPatch(order, input);
-  const { data, error } = await client
-    .from('client_orders')
-    .update(patch)
-    .eq('id', order.id)
-    .select('*')
-    .single<ClientOrder>();
-
-  if (error || !data) {
-    throw new Error(`Modification de la commande impossible : ${error?.message ?? 'Erreur'}`);
-  }
+  const data = await invokeAdminApi<ClientOrder>({
+    action: 'update_order',
+    id: order.id,
+    patch,
+  });
 
   if (input.status !== order.status) {
+    const adminToken = getStoredSessionToken() ?? undefined;
     await client.functions
       .invoke('client-order-notify', {
-        body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated' },
+        body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated', adminToken },
       })
       .catch(() => undefined);
     await client.functions
@@ -730,13 +742,7 @@ export async function updateClientOrder(
 }
 
 export async function deleteClientOrder(orderId: string): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
-  const { error } = await client.from('client_orders').delete().eq('id', orderId);
-  if (error) {
-    throw new Error(`Suppression de la commande impossible : ${error.message}`);
-  }
+  await invokeAdminApi({ action: 'delete_order', id: orderId });
 }
 
 export async function sendClientInternalMessage(input: {
@@ -792,7 +798,7 @@ export async function sendClientInternalMessage(input: {
 export async function fetchAllClientMessages(): Promise<ClientMessage[]> {
   const client = getSupabaseClient();
   if (!client) return [];
-  await cleanupExpiredPaymentProofs();
+  void cleanupExpiredPaymentProofs();
   const { data, error } = await client
     .from('client_messages')
     .select('*')
@@ -819,18 +825,11 @@ export async function markThreadReadByAdmin(
   clientId: string | null,
   senderPhone: string
 ): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) return;
-  let query = client
-    .from('client_messages')
-    .update({ is_read_by_admin: true, status: 'LU' })
-    .eq('is_read_by_admin', false);
-  if (clientId) {
-    query = query.eq('client_id', clientId);
-  } else {
-    query = query.eq('sender_phone', senderPhone);
-  }
-  await query;
+  await invokeAdminApi({
+    action: 'mark_thread_read',
+    clientId,
+    senderPhone,
+  }).catch(() => undefined);
 }
 
 export async function sendAdminChatReply(input: {
@@ -846,32 +845,33 @@ export async function sendAdminChatReply(input: {
   if (!client) throw new Error('Supabase non configuré.');
 
   const msgType = input.messageType ?? 'TEXT';
-  const { error: insertErr } = await client.from('client_messages').insert({
-    client_id: input.clientId,
-    member_number: input.memberNumber,
-    sender_name: input.recipientName,
-    sender_phone: input.recipientPhone,
-    sender_email: input.recipientEmail,
-    subject:
-      msgType === 'PROOF_REQUEST'
-        ? 'Demande de preuve de paiement'
-        : 'Réponse Support CHREOL EMPIRE',
-    message: input.message.trim(),
-    sender_role: 'admin',
-    message_type: msgType,
-    is_read_by_admin: true,
-    is_read_by_client: false,
-    status: 'TRAITE',
+  await invokeAdminApi({
+    action: 'insert_admin_message',
+    payload: {
+      client_id: input.clientId,
+      member_number: input.memberNumber,
+      sender_name: input.recipientName,
+      sender_phone: input.recipientPhone,
+      sender_email: input.recipientEmail,
+      subject:
+        msgType === 'PROOF_REQUEST'
+          ? 'Demande de preuve de paiement'
+          : 'Réponse Support CHREOL EMPIRE',
+      message: input.message.trim(),
+      sender_role: 'admin',
+      message_type: msgType,
+      is_read_by_admin: true,
+      is_read_by_client: false,
+      status: 'TRAITE',
+    },
   });
 
-  if (insertErr) {
-    throw new Error(`Envoi réponse échoué : ${insertErr.message}`);
-  }
-
+  const adminToken = getStoredSessionToken() ?? undefined;
   await client.functions
     .invoke('client-order-notify', {
       body: {
         action: 'notify_message',
+        adminToken,
         senderRole: 'admin',
         messageType: msgType,
         senderName: input.recipientName,

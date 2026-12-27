@@ -1,5 +1,9 @@
 import { jsPDF } from 'jspdf';
 import {
+  mountTurnstile,
+  type MountedTurnstile,
+} from '@/services/turnstile';
+import {
   GOOGLE_CLIENT_ID,
   authenticateWithGoogleIdToken,
   createClientOrder,
@@ -133,6 +137,7 @@ export class ClientPortal {
   private loyalty: LoyaltyBalance | null = null;
   private loyaltyQr = '';
   private scannedCard: LoyaltyPublicCard | null = null;
+  private regTurnstile: MountedTurnstile | null = null;
   private referralCode = '';
   private loyaltyError = '';
   private loyaltyCamera: MediaStream | null = null;
@@ -1246,6 +1251,7 @@ export class ClientPortal {
                                   <input id="reg-email" type="email" required placeholder="Email obligatoire pour la carte fidélité *" class="${inputCls}" />
                                   ${this.referralFieldHtml(inputCls)}
                                   <input id="reg-pw" type="password" required minlength="4" placeholder="Mot de passe / Code PIN (4+ car.) *" class="${inputCls}" />
+                                  <div id="reg-turnstile-slot" class="pt-1"></div>
                                   <button type="submit" class="w-full py-2.5 rounded-xl bg-[#C4A46A] hover:brightness-105 text-[#100E0B] font-extrabold text-sm cursor-pointer">
                                     Créer mon compte
                                   </button>
@@ -2108,6 +2114,19 @@ export class ClientPortal {
       }
     });
 
+    const turnstileSlot = this.root.querySelector<HTMLElement>('#reg-turnstile-slot');
+    if (turnstileSlot) {
+      void mountTurnstile(turnstileSlot)
+        .then((widget) => {
+          this.regTurnstile = widget;
+        })
+        .catch(() => {
+          this.regTurnstile = null;
+        });
+    } else {
+      this.regTurnstile = null;
+    }
+
     // Inscription locale sans email de confirmation
     this.root.querySelector('#client-register-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2117,6 +2136,11 @@ export class ClientPortal {
       const wantsEmailUpdates =
         this.root.querySelector<HTMLInputElement>('#reg-wants-email')?.checked ?? false;
       const password = this.root.querySelector<HTMLInputElement>('#reg-pw')?.value ?? '';
+      if (this.regTurnstile && !this.regTurnstile.isValid()) {
+        this.showToast('Veuillez valider la case « Je ne suis pas un robot ».', 'error');
+        return;
+      }
+      const humanPayload = this.regTurnstile?.getPayload() ?? {};
       this.captureReferralFromForm();
       try {
         this.profile = await registerLocalClientAccount({
@@ -2125,6 +2149,7 @@ export class ClientPortal {
           email,
           wantsEmailUpdates,
           password,
+          ...humanPayload,
         });
         await this.refreshLoyalty();
         this.ordWantsEmail = wantsEmailUpdates;
@@ -2136,6 +2161,7 @@ export class ClientPortal {
           this.loyaltyError ? 'error' : 'success'
         );
       } catch (err) {
+        this.regTurnstile?.reset();
         this.showToast(err instanceof Error ? err.message : 'Erreur inscription', 'error');
       }
     });
