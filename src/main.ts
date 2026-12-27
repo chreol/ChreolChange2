@@ -1,4 +1,5 @@
 // src/main.ts
+import '@/components/PageIntro';
 import './styles/main.css';
 import './styles/public-palette.css';
 import { Converter } from '@/components/Converter';
@@ -9,6 +10,7 @@ import { HeroGlobe, type FlowDir, type GlobePlace } from '@/components/HeroGlobe
 import { applyPremiumBackground } from '@/utils/background';
 import { bootDailyRates, getSendRate, getWithdrawalRate } from '@/services/dailyRates';
 import { initWhatsAppContact } from '@/components/ContactDialog';
+import { playPageIntro } from '@/components/PageIntro';
 import { bootPwa, mountHomeInstallBanner } from '@/utils/pwa';
 import mtnImg from '@/../assets/Mtn_Money.webp';
 import orangeImg from '@/../assets/oange_Money.webp';
@@ -23,7 +25,7 @@ document.head.appendChild(_fav);
 
 document.addEventListener('DOMContentLoaded', async () => {
   bootPwa();
-  mountHomeInstallBanner();
+  void playPageIntro().then(() => mountHomeInstallBanner());
   await bootDailyRates();
   SEOHead.inject();
 
@@ -47,11 +49,11 @@ document.addEventListener('DOMContentLoaded', async () => {
             L'euro part d'ici.<br/>
             <span class="text-[#C4A46A]">Le CFA arrive là-bas.</span>
           </h1>
-          <p class="hero-copy text-blue-100/90 text-base md:text-lg mt-3 max-w-3xl leading-relaxed">
+          <p class="text-blue-100/90 text-base md:text-lg mt-3 max-w-3xl leading-relaxed">
             Le taux est écrit avant que vous payiez : <strong class="text-amber-300">1 € = <span data-rate="send">${getSendRate()}</span> FCFA</strong>.
             Votre proche reçoit sur Mobile Money, dès 5 minutes après confirmation.
           </p>
-          <div class="hero-rates flex flex-wrap gap-2 mt-4">
+          <div class="flex flex-wrap gap-2 mt-4">
             <span class="trust-badge">💶 1 € = <span data-rate="send">${getSendRate()}</span> FCFA</span>
             <span class="trust-badge">🌍 Retrait : <span data-rate="withdrawal">${getWithdrawalRate()}</span> FCFA = 1 €</span>
             <span class="trust-badge">📍 Athènes · Yaoundé · Douala</span>

@@ -148,13 +148,6 @@ export class AdminAuthGate {
 
             <button
               type="button"
-              id="btn-paste-otp"
-              class="w-full py-2.5 px-4 rounded-xl border border-[#C4A46A]/50 text-[#F3EEE4] font-extrabold text-sm transition-all cursor-pointer"
-            >
-              📋 Coller le code reçu
-            </button>
-            <button
-              type="button"
               id="btn-verify-otp"
               class="w-full py-2.5 px-4 rounded-xl bg-[#8EAA88] hover:bg-[#8EAA88] text-[#100E0B] font-extrabold text-sm transition-all cursor-pointer"
             >
@@ -204,7 +197,7 @@ export class AdminAuthGate {
         const channels: string[] = [];
         if (res.emailSent) channels.push('Email');
         if (res.telegramSent) channels.push('Telegram');
-        this.statusMessage = `Code envoyé via : ${channels.join(' & ') || 'canal configuré'} (valable 10 min). Telegram : bouton Copier l'OTP, puis Coller le code reçu. Email : bouton Ouvrir l'admin et coller le code.`;
+        this.statusMessage = `Code envoyé via : ${channels.join(' & ') || 'canal configuré'} (valable 10 min). Collez le code dans le champ, puis validez.`;
         this.statusError = false;
       } catch (err) {
         this.statusMessage = err instanceof Error ? err.message : 'Erreur envoi OTP.';
@@ -225,6 +218,11 @@ export class AdminAuthGate {
         return;
       }
 
+      this.pendingOtp = code;
+      this.statusMessage = 'Vérification du code en cours...';
+      this.statusError = false;
+      this.renderLoginScreen();
+
       try {
         const { data, error } = await client.functions.invoke('admin-otp', {
           body: { action: 'verify', code },
@@ -242,28 +240,6 @@ export class AdminAuthGate {
         this.renderLoginScreen();
       }
     };
-
-    this.root.querySelector('#btn-paste-otp')?.addEventListener('click', async () => {
-      const codeEl = this.root.querySelector<HTMLInputElement>('#otp-code');
-      try {
-        const clip = (await navigator.clipboard.readText()).toUpperCase();
-        const match = clip.match(/[A-Z0-9]{10}/);
-        if (!match || !codeEl) {
-          this.statusMessage = 'Aucun code à 10 caractères dans le presse-papiers.';
-          this.statusError = true;
-          this.renderLoginScreen();
-          return;
-        }
-        this.pendingOtp = match[0];
-        codeEl.value = match[0];
-        this.statusMessage = 'Code collé. Validez pour entrer.';
-        this.statusError = false;
-      } catch {
-        this.statusMessage = 'Le navigateur bloque le collage. Collez le code dans le champ.';
-        this.statusError = true;
-        this.renderLoginScreen();
-      }
-    });
 
     this.root.querySelector('#btn-verify-otp')?.addEventListener('click', () => void verifyCode());
     this.root.querySelector<HTMLInputElement>('#otp-code')?.addEventListener('keydown', (e) => {

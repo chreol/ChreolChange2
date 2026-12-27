@@ -43,43 +43,43 @@ const SERVICE_META: Array<{
     type: 'MM_ENVOI',
     label: 'A. Envoi Mobile Money',
     shortLabel: 'Envoi MM',
-    color: '#C4A46A',
+    color: '#FDE047',
   },
   {
     type: 'MM_RETRAIT',
     label: 'B. Retrait Mobile Money',
     shortLabel: 'Retrait MM',
-    color: '#8EAA88',
+    color: '#4ADE80',
   },
   {
     type: 'PAYPAL',
     label: 'C. PayPal',
     shortLabel: 'PayPal',
-    color: '#B5AD9F',
+    color: '#7DD3FC',
   },
   {
     type: 'B2B',
     label: 'D. B2B Corporate',
     shortLabel: 'B2B',
-    color: '#F3EEE4',
+    color: '#FFF8E7',
   },
   {
     type: 'VIREMENT',
     label: 'E. Virement Bancaire',
     shortLabel: 'Virement',
-    color: '#D0894A',
+    color: '#FFB347',
   },
   {
     type: 'SORTIES',
     label: 'F. Sorties',
     shortLabel: 'Sorties',
-    color: '#A56B45',
+    color: '#FF8A80',
   },
   {
     type: 'BAUME',
     label: 'G. Baumes',
     shortLabel: 'Baume',
-    color: '#6E8F78',
+    color: '#F0ABFC',
   },
 ];
 
@@ -143,7 +143,7 @@ export function buildAccountingAdjustmentGraph(summary: AccountingSummary): Acco
       label: 'Erreurs',
       value: Math.max(0, summary.errorsTotalEur),
       signedEur: -summary.errorsTotalEur,
-      color: '#F87171',
+      color: '#FBBF24',
     },
   ];
   return {

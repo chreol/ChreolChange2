@@ -1,6 +1,7 @@
 // src/components/Layout.ts
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 import { getSendRate, getWithdrawalRate } from '@/services/dailyRates';
+import { flagImg } from '@/utils/flags';
 
 export type ActivePage = 'home' | 'africa' | 'services' | 'b2b' | 'client' | 'commande' | 'baume';
 
@@ -149,6 +150,28 @@ export class Layout {
   }
 
   static getMarquee(): string {
+    const countries: { code: string; name: string }[] = [
+      { code: 'ci', name: "Côte d'Ivoire" },
+      { code: 'sn', name: 'Sénégal' },
+      { code: 'ml', name: 'Mali' },
+      { code: 'bf', name: 'Burkina Faso' },
+      { code: 'bj', name: 'Bénin' },
+      { code: 'ne', name: 'Niger' },
+      { code: 'gq', name: 'Guinée Éq.' },
+      { code: 'gw', name: 'Guinée-Bissau' },
+      { code: 'tg', name: 'Togo' },
+      { code: 'ga', name: 'Gabon' },
+      { code: 'cg', name: 'Congo-Brazza' },
+      { code: 'cd', name: 'Kinshasa' },
+      { code: 'ng', name: 'Nigeria' },
+      { code: 'gh', name: 'Ghana' },
+    ];
+    const countryItems = countries
+      .map(
+        (c) =>
+          `<span class="marquee-country font-semibold text-blue-100">${flagImg(c.code, c.name, 'banner', 'eager')}<span>${c.name}</span></span><span class="text-white/25">•</span>`,
+      )
+      .join('');
     const content = () => `
       <div class="flex items-center gap-8 mx-8">
         <span class="flex items-center gap-2 font-bold"><span class="text-[#C4A46A]">💶</span> EUR→CFA: <span class="text-[#C4A46A]"><span data-rate="send">${getSendRate()}</span> F</span></span>
@@ -156,20 +179,17 @@ export class Layout {
         <span class="flex items-center gap-2"><span class="text-[#8EAA88]">✓</span> Réception dès 5 min</span>
         <span class="flex items-center gap-2"><span class="text-blue-400">📱</span> 7j/7 · 8h–22h</span>
         <span class="text-white/25 font-bold">•</span>
-        <span class="font-bold text-amber-300 tracking-wide">🌍 PAYS COUVERTS :</span>
-        ${['🇨🇲 Cameroun','🇨🇮 Côte d\'Ivoire','🇸🇳 Sénégal','🇲🇱 Mali','🇧🇫 Burkina Faso','🇧🇯 Bénin','🇳🇪 Niger','🇬🇶 Guinée Éq.','🇬🇼 Guinée-Bissau','🇹🇬 Togo','🇬🇦 Gabon','🇨🇬 Congo-Brazza','🇨🇩 Kinshasa','🇳🇬 Nigeria','🇬🇭 Ghana'].map(c => `<span class="font-semibold text-blue-100">${c}</span><span class="text-white/25">•</span>`).join('')}
-        <span class="font-bold text-amber-300">🇬🇷 Grèce — Athènes</span>
+        <span class="font-bold text-amber-300 tracking-wide">PAYS COUVERTS :</span>
+        <span class="marquee-country font-semibold text-blue-100">${flagImg('cm', 'Cameroun', 'banner', 'eager')}<span>Cameroun</span></span><span class="text-white/25">•</span>
+        ${countryItems}
+        <span class="marquee-country font-bold text-amber-300">${flagImg('gr', 'Grèce', 'banner', 'eager')}<span>Grèce — Athènes</span></span>
       </div>`;
     return `
-      <div class="bg-[#1A1713] text-[#F3EEE4] py-3 overflow-hidden border-y border-[#4A4338]">
-        <div class="flex whitespace-nowrap" style="animation:marquee 30s linear infinite">
+      <div class="site-marquee bg-[#1A1713] text-[#F3EEE4] py-3 overflow-hidden border-y border-[#4A4338]">
+        <div class="site-marquee-track flex whitespace-nowrap">
           ${content()}${content()}
         </div>
-      </div>
-      <style>
-        @keyframes marquee{0%{transform:translateX(0)}100%{transform:translateX(-50%)}}
-        [style*="animation:marquee"]:hover{animation-play-state:paused}
-      </style>`;
+      </div>`;
   }
 
   static getFooter(): string {
