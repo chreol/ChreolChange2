@@ -1,5 +1,8 @@
-import { getSupabaseClient } from '@/services/supabaseClient';
-import { postChreolApi } from '@/services/chreolApi';
+import {
+  getChreolSignedUrl,
+  postChreolApi,
+  uploadChreolStorageFile,
+} from '@/services/chreolApi';
 import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
 import { invokeAdminApi } from '@/services/adminApi';
 import { getSendRate } from '@/services/dailyRates';
@@ -143,9 +146,6 @@ export async function registerLocalClientAccount(input: {
   challengeAnswer?: string;
   honeypot?: string;
 }): Promise<ClientProfile> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-
   const phone = input.phone.trim();
   const email = input.email?.trim().toLowerCase() || null;
 
@@ -164,8 +164,6 @@ export async function registerLocalClientAccount(input: {
     throw new Error('Adresse email obligatoire pour créer le compte et la carte de fidélité.');
   }
 
-  // Passer par l'Edge Function `client-order-notify` (`register_local`) pour
-  // vérifier Cloudflare Turnstile et bloquer les inscriptions factices côté serveur.
   try {
     const fnData = await postChreolApi<{ profile?: ClientProfile; error?: string }>(
       '/public/change/notify',
@@ -201,112 +199,38 @@ export async function registerLocalClientAccount(input: {
     auth_provider: 'local' as const,
     password_hash: passwordHash,
   };
-  let { data, error } = await client
-    .from('client_profiles')
-    .insert({ ...profileInsert, phone_digits: phone.replace(/\D/g, '') })
-    .select(PROFILE_COLUMNS)
-    .single<ClientProfile>();
-  if (error?.message?.includes('phone_digits')) {
-    const retry = await client.from('client_profiles').insert(profileInsert).select(PROFILE_COLUMNS).single<ClientProfile>();
-    data = retry.data;
-    error = retry.error;
-  }
-
-  if (error || !data) {
-    const msg = error?.message ?? '';
-    if (msg.includes('relation') || msg.includes('does not exist')) {
-      throw new Error(
-        'La table client_profiles n’est pas encore créée dans Supabase (exécutez 007_client_orders.sql).'
-      );
-    }
-    throw new Error(
-      msg.includes('duplicate')
-        ? 'Un compte existe déjà avec cet email.'
-        : msg || 'Impossible de créer le compte.'
-    );
+  const created = await postChreolApi<{ profile?: ClientProfile | null }>('/public/change/client', {
+    action: 'register_local',
+    payload: profileInsert,
+  });
+  const data = created?.profile;
+  if (!data) {
+    throw new Error('Impossible de créer le compte.');
   }
 
   setStoredClientProfile(data);
 
-  // Notification Email + Telegram pour nouvel inscrit
-  await client.functions
-    .invoke('client-order-notify', {
-      body: { action: 'notify_signup', clientId: data.id },
-    })
-    .catch(() => undefined);
+  await postChreolApi('/public/change/notify', {
+    action: 'notify_signup',
+    clientId: data.id,
+  }).catch(() => undefined);
 
   return data;
-}
-
-function phoneDigits(value: string): string {
-  return value.replace(/\D/g, '');
-}
-
-function phoneLookupValues(identifier: string): string[] {
-  const raw = identifier.trim();
-  const digits = phoneDigits(raw);
-  const values = new Set<string>([raw, digits, digits ? `+${digits}` : '']);
-  if (digits && !digits.startsWith('237') && digits.length <= 10) {
-    values.add(`237${digits}`);
-    values.add(`+237${digits}`);
-  }
-  return [...values].filter(Boolean);
 }
 
 export async function loginLocalClientAccount(input: {
   identifier: string;
   password: string;
 }): Promise<ClientProfile> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-
   const idVal = input.identifier.trim();
   const passwordHash = await sha256Hex(input.password.trim());
-  const columns = `${PROFILE_COLUMNS}, password_hash`;
 
-  let data: (ClientProfile & { password_hash?: string | null }) | null = null;
-  if (idVal.includes('@')) {
-    const found = await client
-      .from('client_profiles')
-      .select(columns)
-      .eq('email', idVal.toLowerCase())
-      .limit(1)
-      .maybeSingle<ClientProfile & { password_hash?: string | null }>();
-    if (found.error) throw new Error(`Erreur connexion : ${found.error.message}`);
-    data = found.data;
-  } else {
-    const digits = phoneDigits(idVal);
-    const byDigits = await client
-      .from('client_profiles')
-      .select(columns)
-      .eq('phone_digits', digits)
-      .limit(1)
-      .maybeSingle<ClientProfile & { password_hash?: string | null }>();
-    if (!byDigits.error && byDigits.data) {
-      data = byDigits.data;
-    } else {
-      const found = await client
-        .from('client_profiles')
-        .select(columns)
-        .in('phone', phoneLookupValues(idVal))
-        .limit(1)
-        .maybeSingle<ClientProfile & { password_hash?: string | null }>();
-      if (found.error) throw new Error(`Erreur connexion : ${found.error.message}`);
-      data = found.data;
-      if (!data && digits.length >= 8) {
-        const listed = await client
-          .from('client_profiles')
-          .select(columns)
-          .limit(500);
-        if (listed.error) throw new Error(`Erreur connexion : ${listed.error.message}`);
-        data =
-          ((listed.data ?? []) as Array<ClientProfile & { password_hash?: string | null }>).find(
-            (row) => phoneDigits(row.phone).endsWith(digits) || digits.endsWith(phoneDigits(row.phone))
-          ) ?? null;
-      }
-    }
-  }
-
+  const res = await postChreolApi<{ profile?: ClientProfile | null }>('/public/change/client', {
+    action: 'login_local',
+    identifier: idVal,
+    passwordHash,
+  });
+  const data = res?.profile;
   if (!data) {
     throw new Error('Compte introuvable (vérifiez votre téléphone ou email).');
   }
@@ -314,26 +238,9 @@ export async function loginLocalClientAccount(input: {
   if (loginHold) {
     throw new Error(loginHold);
   }
-  if (!data.password_hash) {
-    throw new Error('Ce compte se connecte avec Google. Utilisez « Continuer avec Google ».');
-  }
-  if (data.password_hash !== passwordHash) {
-    throw new Error('Mot de passe incorrect.');
-  }
-
   const profile: ClientProfile = {
-    id: data.id,
-    member_number: data.member_number,
-    email: data.email,
-    full_name: data.full_name,
-    phone: data.phone,
-    avatar_url: data.avatar_url,
-    auth_provider: data.auth_provider,
-    wants_email_updates: data.wants_email_updates,
-    is_blocked: data.is_blocked,
+    ...data,
     is_active: data.is_active !== false,
-    admin_notes: data.admin_notes,
-    created_at: data.created_at,
   };
   setStoredClientProfile(profile);
   return profile;
@@ -377,9 +284,6 @@ export async function updateClientAccountDetails(
     adminNotes?: string | null;
   }
 ): Promise<ClientProfile> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
   const patch: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
@@ -408,17 +312,18 @@ export async function updateClientAccountDetails(
 }
 
 export async function fetchAllClientProfiles(): Promise<ClientProfile[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-
-  const { data, error } = await client
-    .from('client_profiles')
-    .select(PROFILE_COLUMNS)
-    .order('member_number', { ascending: false })
-    .limit(500);
-
-  if (error || !data) return [];
-  return data as ClientProfile[];
+  const token = getStoredSessionToken();
+  if (!token) return [];
+  try {
+    const res = await postChreolApi<{ profiles?: ClientProfile[] }>(
+      '/admin/change/client',
+      { action: 'list_all_profiles' },
+      { Authorization: `Bearer ${token}` }
+    );
+    return res?.profiles ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function deleteClientProfile(clientId: string): Promise<void> {
@@ -449,56 +354,42 @@ export function sevenDaysFromNowIso(): string {
 }
 
 export async function cleanupExpiredPaymentProofs(): Promise<number> {
-  const client = getSupabaseClient();
-  if (!client) return 0;
-  try {
-    const { data, error } = await client.rpc('cleanup_expired_payment_proofs');
-    if (error) return 0;
-    return Number(data ?? 0);
-  } catch {
-    return 0;
-  }
+  return 0;
 }
 
 export async function uploadOrderPaymentProof(
   orderNumber: string,
   file: File
 ): Promise<string> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
   validateProofFile(file);
 
   const ext = file.name.split('.').pop()?.toLowerCase() || 'png';
   const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'pdf'].includes(ext) ? ext : 'png';
   const path = `proofs/${orderNumber}-${Date.now()}.${safeExt}`;
 
-  const { error: upErr } = await client.storage.from('receipts-files').upload(path, file, {
-    contentType: file.type || 'image/png',
-    upsert: true,
-  });
+  await uploadChreolStorageFile(path, file);
 
-  if (upErr) {
-    throw new Error(`Upload preuve échoué : ${upErr.message}`);
-  }
-
-  await client
-    .from('client_orders')
-    .update({
+  await postChreolApi('/public/change/client', {
+    action: 'attach_order_proof',
+    orderNumber,
+    payload: {
       payment_proof_path: path,
       proof_expires_at: sevenDaysFromNowIso(),
       updated_at: new Date().toISOString(),
-    })
-    .eq('order_number', orderNumber);
+    },
+  });
 
   return path;
 }
 
 export async function getOrderProofSignedUrl(path: string): Promise<string | null> {
-  const client = getSupabaseClient();
-  if (!client || !path) return null;
-  const { data, error } = await client.storage.from('receipts-files').createSignedUrl(path, 600);
-  if (error || !data) return null;
-  return data.signedUrl;
+  if (!path) return null;
+  try {
+    const url = await getChreolSignedUrl(path, 600);
+    return url || null;
+  } catch {
+    return null;
+  }
 }
 
 export async function createClientOrder(input: {
@@ -520,14 +411,11 @@ export async function createClientOrder(input: {
   notes?: string;
   proofFile?: File | null;
 }): Promise<ClientOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-
   const orderNumber = generateOrderNumber();
 
-  const { data, error } = await client
-    .from('client_orders')
-    .insert({
+  const res = await postChreolApi<{ order?: ClientOrder | null }>('/public/change/client', {
+    action: 'insert',
+    payload: {
       order_number: orderNumber,
       client_id: input.clientId ?? null,
       client_name: input.clientName.trim(),
@@ -546,12 +434,11 @@ export async function createClientOrder(input: {
       currency_receive: input.currencyReceive,
       status: 'EN_ATTENTE',
       notes: input.notes?.trim() || null,
-    })
-    .select('*')
-    .single<ClientOrder>();
-
-  if (error || !data) {
-    throw new Error(`Création commande échouée : ${error?.message ?? 'Erreur'}`);
+    },
+  });
+  const data = res?.order;
+  if (!data) {
+    throw new Error('Création commande échouée.');
   }
 
   if (input.proofFile) {
@@ -563,58 +450,48 @@ export async function createClientOrder(input: {
     }
   }
 
-  await client.functions
-    .invoke('client-order-notify', {
-      body: { action: 'notify_order', orderId: data.id, eventType: 'created' },
-    })
-    .catch(() => undefined);
+  await postChreolApi('/public/change/notify', {
+    action: 'notify_order',
+    orderId: data.id,
+    eventType: 'created',
+  }).catch(() => undefined);
 
   return data;
 }
 
 export async function fetchClientOrdersByClientId(clientId: string): Promise<ClientOrder[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-
-  const { data, error } = await client
-    .from('client_orders')
-    .select('*')
-    .eq('client_id', clientId)
-    .order('created_at', { ascending: false })
-    .limit(100);
-
-  if (error || !data) return [];
-  return data as ClientOrder[];
+  try {
+    const res = await postChreolApi<{ orders?: ClientOrder[] }>('/public/change/client', {
+      action: 'list_by_client',
+      clientId,
+    });
+    return res?.orders ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchOrderByNumber(orderNumber: string): Promise<ClientOrder | null> {
-  const client = getSupabaseClient();
-  if (!client) return null;
-
-  const { data, error } = await client
-    .from('client_orders')
-    .select('*')
-    .ilike('order_number', orderNumber.trim())
-    .maybeSingle<ClientOrder>();
-
-  if (error || !data) return null;
-  return data;
+  try {
+    const res = await postChreolApi<{ order?: ClientOrder | null }>('/public/change/client', {
+      action: 'get_order_by_number',
+      orderNumber: orderNumber.trim(),
+    });
+    return res?.order ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchAllClientOrders(): Promise<ClientOrder[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-
-  const { data, error } = await client
-    .from('client_orders')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(200);
-
-  if (error) {
-    throw new Error(`Chargement des commandes clients impossible : ${error.message}`);
-  }
-  return (data ?? []) as ClientOrder[];
+  const token = getStoredSessionToken();
+  if (!token) return [];
+  const res = await postChreolApi<{ orders?: ClientOrder[] }>(
+    '/admin/change/client',
+    { action: 'list_all_orders' },
+    { Authorization: `Bearer ${token}` }
+  );
+  return res?.orders ?? [];
 }
 
 export async function updateClientOrderStatus(
@@ -622,8 +499,6 @@ export async function updateClientOrderStatus(
   status: ClientOrderStatus,
   linkedReceiptNumber?: string
 ): Promise<ClientOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
 
   const patch: Record<string, unknown> = {
     status,
@@ -682,9 +557,6 @@ export async function updateClientOrderDisbursed(
   order: ClientOrder,
   actualCostEur: number | null
 ): Promise<ClientOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
   const cleanCost =
     typeof actualCostEur === 'number' && Number.isFinite(actualCostEur) && actualCostEur >= 0
       ? Number(actualCostEur.toFixed(2))
@@ -710,9 +582,6 @@ export async function updateClientOrder(
   order: ClientOrder,
   input: ClientOrderEditInput
 ): Promise<ClientOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
   const patch = buildClientOrderPatch(order, input);
   const data = await invokeAdminApi<ClientOrder>({
     action: 'update_order',
@@ -722,14 +591,16 @@ export async function updateClientOrder(
 
   if (input.status !== order.status) {
     const adminToken = getStoredSessionToken() ?? undefined;
-    await client.functions
-      .invoke('client-order-notify', {
-        body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated', adminToken },
-      })
-      .catch(() => undefined);
-    await client.functions
-      .invoke('loyalty', { body: { action: 'credit_status', orderId: data.id } })
-      .catch(() => undefined);
+    await postChreolApi('/public/change/notify', {
+      action: 'notify_order',
+      orderId: data.id,
+      eventType: 'status_updated',
+      adminToken,
+    }).catch(() => undefined);
+    await postChreolApi('/public/change/loyalty', {
+      action: 'credit_status',
+      orderId: data.id,
+    }).catch(() => undefined);
   }
 
   return data;
@@ -748,26 +619,22 @@ export async function sendClientInternalMessage(input: {
   subject: string;
   message: string;
 }): Promise<{ emailSent: boolean; telegramSent: boolean }> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
-  const { error: insertErr } = await client.from('client_messages').insert({
-    client_id: input.clientId ?? null,
-    member_number: input.memberNumber ?? null,
-    sender_name: input.senderName.trim(),
-    sender_phone: input.senderPhone.trim(),
-    sender_email: input.senderEmail?.trim() || null,
-    subject: input.subject.trim(),
-    message: input.message.trim(),
-    sender_role: 'client',
-    message_type: 'TEXT',
-    is_read_by_admin: false,
-    is_read_by_client: true,
+  await postChreolApi('/public/change/client', {
+    action: 'insert_message',
+    payload: {
+      client_id: input.clientId ?? null,
+      member_number: input.memberNumber ?? null,
+      sender_name: input.senderName.trim(),
+      sender_phone: input.senderPhone.trim(),
+      sender_email: input.senderEmail?.trim() || null,
+      subject: input.subject.trim(),
+      message: input.message.trim(),
+      sender_role: 'client',
+      message_type: 'TEXT',
+      is_read_by_admin: false,
+      is_read_by_client: true,
+    },
   });
-
-  if (insertErr) {
-    throw new Error(`Enregistrement message échoué : ${insertErr.message}`);
-  }
 
   const res = await postChreolApi<{ emailSent?: boolean; telegramSent?: boolean; error?: string }>(
     '/public/change/notify',
@@ -787,29 +654,30 @@ export async function sendClientInternalMessage(input: {
 }
 
 export async function fetchAllClientMessages(): Promise<ClientMessage[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-  void cleanupExpiredPaymentProofs();
-  const { data, error } = await client
-    .from('client_messages')
-    .select('*')
-    .order('created_at', { ascending: true })
-    .limit(500);
-  if (error || !data) return [];
-  return data as ClientMessage[];
+  const token = getStoredSessionToken();
+  if (!token) return [];
+  try {
+    const res = await postChreolApi<{ messages?: ClientMessage[] }>(
+      '/admin/change/client',
+      { action: 'list_all_messages' },
+      { Authorization: `Bearer ${token}` }
+    );
+    return res?.messages ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function fetchMessagesForClient(clientId: string): Promise<ClientMessage[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-  const { data, error } = await client
-    .from('client_messages')
-    .select('*')
-    .eq('client_id', clientId)
-    .order('created_at', { ascending: true })
-    .limit(200);
-  if (error || !data) return [];
-  return data as ClientMessage[];
+  try {
+    const res = await postChreolApi<{ messages?: ClientMessage[] }>('/public/change/client', {
+      action: 'list_messages',
+      clientId,
+    });
+    return res?.messages ?? [];
+  } catch {
+    return [];
+  }
 }
 
 export async function markThreadReadByAdmin(
@@ -832,9 +700,6 @@ export async function sendAdminChatReply(input: {
   message: string;
   messageType?: 'TEXT' | 'PROOF_REQUEST';
 }): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
   const msgType = input.messageType ?? 'TEXT';
   await invokeAdminApi({
     action: 'insert_admin_message',
@@ -858,25 +723,21 @@ export async function sendAdminChatReply(input: {
   });
 
   const adminToken = getStoredSessionToken() ?? undefined;
-  await client.functions
-    .invoke('client-order-notify', {
-      body: {
-        action: 'notify_message',
-        adminToken,
-        senderRole: 'admin',
-        messageType: msgType,
-        senderName: input.recipientName,
-        senderPhone: input.recipientPhone,
-        senderEmail: input.recipientEmail ?? undefined,
-        memberNumber: input.memberNumber ?? undefined,
-        subject:
-          msgType === 'PROOF_REQUEST'
-            ? 'Demande de preuve de paiement'
-            : 'Réponse Support CHREOL EMPIRE',
-        message: input.message.trim(),
-      },
-    })
-    .catch(() => undefined);
+  await postChreolApi('/public/change/notify', {
+    action: 'notify_message',
+    adminToken,
+    senderRole: 'admin',
+    messageType: msgType,
+    senderName: input.recipientName,
+    senderPhone: input.recipientPhone,
+    senderEmail: input.recipientEmail ?? undefined,
+    memberNumber: input.memberNumber ?? undefined,
+    subject:
+      msgType === 'PROOF_REQUEST'
+        ? 'Demande de preuve de paiement'
+        : 'Réponse Support CHREOL EMPIRE',
+    message: input.message.trim(),
+  }).catch(() => undefined);
 }
 
 export async function uploadChatPaymentProof(input: {
@@ -887,60 +748,46 @@ export async function uploadChatPaymentProof(input: {
   senderEmail?: string | null;
   file: File;
 }): Promise<string> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
   validateProofFile(input.file);
 
   const ext = input.file.name.split('.').pop()?.toLowerCase() || 'png';
   const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'pdf'].includes(ext) ? ext : 'png';
   const path = `proofs/chat-${input.memberNumber ?? 'client'}-${Date.now()}.${safeExt}`;
 
-  const { error: upErr } = await client.storage.from('receipts-files').upload(path, input.file, {
-    contentType: input.file.type || 'image/png',
-    upsert: true,
-  });
-
-  if (upErr) {
-    throw new Error(`Upload preuve échoué : ${upErr.message}`);
-  }
+  await uploadChreolStorageFile(path, input.file);
 
   const expiresAt = sevenDaysFromNowIso();
-  const { error: insertErr } = await client.from('client_messages').insert({
-    client_id: input.clientId,
-    member_number: input.memberNumber ?? null,
-    sender_name: input.senderName,
-    sender_phone: input.senderPhone,
-    sender_email: input.senderEmail ?? null,
-    subject: 'Preuve de paiement transmise',
-    message: `Preuve de paiement envoyée (${input.file.name}). Suppression automatique dans 7 jours.`,
-    sender_role: 'client',
-    message_type: 'PROOF_SUBMITTED',
-    proof_path: path,
-    proof_expires_at: expiresAt,
-    is_read_by_admin: false,
-    is_read_by_client: true,
-    status: 'NOUVEAU',
+  await postChreolApi('/public/change/client', {
+    action: 'insert_message',
+    payload: {
+      client_id: input.clientId,
+      member_number: input.memberNumber ?? null,
+      sender_name: input.senderName,
+      sender_phone: input.senderPhone,
+      sender_email: input.senderEmail ?? null,
+      subject: 'Preuve de paiement transmise',
+      message: `Preuve de paiement envoyée (${input.file.name}). Suppression automatique dans 7 jours.`,
+      sender_role: 'client',
+      message_type: 'PROOF_SUBMITTED',
+      proof_path: path,
+      proof_expires_at: expiresAt,
+      is_read_by_admin: false,
+      is_read_by_client: true,
+      status: 'NOUVEAU',
+    },
   });
 
-  if (insertErr) {
-    throw new Error(`Enregistrement preuve échoué : ${insertErr.message}`);
-  }
-
-  await client.functions
-    .invoke('client-order-notify', {
-      body: {
-        action: 'notify_message',
-        senderRole: 'client',
-        messageType: 'PROOF_SUBMITTED',
-        senderName: input.senderName,
-        senderPhone: input.senderPhone,
-        senderEmail: input.senderEmail ?? undefined,
-        memberNumber: input.memberNumber,
-        subject: 'Preuve de paiement reçue via messagerie',
-        message: `Le client a transmis sa preuve (${input.file.name}).`,
-      },
-    })
-    .catch(() => undefined);
+  await postChreolApi('/public/change/notify', {
+    action: 'notify_message',
+    senderRole: 'client',
+    messageType: 'PROOF_SUBMITTED',
+    senderName: input.senderName,
+    senderPhone: input.senderPhone,
+    senderEmail: input.senderEmail ?? undefined,
+    memberNumber: input.memberNumber,
+    subject: 'Preuve de paiement reçue via messagerie',
+    message: `Le client a transmis sa preuve (${input.file.name}).`,
+  }).catch(() => undefined);
 
   return path;
 }
