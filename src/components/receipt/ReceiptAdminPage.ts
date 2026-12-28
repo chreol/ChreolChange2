@@ -861,7 +861,6 @@ export class ReceiptAdminPage {
   private invoiceChecklist(): { label: string; done: boolean }[] {
     const form = this.form;
     const items = [
-      { label: 'Source des fonds', done: Number(form.cashReceivedEur) > 0 && !!normalizeCashBoxId(form.cashBox) },
       { label: 'État du reçu', done: !!form.statusChosen },
       { label: 'Service exécutant', done: !!form.executingService.trim() },
       { label: 'Opérateur', done: !!form.operatorName.trim() },
@@ -1378,27 +1377,6 @@ export class ReceiptAdminPage {
         <main data-admin-panel="facturier" class="${this.activeTab === 'facturier' || this.activeTab === 'sorties' ? viewAnimCls(this.activeTab) : 'hidden'} max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <!-- Colonne Gauche : Formulaire -->
           <section class="order-2 lg:order-1 lg:col-span-6 space-y-2 bg-[#1A1713] border border-[#C4A46A]/30 rounded-2xl p-3 sm:p-4 shadow-xl">
-            <details class="fact-acc" data-fact-acc="cash-source" ${this.factAccOpenAttr('cash-source')}>
-            <summary class="fact-acc-summary">1. Source des fonds</summary>
-            <div class="fact-acc-body space-y-3">
-              <div>
-                <label for="field-cash-received" class="${labelCls}">${this.isSortiesMode() ? 'Montant à déduire' : 'Montant reçu'} (${normalizeCashBoxId(this.form.cashBox) && cashBoxCurrency(normalizeCashBoxId(this.form.cashBox)!) === 'FCFA' ? 'FCFA' : '€'}) *</label>
-                <input id="field-cash-received" type="number" min="${normalizeCashBoxId(this.form.cashBox) && cashBoxCurrency(normalizeCashBoxId(this.form.cashBox)!) === 'FCFA' ? '1' : '0.01'}" step="${normalizeCashBoxId(this.form.cashBox) && cashBoxCurrency(normalizeCashBoxId(this.form.cashBox)!) === 'FCFA' ? '1' : '0.01'}" value="${this.form.cashReceivedEur ?? ''}" class="${inputCls} text-base font-bold" />
-              </div>
-              <div>
-                <label for="field-cash-box" class="${labelCls}">${this.isSortiesMode() ? 'Caisse source' : 'Canal de réception'} *</label>
-                <select id="field-cash-box" class="${inputCls}">
-                  <option value="" ${this.form.cashBox ? '' : 'selected'}>Choisir…</option>
-                  ${CASH_BOXES.map(
-                    (box) =>
-                      `<option value="${box.id}" ${normalizeCashBoxId(this.form.cashBox) === box.id ? 'selected' : ''}>${box.label} (${box.currency})</option>`
-                  ).join('')}
-                </select>
-                <p class="text-[11px] text-[#B5AD9F] mt-1">IRIS et le virement bancaire sont le même service, en euros. MOMOPAY et Mobile Money sont en FCFA. La caisse se met à jour dès l’enregistrement.</p>
-              </div>
-            </div>
-            </details>
-
             <details class="fact-acc" data-fact-acc="operation" ${this.factAccOpenAttr('operation')}>
             <summary class="fact-acc-summary">2. Opération</summary>
             <div class="fact-acc-body space-y-3">
@@ -5413,27 +5391,6 @@ export class ReceiptAdminPage {
       this.showToast('Veuillez corriger les champs en rouge avant d’enregistrer.', 'error');
       return;
     }
-
-    const cashSource = await promptCashSource({
-      mode: this.isSortiesMode() ? 'out' : 'in',
-      defaultAmount: this.form.cashReceivedEur || this.form.amountEur,
-      defaultAmountNative: Boolean(this.form.cashReceivedEur),
-      defaultBox:
-        normalizeCashBoxId(this.form.cashBox) ??
-        resolveCashBoxForReceipt({
-          form: this.form,
-          canal: this.form.channel,
-          receiptNumber: this.receiptNumber,
-        }),
-      rateFcfa: this.form.exchangeRate || undefined,
-      title: this.isSortiesMode() ? 'Source des fonds de la sortie' : 'Source des fonds',
-    });
-    if (!cashSource) {
-      this.showToast('Enregistrement annulé : indiquez la source des fonds.', 'info');
-      return;
-    }
-    this.form.cashReceivedEur = cashSource.amountEur;
-    this.form.cashBox = cashSource.cashBox;
 
     const node = this.root.querySelector<HTMLElement>('#receipt-export-node');
     if (!node) {
