@@ -1,4 +1,5 @@
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { postChreolApi } from '@/services/chreolApi';
 import { invokeAdminApi } from '@/services/adminApi';
 import { isBaumeOrderNumber } from '@/services/baumeOrders';
 import type { SupabaseReceiptRow } from '@/types/receipt';
@@ -40,21 +41,15 @@ export async function linkPublicOrderToReceipt(
   const receipt = receiptNumber.trim();
   if (!number || !receipt || !isPublicOrderNumber(number)) return;
 
-  const client = getSupabaseClient();
-  if (!client) return;
+  const token = getStoredSessionToken();
+  if (!token) return;
 
   const table = isBaumeOrderNumber(number) ? 'baume_orders' : 'client_orders';
-  const { error } = await client
-    .from(table)
-    .update({
-      linked_receipt_number: receipt,
-      updated_at: new Date().toISOString(),
-    })
-    .ilike('order_number', number);
-
-  if (error && !/linked_receipt_number|schema cache|column/i.test(error.message)) {
-    throw new Error(`Liaison facture ${receipt} impossible : ${error.message}`);
-  }
+  await postChreolApi(
+    '/admin/change/order-invoice',
+    { orderNumber: number, receiptNumber: receipt, table },
+    { Authorization: `Bearer ${token}` }
+  );
 }
 
 export async function unlinkReceiptFromOrders(receiptNumber: string): Promise<void> {

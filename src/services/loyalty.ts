@@ -2,7 +2,6 @@ import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
 import { postChreolApi } from '@/services/chreolApi';
-import { getSupabaseClient } from '@/services/supabaseClient';
 
 export interface LoyaltyPublicCard {
   cardNumber: string;

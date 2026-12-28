@@ -1,4 +1,5 @@
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { getChreolApi, postChreolApi } from '@/services/chreolApi';
 
 export const DEFAULT_SEND_RATE_FCFA = 650;
 export const DEFAULT_WITHDRAWAL_RATE_FCFA = 660;
@@ -119,73 +120,30 @@ function isMissingTable(message: string, table: string): boolean {
   );
 }
 
-async function fetchFromDailyRatesTable(): Promise<DailyRates | null> {
-  const client = getSupabaseClient();
-  if (!client) return null;
-  const { data, error } = await client
-    .from('daily_rates')
-    .select('send_rate_fcfa, withdrawal_rate_fcfa, updated_at')
-    .eq('id', 'current')
-    .maybeSingle<{
-      send_rate_fcfa: number;
-      withdrawal_rate_fcfa: number;
-      updated_at: string | null;
-    }>();
-  if (error) {
-    if (isMissingTable(error.message, 'daily_rates')) return null;
-    throw new Error(`Lecture des taux du jour impossible : ${error.message}`);
-  }
-  if (!data) return null;
-  return normalizeDailyRates({
-    sendRateFcfa: Number(data.send_rate_fcfa),
-    withdrawalRateFcfa: Number(data.withdrawal_rate_fcfa),
-    updatedAt: data.updated_at,
-    source: 'remote',
-  });
-}
-
-async function fetchFromExchangeRatesTable(): Promise<DailyRates | null> {
-  const client = getSupabaseClient();
-  if (!client) return null;
-  const { data, error } = await client
-    .from('exchange_rates')
-    .select('sell_rate, buy_rate, updated_at, label')
-    .eq('label', EXCHANGE_RATES_LABEL)
-    .maybeSingle<{
-      sell_rate: number;
-      buy_rate: number;
-      updated_at: string | null;
-      label: string | null;
-    }>();
-  if (error) {
-    if (isMissingTable(error.message, 'exchange_rates')) return null;
-    const fallback = await client
-      .from('exchange_rates')
-      .select('sell_rate, buy_rate, updated_at')
-      .limit(1)
-      .maybeSingle<{ sell_rate: number; buy_rate: number; updated_at: string | null }>();
-    if (fallback.error || !fallback.data) return null;
-    return normalizeDailyRates({
-      sendRateFcfa: Number(fallback.data.sell_rate),
-      withdrawalRateFcfa: Number(fallback.data.buy_rate),
-      updatedAt: fallback.data.updated_at,
-      source: 'remote',
-    });
-  }
-  if (!data) return null;
-  return normalizeDailyRates({
-    sendRateFcfa: Number(data.sell_rate),
-    withdrawalRateFcfa: Number(data.buy_rate),
-    updatedAt: data.updated_at,
-    source: 'remote',
-  });
-}
-
 export async function fetchDailyRatesFromSupabase(): Promise<DailyRates> {
-  const dedicated = await fetchFromDailyRatesTable();
-  if (dedicated) return dedicated;
-  const legacy = await fetchFromExchangeRatesTable();
-  if (legacy) return legacy;
+  try {
+    const data = await getChreolApi<{
+      sendRateFcfa?: number | null;
+      withdrawalRateFcfa?: number | null;
+      updatedAt?: string | null;
+    }>('/public/change/rates');
+    if (
+      data &&
+      typeof data.sendRateFcfa === 'number' &&
+      data.sendRateFcfa > 0 &&
+      typeof data.withdrawalRateFcfa === 'number' &&
+      data.withdrawalRateFcfa > 0
+    ) {
+      return normalizeDailyRates({
+        sendRateFcfa: data.sendRateFcfa,
+        withdrawalRateFcfa: data.withdrawalRateFcfa,
+        updatedAt: data.updatedAt ?? null,
+        source: 'remote',
+      });
+    }
+  } catch {
+    // Fallback cache local
+  }
   const cached = readCachedRates();
   return cached ?? { ...DEFAULT_RATES };
 }
@@ -202,59 +160,6 @@ export async function bootDailyRates(): Promise<DailyRates> {
       });
   }
   return bootPromise;
-}
-
-async function saveToDailyRatesTable(rates: DailyRates): Promise<boolean> {
-  const client = getSupabaseClient();
-  if (!client) return false;
-  const { error } = await client.from('daily_rates').upsert(
-    {
-      id: 'current',
-      send_rate_fcfa: rates.sendRateFcfa,
-      withdrawal_rate_fcfa: rates.withdrawalRateFcfa,
-      updated_at: rates.updatedAt,
-    },
-    { onConflict: 'id' }
-  );
-  if (!error) return true;
-  if (isMissingTable(error.message, 'daily_rates')) return false;
-  throw new Error(`Enregistrement des taux impossible : ${error.message}`);
-}
-
-async function saveToExchangeRatesTable(rates: DailyRates): Promise<boolean> {
-  const client = getSupabaseClient();
-  if (!client) return false;
-  const existing = await client
-    .from('exchange_rates')
-    .select('id')
-    .eq('label', EXCHANGE_RATES_LABEL)
-    .maybeSingle<{ id: string | number }>();
-  if (existing.error && isMissingTable(existing.error.message, 'exchange_rates')) return false;
-  if (existing.error) throw new Error(`Enregistrement des taux impossible : ${existing.error.message}`);
-
-  const payload = {
-    label: EXCHANGE_RATES_LABEL,
-    sell_rate: rates.sendRateFcfa,
-    buy_rate: rates.withdrawalRateFcfa,
-    updated_at: rates.updatedAt,
-  };
-
-  if (existing.data?.id != null) {
-    const { error } = await client.from('exchange_rates').update(payload).eq('id', existing.data.id);
-    if (error) throw new Error(`Enregistrement des taux impossible : ${error.message}`);
-    return true;
-  }
-
-  const insertPayload = {
-    ...payload,
-    id: typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `daily-${Date.now()}`,
-  };
-  const { error } = await client.from('exchange_rates').insert(insertPayload);
-  if (error) {
-    if (isMissingTable(error.message, 'exchange_rates')) return false;
-    throw new Error(`Enregistrement des taux impossible : ${error.message}`);
-  }
-  return true;
 }
 
 export async function saveDailyRates(input: {
@@ -274,43 +179,42 @@ export async function saveDailyRates(input: {
 
   applyRates(next);
 
-  const client = getSupabaseClient();
-  if (!client) {
+  const token = getStoredSessionToken();
+  if (!token) {
     return {
       rates: next,
       persistedRemote: false,
       message:
-        'Taux enregistrés sur cet appareil. Connexion Supabase indisponible pour les publier au site.',
+        'Taux enregistrés sur cet appareil. Connectez-vous en admin pour les publier au site.',
     };
   }
 
   try {
-    const savedDedicated = await saveToDailyRatesTable(next);
-    const savedLegacy = savedDedicated ? false : await saveToExchangeRatesTable(next);
-    if (savedDedicated || savedLegacy) {
-      const remote = { ...next, source: 'remote' as const };
-      applyRates(remote);
-      bootPromise = Promise.resolve(remote);
-      return {
-        rates: remote,
-        persistedRemote: true,
-        message: `Taux du jour enregistrés : envoi ${remote.sendRateFcfa} · retrait ${remote.withdrawalRateFcfa}.`,
-      };
-    }
+    await postChreolApi(
+      '/admin/change/rates',
+      {
+        sendRateFcfa: next.sendRateFcfa,
+        withdrawalRateFcfa: next.withdrawalRateFcfa,
+        updatedAt: next.updatedAt,
+      },
+      { Authorization: `Bearer ${token}` }
+    );
+    const remote = { ...next, source: 'remote' as const };
+    applyRates(remote);
+    bootPromise = Promise.resolve(remote);
+    return {
+      rates: remote,
+      persistedRemote: true,
+      message: `Taux du jour enregistrés : envoi ${remote.sendRateFcfa} · retrait ${remote.withdrawalRateFcfa}.`,
+    };
   } catch (err) {
     const detail = err instanceof Error ? err.message : 'erreur distante';
     return {
       rates: next,
       persistedRemote: false,
-      message: `Taux enregistrés sur cet appareil. ${detail} Appliquez la migration ${DAILY_RATES_MIGRATION} si la table dédiée manque encore.`,
+      message: `Taux enregistrés sur cet appareil. ${detail}`,
     };
   }
-
-  return {
-    rates: next,
-    persistedRemote: false,
-    message: `Taux enregistrés sur cet appareil. Appliquez la migration ${DAILY_RATES_MIGRATION} pour les publier au site.`,
-  };
 }
 
 export function applyDailyRateLabels(root: ParentNode = document): void {
