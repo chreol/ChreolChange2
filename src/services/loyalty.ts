@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import QRCode from 'qrcode';
 import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { postChreolApi } from '@/services/chreolApi';
 import { getSupabaseClient } from '@/services/supabaseClient';
 
 export interface LoyaltyPublicCard {
@@ -58,13 +59,7 @@ export interface LoyaltyAdminAccount {
 const REFERRAL_STORAGE = 'chreol_loyalty_ref';
 
 async function callLoyalty<T>(body: Record<string, unknown>): Promise<T> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-  const { data, error } = await client.functions.invoke('loyalty', { body });
-  if (error) throw new Error(`Service fidélité indisponible (${error.message}).`);
-  const res = data as T & { error?: string };
-  if (res?.error) throw new Error(res.error);
-  return res;
+  return postChreolApi<T>('/public/change/loyalty', body);
 }
 
 function adminToken(): string {

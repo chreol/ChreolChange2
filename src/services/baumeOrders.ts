@@ -1,4 +1,11 @@
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import {
+  deleteChreolApi,
+  getChreolApi,
+  patchChreolApi,
+  postChreolApi,
+  uploadChreolStorageFile,
+} from '@/services/chreolApi';
 import { buildBaumeOrderPatch, type BaumeOrderEditInput } from '@/services/adminRecordMutations';
 import { getDateKey } from '@/services/receiptStorage';
 import {
@@ -86,9 +93,6 @@ export async function createBaumeOrder(input: {
   deliveryAddress?: string;
   paymentMethod: AcceptedPaymentMethod;
 }): Promise<BaumeOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-
   const quantity = normalizeBaumeQuantity(input.quantity);
   const fulfillment = input.fulfillment;
   const email = input.clientEmail?.trim().toLowerCase() || null;
@@ -132,16 +136,10 @@ export async function createBaumeOrder(input: {
     status: 'EN_ATTENTE' as const,
   };
 
-  const { data, error } = await client.from('baume_orders').insert(payload).select('*').single<BaumeOrder>();
-  if (error || !data) {
-    const msg = error?.message ?? 'Erreur';
-    if (missingTableMessage(msg)) {
-      throw new Error('La table baume_orders n’est pas encore créée dans Supabase (exécutez 016_baume_orders.sql).');
-    }
-    if (/payment_method|payment_details/i.test(msg)) {
-      throw new Error('Les colonnes de paiement baume manquent dans Supabase (exécutez 017_baume_order_payment.sql).');
-    }
-    throw new Error(`Enregistrement de la commande baume échoué : ${msg}`);
+  const res = await postChreolApi<{ order?: BaumeOrder | null }>('/public/change/baume-orders', payload);
+  const data = res?.order;
+  if (!data) {
+    throw new Error('Enregistrement de la commande baume échoué.');
   }
 
   await notifyBaumeOrder(data, 'created');
@@ -149,34 +147,26 @@ export async function createBaumeOrder(input: {
 }
 
 export async function fetchBaumeOrderByNumber(orderNumber: string): Promise<BaumeOrder | null> {
-  const client = getSupabaseClient();
-  if (!client) return null;
-  const { data, error } = await client
-    .from('baume_orders')
-    .select('*')
-    .ilike('order_number', orderNumber.trim())
-    .maybeSingle<BaumeOrder>();
-  if (error || !data) return null;
-  return data;
+  try {
+    const res = await getChreolApi<{ order?: BaumeOrder | null }>(
+      `/public/change/baume-orders?orderNumber=${encodeURIComponent(orderNumber.trim())}`
+    );
+    return res?.order ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchAllBaumeOrders(): Promise<BaumeOrder[]> {
-  const client = getSupabaseClient();
-  if (!client) return [];
-  const { data, error } = await client
-    .from('baume_orders')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(200);
-  if (error) {
-    throw new Error(`Chargement des commandes baume impossible : ${error.message}`);
-  }
-  return (data ?? []) as BaumeOrder[];
+  const token = getStoredSessionToken();
+  if (!token) return [];
+  const res = await getChreolApi<{ orders?: BaumeOrder[] }>('/admin/change/baume-orders', {
+    Authorization: `Bearer ${token}`,
+  });
+  return res?.orders ?? [];
 }
 
 export async function uploadBaumeOrderPaymentProof(orderNumber: string, file: File): Promise<BaumeOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
   validateProofFile(file);
 
   const existing = await fetchBaumeOrderByNumber(orderNumber);
@@ -186,31 +176,19 @@ export async function uploadBaumeOrderPaymentProof(orderNumber: string, file: Fi
   const safeExt = ['png', 'jpg', 'jpeg', 'webp', 'pdf'].includes(ext) ? ext : 'png';
   const path = `proofs/${existing.order_number}-${Date.now()}.${safeExt}`;
 
-  const { error: upErr } = await client.storage.from('receipts-files').upload(path, file, {
-    contentType: file.type || 'image/png',
-    upsert: true,
-  });
-  if (upErr) {
-    throw new Error(`Upload preuve échoué : ${upErr.message}`);
-  }
+  await uploadChreolStorageFile(path, file);
 
-  const { data, error } = await client
-    .from('baume_orders')
-    .update({
+  const res = await patchChreolApi<{ order?: BaumeOrder | null }>('/public/change/baume-orders', {
+    id: existing.id,
+    patch: {
       payment_proof_path: path,
       proof_expires_at: sevenDaysFromNowIso(),
       updated_at: new Date().toISOString(),
-    })
-    .eq('id', existing.id)
-    .select('*')
-    .single<BaumeOrder>();
-
-  if (error || !data) {
-    const msg = error?.message ?? 'Erreur';
-    if (/payment_proof_path|proof_expires_at/i.test(msg)) {
-      throw new Error('Les colonnes de preuve baume manquent dans Supabase (exécutez 018_baume_order_payment_proof.sql).');
-    }
-    throw new Error(`Enregistrement de la preuve échoué : ${msg}`);
+    },
+  });
+  const data = res?.order;
+  if (!data) {
+    throw new Error('Enregistrement de la preuve échoué.');
   }
 
   await notifyBaumeOrder(data, 'proof_submitted');
@@ -220,104 +198,50 @@ export async function uploadBaumeOrderPaymentProof(orderNumber: string, file: Fi
 export { getOrderProofSignedUrl };
 
 export async function updateBaumeOrderStatus(orderId: string, status: BaumeOrderStatus): Promise<BaumeOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-  const { data, error } = await client
-    .from('baume_orders')
-    .update({ status, updated_at: new Date().toISOString() })
-    .eq('id', orderId)
-    .select('*')
-    .single<BaumeOrder>();
-  if (error || !data) {
-    throw new Error(`Mise à jour statut baume : ${error?.message ?? 'Erreur'}`);
-  }
-  await notifyBaumeOrder(data, 'status_updated');
-  return data;
+  const token = getStoredSessionToken();
+  if (!token) throw new Error('Session administrateur expirée.');
+  const res = await patchChreolApi<{ order?: BaumeOrder | null }>(
+    '/admin/change/baume-orders',
+    { id: orderId, patch: { status, updated_at: new Date().toISOString() } },
+    { Authorization: `Bearer ${token}` }
+  );
+  if (!res?.order) throw new Error('Mise à jour statut baume échouée');
+  await notifyBaumeOrder(res.order, 'status_updated');
+  return res.order;
 }
 
 export async function updateBaumeOrder(
   orderId: string,
   input: BaumeOrderEditInput
 ): Promise<BaumeOrder> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
+  const token = getStoredSessionToken();
+  if (!token) throw new Error('Session administrateur expirée.');
   const patch = buildBaumeOrderPatch(input);
-  const { data, error } = await client
-    .from('baume_orders')
-    .update(patch)
-    .eq('id', orderId)
-    .select('*')
-    .single<BaumeOrder>();
-  if (error || !data) {
-    throw new Error(`Modification de la commande baume impossible : ${error?.message ?? 'Erreur'}`);
-  }
-  await notifyBaumeOrder(data, 'status_updated');
-  return data;
+  const res = await patchChreolApi<{ order?: BaumeOrder | null }>(
+    '/admin/change/baume-orders',
+    { id: orderId, patch },
+    { Authorization: `Bearer ${token}` }
+  );
+  if (!res?.order) throw new Error('Modification de la commande baume impossible');
+  await notifyBaumeOrder(res.order, 'status_updated');
+  return res.order;
 }
 
 export async function deleteBaumeOrder(orderId: string): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-  const { error } = await client.from('baume_orders').delete().eq('id', orderId);
-  if (error) {
-    throw new Error(`Suppression de la commande baume impossible : ${error.message}`);
-  }
+  const token = getStoredSessionToken();
+  if (!token) throw new Error('Session administrateur expirée.');
+  await deleteChreolApi(`/admin/change/baume-orders?id=${encodeURIComponent(orderId)}`, {
+    Authorization: `Bearer ${token}`,
+  });
 }
 
 async function notifyBaumeOrder(
   order: BaumeOrder,
   eventType: 'created' | 'status_updated' | 'proof_submitted'
 ): Promise<void> {
-  const client = getSupabaseClient();
-  if (!client) return;
-
-  const dedicated = await client.functions
-    .invoke('client-order-notify', {
-      body: { action: 'notify_baume_order', orderId: order.id, eventType },
-    })
-    .catch(() => null);
-
-  const dedicatedError =
-    dedicated?.error?.message ||
-    (dedicated?.data && typeof dedicated.data === 'object' && 'error' in dedicated.data
-      ? String((dedicated.data as { error?: string }).error ?? '')
-      : '');
-
-  if (dedicated && !dedicated.error && !dedicatedError) return;
-
-  const fulfillmentLabel =
-    order.fulfillment === 'LIVRAISON'
-      ? `Livraison 2 € · ${BAUME_DELIVERY_ZONE_TEXT} · ${order.delivery_address ?? ''}`
-      : `Retrait sur place · ${order.pickup_place ?? BAUME_PICKUP_PLACE}`;
-
-  await client.functions
-    .invoke('client-order-notify', {
-      body: {
-        action: 'notify_message',
-        senderRole: 'client',
-        messageType: 'TEXT',
-        senderName: order.client_name,
-        senderPhone: order.client_phone,
-        senderEmail: order.client_email ?? undefined,
-        subject:
-          eventType === 'created'
-            ? `Commande baume ${order.order_number}`
-            : eventType === 'proof_submitted'
-              ? `Preuve de paiement baume ${order.order_number}`
-              : `Suivi baume ${order.order_number} · ${BAUME_ORDER_STATUS_LABEL[order.status]}`,
-        message: [
-          `N° ${order.order_number}`,
-          `${order.product_name} × ${order.quantity}`,
-          `Total : ${Number(order.total_eur).toFixed(2)} €`,
-          fulfillmentLabel,
-          `Paiement : ${order.payment_details || order.payment_method}`,
-          `Statut : ${BAUME_ORDER_STATUS_LABEL[order.status]}`,
-          eventType === 'proof_submitted' ? 'Preuve de paiement jointe.' : '',
-          `Suivi : baumes.html?order=${order.order_number}`,
-        ]
-          .filter(Boolean)
-          .join('\n'),
-      },
-    })
-    .catch(() => undefined);
+  await postChreolApi('/public/change/notify', {
+    action: 'notify_baume_order',
+    orderId: order.id,
+    eventType,
+  }).catch(() => undefined);
 }

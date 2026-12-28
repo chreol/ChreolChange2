@@ -1,4 +1,4 @@
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { postChreolApi } from '@/services/chreolApi';
 
 export const TURNSTILE_SITE_KEY =
   (import.meta.env.VITE_TURNSTILE_SITE_KEY as string | undefined)?.trim() || '';
@@ -74,17 +74,17 @@ async function mountBuiltInHumanCheck(container: HTMLElement): Promise<MountedTu
   let questionText = 'Chargement…';
 
   const loadChallenge = async () => {
-    const client = getSupabaseClient();
-    if (!client) {
+    try {
+      const data = await postChreolApi<{ token?: string; question?: string }>(
+        '/public/change/notify',
+        { action: 'get_human_challenge' }
+      );
+      if (data?.token && data?.question) {
+        challengeToken = String(data.token);
+        questionText = String(data.question);
+      }
+    } catch {
       questionText = 'Indisponible';
-      return;
-    }
-    const { data, error } = await client.functions.invoke('client-order-notify', {
-      body: { action: 'get_human_challenge' },
-    });
-    if (!error && data?.token && data?.question) {
-      challengeToken = String(data.token);
-      questionText = String(data.question);
     }
   };
 

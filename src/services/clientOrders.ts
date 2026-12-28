@@ -1,4 +1,5 @@
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { postChreolApi } from '@/services/chreolApi';
 import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
 import { invokeAdminApi } from '@/services/adminApi';
 import { getSendRate } from '@/services/dailyRates';
@@ -165,30 +166,31 @@ export async function registerLocalClientAccount(input: {
 
   // Passer par l'Edge Function `client-order-notify` (`register_local`) pour
   // vérifier Cloudflare Turnstile et bloquer les inscriptions factices côté serveur.
-  const { data: fnData, error: fnErr } = await client.functions.invoke('client-order-notify', {
-    body: {
-      action: 'register_local',
-      fullName: input.fullName.trim(),
-      phone,
-      email,
-      wantsEmailUpdates: input.wantsEmailUpdates,
-      passwordHash,
-      turnstileToken: input.turnstileToken,
-      challengeToken: input.challengeToken,
-      challengeAnswer: input.challengeAnswer,
-      honeypot: input.honeypot,
-    },
-  });
-
-  if (!fnErr && fnData) {
-    const res = fnData as { profile?: ClientProfile; error?: string };
-    if (res.error) throw new Error(res.error);
-    if (res.profile) {
-      setStoredClientProfile(res.profile);
-      return res.profile;
+  try {
+    const fnData = await postChreolApi<{ profile?: ClientProfile; error?: string }>(
+      '/public/change/notify',
+      {
+        action: 'register_local',
+        fullName: input.fullName.trim(),
+        phone,
+        email,
+        wantsEmailUpdates: input.wantsEmailUpdates,
+        passwordHash,
+        turnstileToken: input.turnstileToken,
+        challengeToken: input.challengeToken,
+        challengeAnswer: input.challengeAnswer,
+        honeypot: input.honeypot,
+      }
+    );
+    if (fnData?.profile) {
+      setStoredClientProfile(fnData.profile);
+      return fnData.profile;
     }
-  } else if (fnErr && /403|anti-robot|refusées|existe déjà/i.test(fnErr.message)) {
-    throw new Error(fnErr.message);
+  } catch (fnErr) {
+    const msg = fnErr instanceof Error ? fnErr.message : '';
+    if (/403|anti-robot|refusées|existe déjà/i.test(msg)) {
+      throw new Error(msg);
+    }
   }
 
   const profileInsert = {
@@ -345,24 +347,12 @@ export async function authenticateWithGoogleIdToken(
   needsPhone?: boolean;
   googlePreview?: { email: string; name: string; picture: string };
 }> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-
-  const { data, error } = await client.functions.invoke('client-order-notify', {
-    body: { action: 'google_auth', idToken, phone },
-  });
-
-  if (error) {
-    throw new Error(
-      `Service Google Auth indisponible (${error.message}). Vérifiez le déploiement de client-order-notify.`
-    );
-  }
-  const res = data as {
+  const res = await postChreolApi<{
     profile?: ClientProfile;
     needsPhone?: boolean;
     googlePreview?: { email: string; name: string; picture: string };
     error?: string;
-  };
+  }>('/public/change/notify', { action: 'google_auth', idToken, phone });
   if (res.error) throw new Error(res.error);
   if (res.profile) {
     const googleHold = accountHoldMessage(res.profile);
@@ -650,13 +640,17 @@ export async function updateClientOrderStatus(
   });
 
   const adminToken = getStoredSessionToken() ?? undefined;
-  await client.functions
-    .invoke('client-order-notify', {
-      body: { action: 'notify_order', orderId: data.id, eventType: 'status_updated', adminToken },
-    })
-    .catch(() => undefined);
+  await postChreolApi('/public/change/notify', {
+    action: 'notify_order',
+    orderId: data.id,
+    eventType: 'status_updated',
+    adminToken,
+  }).catch(() => undefined);
 
-  await client.functions.invoke('loyalty', { body: { action: 'credit_status', orderId: data.id } }).catch(() => undefined);
+  await postChreolApi('/public/change/loyalty', {
+    action: 'credit_status',
+    orderId: data.id,
+  }).catch(() => undefined);
 
   return data;
 }
@@ -775,8 +769,9 @@ export async function sendClientInternalMessage(input: {
     throw new Error(`Enregistrement message échoué : ${insertErr.message}`);
   }
 
-  const { data, error } = await client.functions.invoke('client-order-notify', {
-    body: {
+  const res = await postChreolApi<{ emailSent?: boolean; telegramSent?: boolean; error?: string }>(
+    '/public/change/notify',
+    {
       action: 'notify_message',
       senderRole: 'client',
       messageType: 'TEXT',
@@ -786,13 +781,9 @@ export async function sendClientInternalMessage(input: {
       memberNumber: input.memberNumber,
       subject: input.subject.trim(),
       message: input.message.trim(),
-    },
-  });
-
-  if (error) throw new Error(error.message);
-  const res = data as { emailSent?: boolean; telegramSent?: boolean; error?: string };
-  if (res.error) throw new Error(res.error);
-  return { emailSent: Boolean(res.emailSent), telegramSent: Boolean(res.telegramSent) };
+    }
+  );
+  return { emailSent: Boolean(res?.emailSent), telegramSent: Boolean(res?.telegramSent) };
 }
 
 export async function fetchAllClientMessages(): Promise<ClientMessage[]> {
@@ -955,15 +946,9 @@ export async function uploadChatPaymentProof(input: {
 }
 
 export async function sendClientOrdersSummaryEmail(clientId: string): Promise<number> {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Supabase non configuré.');
-
-  const { data, error } = await client.functions.invoke('client-order-notify', {
-    body: { action: 'send_summary', clientId },
-  });
-
-  if (error) throw new Error(error.message);
-  const res = data as { sent?: boolean; count?: number; error?: string };
-  if (res.error) throw new Error(res.error);
-  return res.count ?? 0;
+  const res = await postChreolApi<{ sent?: boolean; count?: number; error?: string }>(
+    '/public/change/notify',
+    { action: 'send_summary', clientId }
+  );
+  return res?.count ?? 0;
 }
