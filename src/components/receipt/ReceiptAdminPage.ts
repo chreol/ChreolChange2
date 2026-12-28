@@ -53,8 +53,8 @@ import {
 } from '@/services/receiptExport';
 import { saveReceiptRecord } from '@/services/receiptDb';
 import { createEmptyStats, getTodayIsoDate } from '@/services/receiptStats';
+import { getChreolApi } from '@/services/chreolApi';
 import {
-  getSupabaseClient,
   loadDispatchSettings,
   saveDispatchSettings,
 } from '@/services/supabaseClient';
@@ -558,11 +558,6 @@ export class ReceiptAdminPage {
   }
 
   private async refreshSupabaseData(): Promise<void> {
-    if (!getSupabaseClient(this.settings)) {
-      this.history = [];
-      this.stats = createEmptyStats();
-      return;
-    }
     try {
       const [rows, stats, orders, baumeOrders, profiles, messages] = await Promise.allSettled([
         fetchReceiptsFromSupabase(this.settings),
@@ -1095,7 +1090,7 @@ export class ReceiptAdminPage {
     const inputCls =
       'w-full rounded-lg border border-[#C4A46A]/35 bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] placeholder-[#B5AD9F] focus:border-[#C4A46A] focus:outline-none focus:ring-1 focus:ring-[#C4A46A]';
     const labelCls = 'block text-xs font-semibold uppercase tracking-wider text-[#B5AD9F] mb-1';
-    const isSupaReady = Boolean(getSupabaseClient(this.settings));
+    const isSupaReady = true;
 
     const sideItemCls = (tab: AdminTab) =>
       `shrink-0 lg:w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs sm:text-sm font-semibold whitespace-nowrap transition-all cursor-pointer ${
@@ -1900,11 +1895,9 @@ export class ReceiptAdminPage {
     try {
       let directory = await loadContactDirectory();
       if (!this.contactsBackfilled && directory.senders.length === 0) {
-        const client = getSupabaseClient(this.settings);
         let receipts = this.history;
-        if (client && receipts.length === 0) {
-          const { data } = await client.from('receipts').select('*').order('created_at', { ascending: false }).limit(1000);
-          if (data) receipts = data as typeof this.history;
+        if (receipts.length === 0) {
+          receipts = await fetchReceiptsFromSupabase(this.settings).catch(() => []);
         }
         await backfillContactDirectory({
           receipts,
@@ -4783,7 +4776,7 @@ export class ReceiptAdminPage {
         histSlot.innerHTML = renderHistoryTab(
           this.history,
           this.historyFilters,
-          Boolean(getSupabaseClient(this.settings)),
+          true,
           this.periodFilter,
           this.historyPeriodOpen,
           this.editingReceiptId,
@@ -4895,7 +4888,7 @@ export class ReceiptAdminPage {
         slot.innerHTML = renderHistoryTab(
           this.history,
           this.historyFilters,
-          Boolean(getSupabaseClient(this.settings)),
+          true,
           this.periodFilter,
           this.historyPeriodOpen,
           this.editingReceiptId,
@@ -5183,7 +5176,7 @@ export class ReceiptAdminPage {
           slot.innerHTML = renderHistoryTab(
             this.history,
             this.historyFilters,
-            Boolean(getSupabaseClient(this.settings)),
+            true,
             this.periodFilter,
             this.historyPeriodOpen,
             this.editingReceiptId,
@@ -5204,7 +5197,7 @@ export class ReceiptAdminPage {
           slot.innerHTML = renderHistoryTab(
             this.history,
             this.historyFilters,
-            Boolean(getSupabaseClient(this.settings)),
+            true,
             this.periodFilter,
             this.historyPeriodOpen,
             this.editingReceiptId,
@@ -5282,19 +5275,14 @@ export class ReceiptAdminPage {
     });
 
     this.root.querySelector('#btn-test-supabase')?.addEventListener('click', async () => {
-      const client = getSupabaseClient(this.settings);
-      if (!client) {
-        this.showToast('Renseignez URL et clé anon Supabase.', 'error');
-        return;
+      try {
+        await getChreolApi('/public/health');
+        await this.refreshSupabaseData();
+        this.refreshStatsBar();
+        this.showToast('Connexion chreolempireAPI réussie !');
+      } catch (err) {
+        this.showToast(`Erreur API : ${err instanceof Error ? err.message : 'connexion impossible'}`, 'error');
       }
-      const { error } = await client.from('receipts').select('id', { count: 'exact', head: true });
-      if (error) {
-        this.showToast(`Erreur Supabase : ${error.message}`, 'error');
-        return;
-      }
-      await this.refreshSupabaseData();
-      this.refreshStatsBar();
-      this.showToast('Connexion Supabase réussie !');
     });
 
     this.root.querySelector<HTMLSelectElement>('#select-project-logo')?.addEventListener('change', async (e) => {

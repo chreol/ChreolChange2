@@ -1,5 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { adminChangeDb } from '@/services/chreolApi';
 import type { ClientOrder, ClientProfile } from '@/services/clientOrders';
 import type { ReceiptFormData, SupabaseReceiptRow } from '@/types/receipt';
 
@@ -55,10 +55,110 @@ export interface ContactDirectory {
   links: ContactLink[];
 }
 
-function clientOrThrow(): SupabaseClient {
-  const client = getSupabaseClient();
-  if (!client) throw new Error('Connexion Supabase indisponible.');
-  return client;
+function adminTokenOrThrow(): string {
+  const token = getStoredSessionToken();
+  if (!token) throw new Error('Session administrateur expirée.');
+  return token;
+}
+
+function clientOrThrow() {
+  const token = adminTokenOrThrow();
+  const makeBuilder = (table: string) => {
+    const filters: string[] = [];
+    let selectCols = '*';
+    let orderClause = '';
+    let limitCount: number | null = null;
+    let op: 'select' | 'insert' | 'upsert' | 'update' | 'delete' = 'select';
+    let payload: unknown = undefined;
+    let onConflict: string | undefined = undefined;
+
+    const exec = async <T = Record<string, unknown>>(singleMode: 'none' | 'single' | 'maybe'): Promise<{ data: T | null; error: { message: string } | null }> => {
+      try {
+        const parts: string[] = [];
+        if (op === 'select') parts.push(`select=${selectCols}`);
+        if (filters.length) parts.push(...filters);
+        if (orderClause) parts.push(`order=${orderClause}`);
+        if (limitCount !== null) parts.push(`limit=${limitCount}`);
+        else if (singleMode !== 'none' && op === 'select') parts.push('limit=1');
+        const rows = await adminChangeDb<Record<string, unknown>>(token, {
+          table,
+          op,
+          query: parts.join('&'),
+          onConflict,
+          payload,
+        });
+        if (singleMode === 'none') return { data: rows as unknown as T, error: null };
+        const first = rows[0] ?? null;
+        if (singleMode === 'single' && !first) {
+          return { data: null, error: { message: 'Aucun enregistrement retourné' } };
+        }
+        return { data: first as T | null, error: null };
+      } catch (err) {
+        return { data: null, error: { message: err instanceof Error ? err.message : 'Erreur API' } };
+      }
+    };
+
+    const builder = {
+      select(cols = '*') {
+        selectCols = cols;
+        return builder;
+      },
+      insert(rows: unknown) {
+        op = 'insert';
+        payload = rows;
+        return builder;
+      },
+      upsert(rows: unknown, opts?: { onConflict?: string }) {
+        op = 'upsert';
+        payload = rows;
+        onConflict = opts?.onConflict;
+        return builder;
+      },
+      update(patch: unknown) {
+        op = 'update';
+        payload = patch;
+        return builder;
+      },
+      delete() {
+        op = 'delete';
+        return builder;
+      },
+      eq(col: string, val: unknown) {
+        filters.push(`${col}=eq.${encodeURIComponent(String(val))}`);
+        return builder;
+      },
+      neq(col: string, val: unknown) {
+        filters.push(`${col}=neq.${encodeURIComponent(String(val))}`);
+        return builder;
+      },
+      in(col: string, vals: unknown[]) {
+        filters.push(`${col}=in.(${vals.map((v) => encodeURIComponent(String(v))).join(',')})`);
+        return builder;
+      },
+      order(col: string, opts?: { ascending?: boolean }) {
+        orderClause = `${col}.${opts?.ascending === false ? 'desc' : 'asc'}`;
+        return builder;
+      },
+      limit(n: number) {
+        limitCount = n;
+        return builder;
+      },
+      single<T = Record<string, unknown>>() {
+        return exec<T>('single');
+      },
+      maybeSingle<T = Record<string, unknown>>() {
+        return exec<T>('maybe');
+      },
+      then<TResult1 = { data: unknown; error: { message: string } | null }, TResult2 = never>(
+        onfulfilled?: ((value: { data: unknown; error: { message: string } | null }) => TResult1 | PromiseLike<TResult1>) | null,
+        onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null
+      ) {
+        return exec('none').then(onfulfilled, onrejected);
+      },
+    };
+    return builder;
+  };
+  return { from: makeBuilder };
 }
 
 export function contactDigits(value: string): string {

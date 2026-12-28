@@ -8,7 +8,8 @@ import airtelImgUrl from '@/../assets/airtel.webp';
 import paypalImgUrl from '@/../assets/paypal.webp';
 import bankImgUrl from '@/../assets/virement-bancaire.png';
 import type { MobileMoneyOperator, ReceiptChannel } from '@/types/receipt';
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { adminChangeDb, uploadChreolStorageFile } from '@/services/chreolApi';
 
 export type ProjectLogoKey = 'main_png' | 'b2b_png' | 'revue_jpeg';
 
@@ -183,11 +184,6 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
 export async function syncPublicEmailAssetsToSupabase(
   assets: ReceiptInlineAssets
 ): Promise<{ uploaded: string[]; skipped: string[] }> {
-  const client = getSupabaseClient();
-  if (!client) {
-    throw new Error('Supabase non configuré.');
-  }
-
   const uploaded: string[] = [];
   const skipped: string[] = [];
 
@@ -204,23 +200,15 @@ export async function syncPublicEmailAssetsToSupabase(
       continue;
     }
     const ext = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/webp' ? 'webp' : 'png';
-    const path = `${item.baseName}.${ext}`;
-    const { error } = await client.storage.from('receipts-assets').upload(path, blob, {
-      contentType: blob.type,
-      upsert: true,
-    });
-    if (error) {
-      throw new Error(`Upload ${path} échoué : ${error.message}`);
-    }
+    const path = `receipts/${item.baseName}.${ext}`;
+    const file = new File([blob], `${item.baseName}.${ext}`, { type: blob.type });
+    await uploadChreolStorageFile(path, file);
     uploaded.push(path);
   }
 
   return { uploaded, skipped };
 }
 
-/**
- * Sauvegarde le cachet, la signature ou le logo B2B en base64 (et Supabase pour cachet/signature).
- */
 export async function saveCustomAssetBase64(
   kind: 'cachet' | 'signature' | 'b2b_logo',
   dataUrl: string | null
@@ -230,18 +218,22 @@ export async function saveCustomAssetBase64(
 
   if (kind === 'b2b_logo') return;
 
-  const client = getSupabaseClient();
-  if (!client) return;
+  const token = getStoredSessionToken();
+  if (!token) return;
 
   if (dataUrl) {
-    await client
-      .from('admin_assets')
-      .upsert(
-        { key: kind, data_url: dataUrl, updated_at: new Date().toISOString() },
-        { onConflict: 'key' }
-      );
+    await adminChangeDb(token, {
+      table: 'admin_assets',
+      op: 'upsert',
+      onConflict: 'key',
+      payload: { key: kind, data_url: dataUrl, updated_at: new Date().toISOString() },
+    });
   } else {
-    await client.from('admin_assets').delete().eq('key', kind);
+    await adminChangeDb(token, {
+      table: 'admin_assets',
+      op: 'delete',
+      query: `key=eq.${encodeURIComponent(kind)}`,
+    });
   }
 }
 
@@ -249,20 +241,19 @@ async function fetchAssetsFromSupabase(): Promise<{
   cachet: string | null;
   signature: string | null;
 }> {
-  const client = getSupabaseClient();
-  if (!client) return { cachet: null, signature: null };
+  const token = getStoredSessionToken();
+  if (!token) return { cachet: null, signature: null };
 
   try {
-    const { data, error } = await client
-      .from('admin_assets')
-      .select('key, data_url')
-      .in('key', ['cachet', 'signature']);
-
-    if (error || !data) return { cachet: null, signature: null };
+    const data = await adminChangeDb<{ key: string; data_url: string }>(token, {
+      table: 'admin_assets',
+      op: 'select',
+      query: 'select=key,data_url&key=in.(cachet,signature)',
+    });
 
     let cachet: string | null = null;
     let signature: string | null = null;
-    for (const row of data as Array<{ key: string; data_url: string }>) {
+    for (const row of data) {
       if (row.key === 'cachet' && row.data_url.startsWith('data:image/')) {
         cachet = row.data_url;
         setLocalAssetBase64('cachet', cachet);

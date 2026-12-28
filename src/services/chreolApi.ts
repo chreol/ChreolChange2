@@ -130,3 +130,21 @@ export async function getChreolSignedUrl(path: string, expiresIn = 3600): Promis
   });
   return res?.signedUrl || '';
 }
+
+export async function adminChangeDb<T = Record<string, unknown>>(
+  token: string,
+  params: {
+    table: string;
+    op: 'select' | 'insert' | 'upsert' | 'update' | 'delete';
+    query?: string;
+    onConflict?: string;
+    payload?: unknown;
+  }
+): Promise<T[]> {
+  const res = await postChreolApi<{ rows?: T[] }>(
+    '/public/change/admin/db',
+    params as unknown as Record<string, unknown>,
+    { Authorization: `Bearer ${token}` }
+  );
+  return res?.rows ?? [];
+}

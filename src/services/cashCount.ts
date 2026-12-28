@@ -1,5 +1,6 @@
 import { getSendRate } from '@/services/dailyRates';
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
+import { adminChangeDb } from '@/services/chreolApi';
 import type { DispatchSettings, ReceiptFormData, SupabaseReceiptRow } from '@/types/receipt';
 
 export const CASH_LEDGER_STORAGE_KEY = 'chreol_cash_ledger_v1';
@@ -475,38 +476,59 @@ function undoMovement(movement: CashMovementRecord): void {
   applyBalanceDelta(movement.cashBox, movement.direction === 'in' ? 'out' : 'in', movement.amountEur);
 }
 
-async function fetchRemoteLedger(settings?: DispatchSettings): Promise<boolean> {
+async function fetchRemoteLedger(_settings?: DispatchSettings): Promise<boolean> {
   if (skipRemoteSync()) return false;
-  const client = getSupabaseClient(settings);
-  if (!client) return false;
+  const token = getStoredSessionToken();
+  if (!token) return false;
 
-  const balancesRes = await client.from('cash_balances').select('cash_box, balance_eur, updated_at');
-  if (balancesRes.error) {
-    if (isMissingTable(balancesRes.error.message, 'cash_balances')) return false;
-    throw new Error(`Lecture des caisses impossible : ${balancesRes.error.message}`);
+  let balancesRows: Array<{ cash_box: string; balance_eur: number; updated_at: string }> = [];
+  try {
+    balancesRows = await adminChangeDb(token, {
+      table: 'cash_balances',
+      op: 'select',
+      query: 'select=cash_box,balance_eur,updated_at',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (isMissingTable(msg, 'cash_balances')) return false;
+    throw new Error(`Lecture des caisses impossible : ${msg}`);
   }
 
-  const movementsWithReview = await client
-    .from('cash_movements')
-    .select('id, cash_box, direction, amount_eur, kind, receipt_number, note, created_at, review_status')
-    .order('created_at', { ascending: false })
-    .limit(400);
-  const movementsRes =
-    movementsWithReview.error && /review_status/i.test(movementsWithReview.error.message)
-      ? await client
-          .from('cash_movements')
-          .select('id, cash_box, direction, amount_eur, kind, receipt_number, note, created_at')
-          .order('created_at', { ascending: false })
-          .limit(400)
-      : movementsWithReview;
-  if (movementsRes.error) {
-    if (isMissingTable(movementsRes.error.message, 'cash_movements')) return false;
-    throw new Error(`Lecture des mouvements de caisse impossible : ${movementsRes.error.message}`);
+  let movementRows: Array<{
+    id: string;
+    cash_box: string;
+    direction: string;
+    amount_eur: number;
+    kind: CashMovementKind;
+    receipt_number: string | null;
+    note: string | null;
+    created_at: string;
+    review_status?: string | null;
+  }> = [];
+  try {
+    movementRows = await adminChangeDb(token, {
+      table: 'cash_movements',
+      op: 'select',
+      query: 'select=id,cash_box,direction,amount_eur,kind,receipt_number,note,created_at,review_status&order=created_at.desc&limit=400',
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/review_status/i.test(msg)) {
+      movementRows = await adminChangeDb(token, {
+        table: 'cash_movements',
+        op: 'select',
+        query: 'select=id,cash_box,direction,amount_eur,kind,receipt_number,note,created_at&order=created_at.desc&limit=400',
+      });
+    } else if (isMissingTable(msg, 'cash_movements')) {
+      return false;
+    } else {
+      throw new Error(`Lecture des mouvements de caisse impossible : ${msg}`);
+    }
   }
 
   const balances = emptyBalances();
   let updatedAt: string | null = null;
-  for (const row of balancesRes.data ?? []) {
+  for (const row of balancesRows) {
     const cashBox = normalizeCashBoxId(row.cash_box);
     const value = Number(row.balance_eur);
     if (!cashBox || !Number.isFinite(value)) continue;
@@ -517,7 +539,7 @@ async function fetchRemoteLedger(settings?: DispatchSettings): Promise<boolean> 
   }
 
   const movements: CashMovementRecord[] = [];
-  for (const row of movementsRes.data ?? []) {
+  for (const row of movementRows) {
     const cashBox = normalizeCashBoxId(row.cash_box);
     const amount = Number(row.amount_eur);
     if (!cashBox || !Number.isFinite(amount) || amount <= 0) continue;
@@ -539,30 +561,36 @@ async function fetchRemoteLedger(settings?: DispatchSettings): Promise<boolean> 
   return true;
 }
 
-async function persistBalanceRemote(cashBox: CashBoxId, settings?: DispatchSettings): Promise<boolean> {
+async function persistBalanceRemote(cashBox: CashBoxId, _settings?: DispatchSettings): Promise<boolean> {
   if (skipRemoteSync()) return false;
-  const client = getSupabaseClient(settings);
-  if (!client) return false;
-  const { error } = await client.from('cash_balances').upsert(
-    {
-      cash_box: cashBox,
-      balance_eur: state.balances[cashBox] ?? 0,
-      updated_at: state.updatedAt ?? new Date().toISOString(),
-    },
-    { onConflict: 'cash_box' }
-  );
-  if (!error) return true;
-  if (isMissingTable(error.message, 'cash_balances')) return false;
-  throw new Error(`Enregistrement du solde impossible : ${error.message}`);
+  const token = getStoredSessionToken();
+  if (!token) return false;
+  try {
+    await adminChangeDb(token, {
+      table: 'cash_balances',
+      op: 'upsert',
+      onConflict: 'cash_box',
+      payload: {
+        cash_box: cashBox,
+        balance_eur: state.balances[cashBox] ?? 0,
+        updated_at: state.updatedAt ?? new Date().toISOString(),
+      },
+    });
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (isMissingTable(msg, 'cash_balances')) return false;
+    throw new Error(`Enregistrement du solde impossible : ${msg}`);
+  }
 }
 
 async function persistMovementRemote(
   movement: CashMovementRecord,
-  settings?: DispatchSettings
+  _settings?: DispatchSettings
 ): Promise<boolean> {
   if (skipRemoteSync()) return false;
-  const client = getSupabaseClient(settings);
-  if (!client) return false;
+  const token = getStoredSessionToken();
+  if (!token) return false;
   const payload = {
     id: movement.id,
     cash_box: movement.cashBox,
@@ -574,37 +602,65 @@ async function persistMovementRemote(
     created_at: movement.createdAt,
     review_status: movement.reviewStatus,
   };
-  const write = (body: typeof payload | Omit<typeof payload, 'review_status'>) =>
-    movement.receiptNumber
-      ? client.from('cash_movements').upsert(body, { onConflict: 'receipt_number' })
-      : client.from('cash_movements').upsert(body, { onConflict: 'id' });
-  let { error } = await write(payload);
-  if (error && /review_status/i.test(error.message)) {
-    const { review_status: _reviewStatus, ...withoutReview } = payload;
-    ({ error } = await write(withoutReview));
+  const onConflict = movement.receiptNumber ? 'receipt_number' : 'id';
+  try {
+    await adminChangeDb(token, {
+      table: 'cash_movements',
+      op: 'upsert',
+      onConflict,
+      payload,
+    });
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (/review_status/i.test(msg)) {
+      const { review_status: _reviewStatus, ...withoutReview } = payload;
+      await adminChangeDb(token, {
+        table: 'cash_movements',
+        op: 'upsert',
+        onConflict,
+        payload: withoutReview,
+      });
+      return true;
+    }
+    if (isMissingTable(msg, 'cash_movements')) return false;
+    throw new Error(`Enregistrement du mouvement impossible : ${msg}`);
   }
-  if (!error) return true;
-  if (isMissingTable(error.message, 'cash_movements')) return false;
-  throw new Error(`Enregistrement du mouvement impossible : ${error.message}`);
 }
 
-async function deleteMovementRemote(receiptNumber: string, settings?: DispatchSettings): Promise<void> {
+async function deleteMovementRemote(receiptNumber: string, _settings?: DispatchSettings): Promise<void> {
   if (skipRemoteSync()) return;
-  const client = getSupabaseClient(settings);
-  if (!client) return;
-  const { error } = await client.from('cash_movements').delete().eq('receipt_number', receiptNumber);
-  if (error && !isMissingTable(error.message, 'cash_movements')) {
-    throw new Error(`Annulation du mouvement impossible : ${error.message}`);
+  const token = getStoredSessionToken();
+  if (!token) return;
+  try {
+    await adminChangeDb(token, {
+      table: 'cash_movements',
+      op: 'delete',
+      query: `receipt_number=eq.${encodeURIComponent(receiptNumber)}`,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (!isMissingTable(msg, 'cash_movements')) {
+      throw new Error(`Annulation du mouvement impossible : ${msg}`);
+    }
   }
 }
 
-async function deleteMovementRemoteById(id: string, settings?: DispatchSettings): Promise<void> {
+async function deleteMovementRemoteById(id: string, _settings?: DispatchSettings): Promise<void> {
   if (skipRemoteSync()) return;
-  const client = getSupabaseClient(settings);
-  if (!client) return;
-  const { error } = await client.from('cash_movements').delete().eq('id', id);
-  if (error && !isMissingTable(error.message, 'cash_movements')) {
-    throw new Error(`Suppression du mouvement impossible : ${error.message}`);
+  const token = getStoredSessionToken();
+  if (!token) return;
+  try {
+    await adminChangeDb(token, {
+      table: 'cash_movements',
+      op: 'delete',
+      query: `id=eq.${encodeURIComponent(id)}`,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : '';
+    if (!isMissingTable(msg, 'cash_movements')) {
+      throw new Error(`Suppression du mouvement impossible : ${msg}`);
+    }
   }
 }
 

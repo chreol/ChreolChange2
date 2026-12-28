@@ -9,8 +9,13 @@ import type {
   SupabaseReceiptRow,
 } from '@/types/receipt';
 import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
-import { getSupabaseClient } from '@/services/supabaseClient';
-import { postChreolApi, uploadChreolStorageFile } from '@/services/chreolApi';
+import {
+  adminChangeDb,
+  getChreolApi,
+  getChreolSignedUrl,
+  postChreolApi,
+  uploadChreolStorageFile,
+} from '@/services/chreolApi';
 import { invokeAdminApi } from '@/services/adminApi';
 import { getDateKey } from '@/services/receiptStorage';
 import { getTodayIsoDate } from '@/services/receiptStats';
@@ -199,38 +204,29 @@ export async function invokeReceiptNotifications(
 }
 
 export async function fetchReceiptsFromSupabase(
-  settings: DispatchSettings
+  _settings: DispatchSettings
 ): Promise<SupabaseReceiptRow[]> {
-  const client = getSupabaseClient(settings);
-  if (!client) return [];
-
-  const { data, error } = await client
-    .from('receipts')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(5000);
-
-  if (error) {
-    throw new Error(`Lecture historique Supabase : ${error.message}`);
-  }
-  return (data as SupabaseReceiptRow[]) ?? [];
+  const token = getStoredSessionToken();
+  if (!token) return [];
+  return adminChangeDb<SupabaseReceiptRow>(token, {
+    table: 'receipts',
+    op: 'select',
+    query: 'select=*&order=created_at.desc&limit=5000',
+  });
 }
 
 export async function getReceiptByIdFromSupabase(
   id: string,
-  settings: DispatchSettings
+  _settings: DispatchSettings
 ): Promise<SupabaseReceiptRow | null> {
-  const client = getSupabaseClient(settings);
-  if (!client) return null;
-
-  const { data, error } = await client
-    .from('receipts')
-    .select('*')
-    .eq('id', id)
-    .single<SupabaseReceiptRow>();
-
-  if (error) return null;
-  return data;
+  const token = getStoredSessionToken();
+  if (!token) return null;
+  const rows = await adminChangeDb<SupabaseReceiptRow>(token, {
+    table: 'receipts',
+    op: 'select',
+    query: `select=*&id=eq.${encodeURIComponent(id)}&limit=1`,
+  }).catch(() => []);
+  return rows[0] ?? null;
 }
 
 export async function deleteReceiptFromSupabase(
@@ -295,10 +291,6 @@ export async function createAccountingEntryInSupabase(
   },
   settings: DispatchSettings
 ): Promise<SupabaseReceiptRow> {
-  const client = getSupabaseClient(settings);
-  if (!client) {
-    throw new Error('Supabase non configuré.');
-  }
   const now = new Date();
   const dateKey = getDateKey(now);
   const prefix =
@@ -348,27 +340,42 @@ export async function createAccountingEntryInSupabase(
 
 export async function createSignedStorageUrl(
   path: string,
-  settings: DispatchSettings
+  _settings: DispatchSettings
 ): Promise<string | null> {
-  const client = getSupabaseClient(settings);
-  if (!client || !path) return null;
-
-  const { data, error } = await client.storage.from(BUCKET_NAME).createSignedUrl(path, 300);
-  if (error || !data) return null;
-  return data.signedUrl;
+  if (!path) return null;
+  try {
+    const url = await getChreolSignedUrl(path, 300);
+    return url || null;
+  } catch {
+    return null;
+  }
 }
 
 /**
- * Calcule les compteurs croissants via requêtes COUNT sur `receipts`.
+ * Calcule les compteurs croissants via chreolempireAPI (/public/change/stats).
  */
 export async function fetchStatsFromSupabase(
-  settings: DispatchSettings
+  _settings: DispatchSettings
 ): Promise<ReceiptStats> {
-  const client = getSupabaseClient(settings);
   const todayIso = getTodayIsoDate();
-  const startOfDay = `${todayIso}T00:00:00.000Z`;
-
-  if (!client) {
+  try {
+    const res = await getChreolApi<{
+      total?: number;
+      sent?: number;
+      emailSent?: number;
+      telegramSent?: number;
+      todayCount?: number;
+    }>('/public/change/stats');
+    const todayCount = Number(res?.todayCount) || 0;
+    return {
+      totalFactures: Number(res?.total) || 0,
+      totalEnvoyees: Number(res?.sent) || 0,
+      totalEmailEnvoyes: Number(res?.emailSent) || 0,
+      totalTelegramEnvoyes: Number(res?.telegramSent) || 0,
+      todayCount,
+      parJour: { [todayIso]: todayCount },
+    };
+  } catch {
     return {
       totalFactures: 0,
       totalEnvoyees: 0,
@@ -378,32 +385,4 @@ export async function fetchStatsFromSupabase(
       parJour: {},
     };
   }
-
-  const [totalRes, sentRes, emailRes, tgRes, todayRes] = await Promise.all([
-    client.from('receipts').select('id', { count: 'exact', head: true }),
-    client.from('receipts').select('id', { count: 'exact', head: true }).in('status', ['ENVOYE', 'PAYE']),
-    client
-      .from('receipts')
-      .select('id', { count: 'exact', head: true })
-      .not('email_sent_at', 'is', null),
-    client
-      .from('receipts')
-      .select('id', { count: 'exact', head: true })
-      .not('telegram_sent_at', 'is', null),
-    client
-      .from('receipts')
-      .select('id', { count: 'exact', head: true })
-      .gte('created_at', startOfDay),
-  ]);
-
-  const todayCount = todayRes.count ?? 0;
-
-  return {
-    totalFactures: totalRes.count ?? 0,
-    totalEnvoyees: sentRes.count ?? 0,
-    totalEmailEnvoyes: emailRes.count ?? 0,
-    totalTelegramEnvoyes: tgRes.count ?? 0,
-    todayCount,
-    parJour: { [todayIso]: todayCount },
-  };
 }
