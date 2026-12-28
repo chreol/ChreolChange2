@@ -127,7 +127,7 @@ export class AdminAuthGate {
               <input
                 id="otp-code"
                 type="text"
-                maxlength="10"
+                maxlength="16"
                 autocomplete="one-time-code"
                 placeholder="A7K9M2P4X8"
                 value="${this.pendingOtp}"
@@ -166,10 +166,6 @@ export class AdminAuthGate {
       this.statusError = false;
       this.renderLoginScreen();
 
-      this.statusMessage = 'Envoi du code OTP en cours...';
-      this.statusError = false;
-      this.renderLoginScreen();
-
       try {
         const res = await postChreolApi<{ emailSent?: boolean; telegramSent?: boolean; error?: string }>(
           '/public/change/admin-otp',
@@ -192,7 +188,7 @@ export class AdminAuthGate {
 
     const verifyCode = async () => {
       const codeEl = this.root.querySelector<HTMLInputElement>('#otp-code');
-      const code = (codeEl?.value.trim() ?? '').toUpperCase();
+      const code = (codeEl?.value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!/^[A-Z0-9]{10}$/.test(code)) {
         this.statusMessage = 'Entrez un code à 10 caractères (chiffres et lettres).';
         this.statusError = true;
