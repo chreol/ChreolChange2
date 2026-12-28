@@ -8,7 +8,9 @@ import type {
   ReceiptStatus,
   SupabaseReceiptRow,
 } from '@/types/receipt';
+import { getStoredSessionToken } from '@/components/receipt/AdminAuthGate';
 import { getSupabaseClient } from '@/services/supabaseClient';
+import { postChreolApi, uploadChreolStorageFile } from '@/services/chreolApi';
 import { invokeAdminApi } from '@/services/adminApi';
 import { getDateKey } from '@/services/receiptStorage';
 import { getTodayIsoDate } from '@/services/receiptStats';
@@ -56,40 +58,27 @@ export async function saveReceiptToSupabase(
   input: SaveSupabaseReceiptInput,
   settings: DispatchSettings
 ): Promise<SupabaseReceiptRow> {
-  const client = getSupabaseClient(settings);
-  if (!client) {
-    throw new Error('Supabase non configuré (URL ou clé anon manquante dans Paramètres).');
-  }
-
   const dateKey = getDateKey(input.issuedAt);
-  const pngPath = `${dateKey}/${input.receiptNumber}.png`;
-  const pdfPath = `${dateKey}/${input.receiptNumber}.pdf`;
+  const pngPath = `receipts/${dateKey}/${input.receiptNumber}.png`;
+  const pdfPath = `receipts/${dateKey}/${input.receiptNumber}.pdf`;
 
   const pngBlob = dataUrlToBlob(input.pngDataUrl);
   const pdfBlob = dataUrlToBlob(input.pdfDataUrl);
-
-  const [pngUpload, pdfUpload] = await Promise.all([
-    client.storage.from(BUCKET_NAME).upload(pngPath, pngBlob, {
-      contentType: 'image/png',
-      upsert: true,
-    }),
-    client.storage.from(BUCKET_NAME).upload(pdfPath, pdfBlob, {
-      contentType: 'application/pdf',
-      upsert: true,
-    }),
-  ]);
+  const pngFile = new File([pngBlob], `${input.receiptNumber}.png`, { type: 'image/png' });
+  const pdfFile = new File([pdfBlob], `${input.receiptNumber}.pdf`, { type: 'application/pdf' });
 
   let uploadedPngPath: string | null = pngPath;
   let uploadedPdfPath: string | null = pdfPath;
 
-  if (pngUpload.error || pdfUpload.error) {
-    // Si le bucket Storage n'est pas encore accessible, on conserve l'enregistrement DB sans bloquer
-    uploadedPngPath = pngUpload.error ? null : pngPath;
-    uploadedPdfPath = pdfUpload.error ? null : pdfPath;
-    console.warn(
-      'Storage upload warning:',
-      pngUpload.error?.message ?? pdfUpload.error?.message
-    );
+  try {
+    await Promise.all([
+      uploadChreolStorageFile(pngPath, pngFile),
+      uploadChreolStorageFile(pdfPath, pdfFile),
+    ]);
+  } catch (err) {
+    uploadedPngPath = null;
+    uploadedPdfPath = null;
+    console.warn('Storage upload warning:', err instanceof Error ? err.message : err);
   }
 
   const inferredServiceType: ReceiptServiceType =
@@ -184,33 +173,29 @@ export async function invokeReceiptNotifications(
   errors: string[];
   receipt?: SupabaseReceiptRow;
 }> {
-  const client = getSupabaseClient(settings);
-  if (!client) {
-    throw new Error('Supabase non configuré.');
-  }
-
   if (channels.length === 0) {
     return { emailSent: false, telegramSent: false, errors: [] };
   }
 
-  const { data, error } = await client.functions.invoke('send-receipt-notifications', {
-    body: {
-      receiptId,
-      channels,
-      recipientEmail: settings.emailRecipient.trim() || undefined,
-    },
-  });
-
-  if (error) {
-    throw new Error(`Edge Function erreur : ${error.message}`);
+  const token = getStoredSessionToken();
+  if (!token) {
+    throw new Error('Session administrateur expirée.');
   }
 
-  return data as {
+  return postChreolApi<{
     emailSent: boolean;
     telegramSent: boolean;
     errors: string[];
     receipt?: SupabaseReceiptRow;
-  };
+  }>(
+    '/admin/change/receipts/notify',
+    {
+      receiptId,
+      channels,
+      recipientEmail: settings.emailRecipient.trim() || undefined,
+    },
+    { Authorization: `Bearer ${token}` }
+  );
 }
 
 export async function fetchReceiptsFromSupabase(
