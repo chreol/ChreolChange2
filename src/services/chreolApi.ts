@@ -1,3 +1,5 @@
+import { recordActivityEvent } from '@/services/activityMonitor';
+
 export const CHREOL_API_URL = (
   (import.meta.env.VITE_CHREOL_API_URL as string | undefined) || 'https://api.chreolempire.com'
 ).replace(/\/$/, '');
@@ -6,18 +8,63 @@ async function requestChreolApi<T = unknown>(
   path: string,
   init: RequestInit
 ): Promise<T> {
-  const url = `${CHREOL_API_URL}${path.startsWith('/') ? path : `/${path}`}`;
-  const res = await fetch(url, init);
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${CHREOL_API_URL}${normalizedPath}`;
+  const method = String(init.method || 'GET').toUpperCase();
+  const started = performance.now();
+
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to fetch';
+    recordActivityEvent({
+      method,
+      path: normalizedPath,
+      status: null,
+      durationMs: Math.round(performance.now() - started),
+      ok: false,
+      error: `${msg} (serveur injoignable, CORS ou réseau)`,
+    });
+    throw err;
+  }
+
+  const durationMs = Math.round(performance.now() - started);
   const data = (await res.json().catch(() => null)) as
     | (T & { data?: T; error?: string })
     | null;
 
   if (!res.ok) {
-    throw new Error(data?.error || `Erreur API (${res.status})`);
+    const errMsg = data?.error || `Erreur API (${res.status})`;
+    recordActivityEvent({
+      method,
+      path: normalizedPath,
+      status: res.status,
+      durationMs,
+      ok: false,
+      error: errMsg,
+    });
+    throw new Error(errMsg);
   }
   if (data && typeof data === 'object' && 'error' in data && data.error) {
+    recordActivityEvent({
+      method,
+      path: normalizedPath,
+      status: res.status,
+      durationMs,
+      ok: false,
+      error: String(data.error),
+    });
     throw new Error(data.error);
   }
+  recordActivityEvent({
+    method,
+    path: normalizedPath,
+    status: res.status,
+    durationMs,
+    ok: true,
+    error: null,
+  });
   return (data && typeof data === 'object' && 'data' in data && data.data !== undefined
     ? data.data
     : data) as T;

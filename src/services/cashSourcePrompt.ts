@@ -65,18 +65,21 @@ export function promptCashSource(input: {
           <p class="mt-1 text-xs text-[#B5AD9F]">
             ${
               incoming
-                ? 'Indiquez combien a été encaissé du client et sur quel canal. La caisse se met à jour dès l’enregistrement.'
-                : 'Indiquez de quelle caisse sortent les fonds et le montant à déduire.'
+                ? 'Choisissez le canal d’encaissement. La caisse se met à jour dès l’enregistrement.'
+                : 'Indiquez de quelle caisse sortent les fonds et le montant à déduire. MOMOPAY et Mobile Money sont en FCFA.'
             }
-            MOMOPAY et Mobile Money sont en FCFA.
           </p>
         </div>
-        <label class="block">
+        ${
+          incoming
+            ? ''
+            : `<label class="block">
           <span id="cash-source-amount-label" class="block text-[11px] font-bold uppercase tracking-wider text-[#B5AD9F] mb-1">
-            ${incoming ? 'Montant encaissé du client' : 'Montant à déduire'}
+            Montant à déduire
           </span>
           <input id="cash-source-amount" type="number" min="0.01" step="0.01" inputmode="decimal" value="${escapeHtml(amountForBox(selected, defaultAmountEur, rateFcfa))}" class="w-full rounded-lg border border-[#4A4338] bg-[#100E0B] px-3 py-2 text-sm text-[#F3EEE4] focus:border-[#C4A46A] focus:outline-none" required />
-        </label>
+        </label>`
+        }
         <label class="block">
           <span class="block text-[11px] font-bold uppercase tracking-wider text-[#B5AD9F] mb-1">
             ${incoming ? 'Caisse / canal d’encaissement' : 'Caisse source'}
@@ -152,20 +155,31 @@ export function promptCashSource(input: {
       event.preventDefault();
       const errorEl = overlay.querySelector<HTMLElement>('#cash-source-error');
       const cashBox = normalizeCashBoxId(boxEl?.value);
+      if (incoming) {
+        if (!cashBox) {
+          if (errorEl) {
+            errorEl.textContent = 'Choisissez la caisse / le canal d’encaissement.';
+            errorEl.classList.remove('hidden');
+          }
+          return;
+        }
+        const computedAmount =
+          defaultAmountEur > 0 ? eurToCashAmount(cashBox, defaultAmountEur, rateFcfa) : 0;
+        finish({ amountEur: computedAmount, cashBox });
+        return;
+      }
       const raw = Number.parseFloat(String(amountEl?.value ?? '').replace(',', '.'));
       const amount = cashBox ? roundCashAmount(cashBox, raw) : raw;
       if (!Number.isFinite(amount) || amount <= 0 || !cashBox) {
         if (errorEl) {
-          errorEl.textContent = incoming
-            ? 'Indiquez le montant encaissé et le canal.'
-            : 'Indiquez le montant et la caisse source.';
+          errorEl.textContent = 'Indiquez le montant et la caisse source.';
           errorEl.classList.remove('hidden');
         }
         return;
       }
       finish({ amountEur: amount, cashBox });
     });
-    amountEl?.focus();
+    (incoming ? boxEl : amountEl)?.focus();
   });
 }
 

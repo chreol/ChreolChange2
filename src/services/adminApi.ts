@@ -12,7 +12,7 @@ export async function invokeAdminApi<T = unknown>(
   }
 
   return postChreolApi<T>(
-    '/admin/change/invoke',
+    '/public/change/admin/invoke',
     { ...body, adminToken },
     { Authorization: `Bearer ${adminToken}` }
   );

@@ -46,7 +46,7 @@ export async function linkPublicOrderToReceipt(
 
   const table = isBaumeOrderNumber(number) ? 'baume_orders' : 'client_orders';
   await postChreolApi(
-    '/admin/change/order-invoice',
+    '/public/change/admin/order-invoice',
     { orderNumber: number, receiptNumber: receipt, table },
     { Authorization: `Bearer ${token}` }
   );

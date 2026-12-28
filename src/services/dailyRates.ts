@@ -191,7 +191,7 @@ export async function saveDailyRates(input: {
 
   try {
     await postChreolApi(
-      '/admin/change/rates',
+      '/public/change/admin/rates',
       {
         sendRateFcfa: next.sendRateFcfa,
         withdrawalRateFcfa: next.withdrawalRateFcfa,

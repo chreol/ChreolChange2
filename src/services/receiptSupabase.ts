@@ -188,7 +188,7 @@ export async function invokeReceiptNotifications(
     errors: string[];
     receipt?: SupabaseReceiptRow;
   }>(
-    '/admin/change/receipts/notify',
+    '/public/change/admin/receipts/notify',
     {
       receiptId,
       channels,

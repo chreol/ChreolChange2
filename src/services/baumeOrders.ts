@@ -160,7 +160,7 @@ export async function fetchBaumeOrderByNumber(orderNumber: string): Promise<Baum
 export async function fetchAllBaumeOrders(): Promise<BaumeOrder[]> {
   const token = getStoredSessionToken();
   if (!token) return [];
-  const res = await getChreolApi<{ orders?: BaumeOrder[] }>('/admin/change/baume-orders', {
+  const res = await getChreolApi<{ orders?: BaumeOrder[] }>('/public/change/admin/baume-orders', {
     Authorization: `Bearer ${token}`,
   });
   return res?.orders ?? [];
@@ -201,7 +201,7 @@ export async function updateBaumeOrderStatus(orderId: string, status: BaumeOrder
   const token = getStoredSessionToken();
   if (!token) throw new Error('Session administrateur expirée.');
   const res = await patchChreolApi<{ order?: BaumeOrder | null }>(
-    '/admin/change/baume-orders',
+    '/public/change/admin/baume-orders',
     { id: orderId, patch: { status, updated_at: new Date().toISOString() } },
     { Authorization: `Bearer ${token}` }
   );
@@ -218,7 +218,7 @@ export async function updateBaumeOrder(
   if (!token) throw new Error('Session administrateur expirée.');
   const patch = buildBaumeOrderPatch(input);
   const res = await patchChreolApi<{ order?: BaumeOrder | null }>(
-    '/admin/change/baume-orders',
+    '/public/change/admin/baume-orders',
     { id: orderId, patch },
     { Authorization: `Bearer ${token}` }
   );
@@ -230,7 +230,7 @@ export async function updateBaumeOrder(
 export async function deleteBaumeOrder(orderId: string): Promise<void> {
   const token = getStoredSessionToken();
   if (!token) throw new Error('Session administrateur expirée.');
-  await deleteChreolApi(`/admin/change/baume-orders?id=${encodeURIComponent(orderId)}`, {
+  await deleteChreolApi(`/public/change/admin/baume-orders?id=${encodeURIComponent(orderId)}`, {
     Authorization: `Bearer ${token}`,
   });
 }

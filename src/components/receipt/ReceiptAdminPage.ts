@@ -1196,6 +1196,9 @@ export class ReceiptAdminPage {
               </div>
               <div class="flex items-center gap-1">
                 <button type="button" id="btn-collapse-sidebar" class="admin-collapse-btn min-w-9 h-9 px-2.5 rounded-lg border-2 border-[#C4A46A] bg-[#C4A46A] text-[#100E0B] text-base font-extrabold hover:bg-[#D4B67A] cursor-pointer" title="Réduire le menu" aria-label="Réduire le menu">${collapsed ? '»' : '«'}</button>
+                <a href="monitoring.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#C4A46A]/60 text-[#C4A46A] hover:bg-[#C4A46A]/10 transition-colors" title="Surveillance API et journaux">
+                  Monitoring
+                </a>
                 <a href="index.html" class="admin-side-label text-[11px] px-2 py-1 rounded border border-[#4A4338] text-[#B5AD9F] hover:text-[#F3EEE4] hover:border-[#C4A46A] transition-colors">
                   Site ↗
                 </a>

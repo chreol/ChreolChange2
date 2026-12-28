@@ -33,6 +33,7 @@ build: {
       paypal: resolve(__dirname, 'paypal.html'),
       virement: resolve(__dirname, 'virement.html'),
       admin: resolve(__dirname, 'admin.html'),
+      monitoring: resolve(__dirname, 'monitoring.html'),
       baume: resolve(__dirname, 'baume.html'),
       baumes: resolve(__dirname, 'baumes.html'),
     },

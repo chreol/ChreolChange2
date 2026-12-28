@@ -316,7 +316,7 @@ export async function fetchAllClientProfiles(): Promise<ClientProfile[]> {
   if (!token) return [];
   try {
     const res = await postChreolApi<{ profiles?: ClientProfile[] }>(
-      '/admin/change/client',
+      '/public/change/admin/client',
       { action: 'list_all_profiles' },
       { Authorization: `Bearer ${token}` }
     );
@@ -487,7 +487,7 @@ export async function fetchAllClientOrders(): Promise<ClientOrder[]> {
   const token = getStoredSessionToken();
   if (!token) return [];
   const res = await postChreolApi<{ orders?: ClientOrder[] }>(
-    '/admin/change/client',
+    '/public/change/admin/client',
     { action: 'list_all_orders' },
     { Authorization: `Bearer ${token}` }
   );
@@ -658,7 +658,7 @@ export async function fetchAllClientMessages(): Promise<ClientMessage[]> {
   if (!token) return [];
   try {
     const res = await postChreolApi<{ messages?: ClientMessage[] }>(
-      '/admin/change/client',
+      '/public/change/admin/client',
       { action: 'list_all_messages' },
       { Authorization: `Bearer ${token}` }
     );

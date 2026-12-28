@@ -1,4 +1,4 @@
-import { getSupabaseClient } from '@/services/supabaseClient';
+import { postChreolApi } from '@/services/chreolApi';
 import logoImg from '@/../assets/Logo_Chreol_Empire_revue-removebg-preview.png';
 
 const SESSION_KEY = 'chreol_admin_session_token_v1';
@@ -26,11 +26,10 @@ export function setStoredSessionToken(token: string | null): void {
 export async function logoutAdminSession(): Promise<void> {
   const token = getStoredSessionToken();
   setStoredSessionToken(null);
-  const client = getSupabaseClient();
-  if (client && token) {
-    await client.functions
-      .invoke('admin-otp', { body: { action: 'logout', token } })
-      .catch(() => undefined);
+  if (token) {
+    await postChreolApi('/public/change/admin-otp', { action: 'logout', token }).catch(
+      () => undefined
+    );
   }
 }
 
@@ -48,16 +47,16 @@ export class AdminAuthGate {
   }
 
   public async checkAndMount(): Promise<void> {
-    const client = getSupabaseClient();
     const token = getStoredSessionToken();
 
-    if (client && token) {
+    if (token) {
       this.renderLoading();
       try {
-        const { data, error } = await client.functions.invoke('admin-otp', {
-          body: { action: 'verify_session', token },
+        const data = await postChreolApi<{ valid?: boolean }>('/public/change/admin-otp', {
+          action: 'verify_session',
+          token,
         });
-        if (!error && (data as { valid?: boolean } | null)?.valid) {
+        if (data?.valid) {
           this.onAuthenticated();
           return;
         }
@@ -95,8 +94,6 @@ export class AdminAuthGate {
   }
 
   private renderLoginScreen(): void {
-    const isSupaReady = Boolean(getSupabaseClient());
-
     this.root.innerHTML = `
       <div class="min-h-screen bg-[#100E0B] text-[#F3EEE4] flex items-center justify-center p-4">
         <div class="w-full max-w-md rounded-2xl border border-[#C4A46A]/40 bg-[#1A1713] p-6 shadow-2xl space-y-5">
@@ -111,14 +108,6 @@ export class AdminAuthGate {
               </p>
             </div>
           </div>
-
-          ${
-            !isSupaReady
-              ? `<div class="rounded-xl border border-red-500/40 bg-red-950/50 p-3 text-xs text-red-200">
-                   Supabase n'est pas configuré dans <code>.env.local</code> (<code>VITE_SUPABASE_URL</code> / <code>VITE_SUPABASE_ANON_KEY</code>).
-                 </div>`
-              : ''
-          }
 
           <div class="space-y-3">
             <button
@@ -173,30 +162,25 @@ export class AdminAuthGate {
 
   private bindEvents(): void {
     this.root.querySelector('#btn-request-otp')?.addEventListener('click', async () => {
-      const client = getSupabaseClient();
-      if (!client) {
-        this.statusMessage = 'Supabase non configuré.';
-        this.statusError = true;
-        this.renderLoginScreen();
-        return;
-      }
+      this.statusMessage = 'Envoi du code OTP en cours...';
+      this.statusError = false;
+      this.renderLoginScreen();
 
       this.statusMessage = 'Envoi du code OTP en cours...';
       this.statusError = false;
       this.renderLoginScreen();
 
       try {
-        const { data, error } = await client.functions.invoke('admin-otp', {
-          body: { action: 'request', adminUrl: `${window.location.origin}/admin.html` },
-        });
-        if (error) throw new Error(error.message);
-        const res = data as { emailSent?: boolean; telegramSent?: boolean; error?: string };
-        if (res.error) throw new Error(res.error);
+        const res = await postChreolApi<{ emailSent?: boolean; telegramSent?: boolean; error?: string }>(
+          '/public/change/admin-otp',
+          { action: 'request', adminUrl: `${window.location.origin}/admin.html` }
+        );
+        if (res?.error) throw new Error(res.error);
 
         this.codeSent = true;
         const channels: string[] = [];
-        if (res.emailSent) channels.push('Email');
-        if (res.telegramSent) channels.push('Telegram');
+        if (res?.emailSent) channels.push('Email');
+        if (res?.telegramSent) channels.push('Telegram');
         this.statusMessage = `Code envoyé via : ${channels.join(' & ') || 'canal configuré'} (valable 10 min). Collez le code dans le champ, puis validez.`;
         this.statusError = false;
       } catch (err) {
@@ -207,10 +191,8 @@ export class AdminAuthGate {
     });
 
     const verifyCode = async () => {
-      const client = getSupabaseClient();
       const codeEl = this.root.querySelector<HTMLInputElement>('#otp-code');
       const code = (codeEl?.value.trim() ?? '').toUpperCase();
-      if (!client) return;
       if (!/^[A-Z0-9]{10}$/.test(code)) {
         this.statusMessage = 'Entrez un code à 10 caractères (chiffres et lettres).';
         this.statusError = true;
@@ -224,13 +206,12 @@ export class AdminAuthGate {
       this.renderLoginScreen();
 
       try {
-        const { data, error } = await client.functions.invoke('admin-otp', {
-          body: { action: 'verify', code },
-        });
-        if (error) throw new Error(error.message);
-        const res = data as { valid?: boolean; sessionToken?: string; error?: string };
-        if (!res.valid || !res.sessionToken) {
-          throw new Error(res.error ?? 'Code incorrect ou expiré.');
+        const res = await postChreolApi<{ valid?: boolean; sessionToken?: string; error?: string }>(
+          '/public/change/admin-otp',
+          { action: 'verify', code }
+        );
+        if (!res?.valid || !res?.sessionToken) {
+          throw new Error(res?.error ?? 'Code incorrect ou expiré.');
         }
         setStoredSessionToken(res.sessionToken);
         this.onAuthenticated();
