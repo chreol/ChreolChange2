@@ -397,16 +397,11 @@ export class ReceiptAdminPage {
     });
     this.watchAdminLayout();
     this.root.addEventListener('pointerdown', () => unlockAdminNoticeAudio(), { once: true });
-    this.noticePollTimer = window.setInterval(() => {
-      void this.pollAdminNotices();
-    }, 20000);
-
     const assetsTask = loadReceiptInlineAssets().then((assets) => {
       this.assets = assets;
     });
     const ratesTask = bootDailyRates();
-    const cashTask = bootCashCount(this.settings);
-    const dataTask = this.refreshSupabaseData();
+    const tabTask = this.loadForTab(this.activeTab);
     window.addEventListener(CASH_COUNT_EVENT, () => {
       const reminder = getLastCashReminder();
       if (reminder && !reminder.applied) {
@@ -414,16 +409,10 @@ export class ReceiptAdminPage {
         if (!this.isSaving) this.refreshAdminView();
       }
     });
-    await Promise.allSettled([assetsTask, ratesTask, cashTask, dataTask]);
+    await Promise.allSettled([assetsTask, ratesTask, tabTask]);
     this.announceNewNotices();
     this.syncReceiptNumberFromHistory();
     this.refreshAdminView();
-
-    void this.loadContactDirectory();
-    void this.loadLoyaltyCardCount().then(() => {
-      this.refreshSidebarBadges();
-      this.refreshStatsBar();
-    });
   }
 
   private noticeEntries(): Array<{ key: string; kind: AdminNoticeKind }> {
@@ -557,29 +546,65 @@ export class ReceiptAdminPage {
     viewport.style.height = scale < 1 ? `${Math.ceil(nativeHeight * scale) + 16}px` : '';
   }
 
-  private async refreshSupabaseData(): Promise<void> {
+  private async loadForTab(tab: string): Promise<void> {
+    if (tab === 'fidelite') {
+      await this.refreshLoyaltyAdmin();
+      return;
+    }
+    if (tab === 'senders' || tab === 'beneficiaries') {
+      await this.loadContactDirectory();
+      return;
+    }
+    if (tab === 'caisse') {
+      await bootCashCount(this.settings);
+      this.refreshAdminView();
+      return;
+    }
+    await this.refreshSupabaseData(tab);
+    this.refreshAdminView();
+  }
+
+  private async refreshSupabaseData(scope: string = this.activeTab): Promise<void> {
     try {
-      const [rows, stats, orders, baumeOrders, profiles, messages] = await Promise.allSettled([
-        fetchReceiptsFromSupabase(this.settings),
-        fetchStatsFromSupabase(this.settings),
-        fetchAllClientOrders(),
-        fetchAllBaumeOrders(),
-        fetchAllClientProfiles(),
-        fetchAllClientMessages(),
-      ]);
       const loadErrors: string[] = [];
-      if (rows.status === 'fulfilled') this.history = rows.value;
-      else loadErrors.push(rows.reason instanceof Error ? rows.reason.message : 'Historique indisponible');
-      if (stats.status === 'fulfilled') this.stats = stats.value;
-      else loadErrors.push(stats.reason instanceof Error ? stats.reason.message : 'Stats indisponibles');
-      if (orders.status === 'fulfilled') this.clientOrders = orders.value;
-      else loadErrors.push(orders.reason instanceof Error ? orders.reason.message : 'Commandes clients indisponibles');
-      if (baumeOrders.status === 'fulfilled') this.baumeOrders = baumeOrders.value;
-      else loadErrors.push(baumeOrders.reason instanceof Error ? baumeOrders.reason.message : 'Commandes baume indisponibles');
-      if (profiles.status === 'fulfilled') this.clientProfiles = profiles.value;
-      else loadErrors.push(profiles.reason instanceof Error ? profiles.reason.message : 'Clients indisponibles');
-      if (messages.status === 'fulfilled') this.clientMessages = messages.value;
-      else loadErrors.push(messages.reason instanceof Error ? messages.reason.message : 'Messages indisponibles');
+      const needReceipts = scope === 'all' || scope === 'historique' || scope === 'comptabilite';
+      const needStats = needReceipts || scope === 'facturier' || scope === 'sorties' || scope === 'mm_retrait' || scope === 'b2b' || scope === 'baume';
+      const needOrders = scope === 'all' || scope === 'commandes';
+      const needProfiles = scope === 'all' || scope === 'clients' || scope === 'messagerie';
+      const needMessages = scope === 'all' || scope === 'messagerie';
+
+      const [rows, stats, orders, baumeOrders, profiles, messages] = await Promise.allSettled([
+        needReceipts ? fetchReceiptsFromSupabase(this.settings) : Promise.resolve(this.history),
+        needStats ? fetchStatsFromSupabase(this.settings) : Promise.resolve(this.stats),
+        needOrders ? fetchAllClientOrders() : Promise.resolve(this.clientOrders),
+        needOrders ? fetchAllBaumeOrders() : Promise.resolve(this.baumeOrders),
+        needProfiles ? fetchAllClientProfiles() : Promise.resolve(this.clientProfiles),
+        needMessages ? fetchAllClientMessages() : Promise.resolve(this.clientMessages),
+      ]);
+
+      if (needReceipts) {
+        if (rows.status === 'fulfilled') this.history = rows.value;
+        else loadErrors.push(rows.reason instanceof Error ? rows.reason.message : 'Historique indisponible');
+      }
+      if (needStats) {
+        if (stats.status === 'fulfilled') this.stats = stats.value;
+        else loadErrors.push(stats.reason instanceof Error ? stats.reason.message : 'Stats indisponibles');
+      }
+      if (needOrders) {
+        if (orders.status === 'fulfilled') this.clientOrders = orders.value;
+        else loadErrors.push(orders.reason instanceof Error ? orders.reason.message : 'Commandes clients indisponibles');
+        if (baumeOrders.status === 'fulfilled') this.baumeOrders = baumeOrders.value;
+        else loadErrors.push(baumeOrders.reason instanceof Error ? baumeOrders.reason.message : 'Commandes baume indisponibles');
+      }
+      if (needProfiles) {
+        if (profiles.status === 'fulfilled') this.clientProfiles = profiles.value;
+        else loadErrors.push(profiles.reason instanceof Error ? profiles.reason.message : 'Clients indisponibles');
+      }
+      if (needMessages) {
+        if (messages.status === 'fulfilled') this.clientMessages = messages.value;
+        else loadErrors.push(messages.reason instanceof Error ? messages.reason.message : 'Messages indisponibles');
+      }
+
       this.syncReceiptNumberFromHistory();
       if (this.noticesPrimed) this.announceNewNotices();
       this.refreshSidebarBadges();
@@ -588,7 +613,7 @@ export class ReceiptAdminPage {
       }
     } catch (err) {
       this.showToast(
-        err instanceof Error ? err.message : 'Erreur chargement Supabase',
+        err instanceof Error ? err.message : 'Erreur chargement données',
         'error'
       );
     }
@@ -2914,8 +2939,7 @@ export class ReceiptAdminPage {
         this.renderShell();
         this.bindEvents();
         this.updateLiveRegions();
-        if (tab === 'fidelite') void this.refreshLoyaltyAdmin();
-        if (tab === 'senders' || tab === 'beneficiaries') void this.loadContactDirectory();
+        void this.loadForTab(tab);
       });
     });
 
