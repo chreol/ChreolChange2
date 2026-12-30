@@ -567,11 +567,17 @@ export class ReceiptAdminPage {
   private async refreshSupabaseData(scope: string = this.activeTab): Promise<void> {
     try {
       const loadErrors: string[] = [];
-      const needReceipts = scope === 'all' || scope === 'historique' || scope === 'comptabilite';
-      const needStats = needReceipts || scope === 'facturier' || scope === 'sorties' || scope === 'mm_retrait' || scope === 'b2b' || scope === 'baume';
-      const needOrders = scope === 'all' || scope === 'commandes';
-      const needProfiles = scope === 'all' || scope === 'clients' || scope === 'messagerie';
-      const needMessages = scope === 'all' || scope === 'messagerie';
+      const needReceipts = scope === 'all' || scope === 'history' || scope === 'overview';
+      const needStats =
+        needReceipts ||
+        scope === 'facturier' ||
+        scope === 'sorties' ||
+        scope === 'withdrawal' ||
+        scope === 'b2b' ||
+        scope === 'baume';
+      const needOrders = scope === 'all' || scope === 'orders';
+      const needProfiles = scope === 'all' || scope === 'clients' || scope === 'messages';
+      const needMessages = scope === 'all' || scope === 'messages';
 
       const [rows, stats, orders, baumeOrders, profiles, messages] = await Promise.allSettled([
         needReceipts ? fetchReceiptsFromSupabase(this.settings) : Promise.resolve(this.history),
