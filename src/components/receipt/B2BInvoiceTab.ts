@@ -643,15 +643,21 @@ export class B2BInvoiceController {
             settings
           );
           if (dup) {
-            const choice = await promptDuplicateJustification(dup);
-            if (choice === 'delete') {
-              await deleteReceiptFromSupabase(dup.existing, settings);
-              duplicateNote = `Doublon ${dup.existing.receipt_number} supprimé avant nouvel enregistrement.`;
-            } else if (!choice) {
+            const resolution = await promptDuplicateJustification(dup);
+            if (!resolution) {
               this.onToast('Sauvegarde B2B annulée.', 'info');
               return;
+            }
+            if (resolution.action === 'proceed') {
+              duplicateNote = resolution.note;
+            } else if (resolution.action === 'delete') {
+              await deleteReceiptFromSupabase(dup.existing, settings);
+              duplicateNote = `Doublon ${dup.existing.receipt_number} supprimé — ${resolution.note}`;
             } else {
-              this.onToast(`Doublon ${dup.existing.receipt_number} : ouvrez l'historique pour modifier ou suivre la mise à jour.`, 'info');
+              this.onToast(
+                `Doublon ${dup.existing.receipt_number} (${resolution.note}) : ouvrez l'historique pour modifier la facture existante.`,
+                'info'
+              );
               return;
             }
           }

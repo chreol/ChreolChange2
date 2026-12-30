@@ -268,6 +268,7 @@ export class ReceiptAdminPage {
   private form: ReceiptFormData;
   private receiptNumber: string;
   private editingExisting = false;
+  private pendingDuplicateNote: string | null = null;
   private sidebarCollapsed = false;
   private invoiceDockOpen = false;
   private issuedAt: Date;
@@ -5492,7 +5493,7 @@ export class ReceiptAdminPage {
       const recipientDisplayName = getRecipientDisplayName(this.form);
       const controlCode = this.getControlCode();
 
-      let duplicateNote: string | null = null;
+      let duplicateNote: string | null = this.pendingDuplicateNote;
       const recipientPhoneOrId =
         this.form.channel === 'mobile_money'
           ? this.form.mmRecipientPhone
@@ -5500,29 +5501,34 @@ export class ReceiptAdminPage {
             ? this.form.ppIdentifierValue
             : this.form.virIban;
 
-      const dup = await findRecentDuplicate(
-        {
-          currentReceiptNumber: this.receiptNumber,
-          recipientName: recipientDisplayName,
-          recipientPhoneOrId,
-          senderPhone: this.form.senderPhone,
-        },
-        this.settings
-      );
+      const dup = !this.editingExisting
+        ? await findRecentDuplicate(
+            {
+              currentReceiptNumber: this.receiptNumber,
+              recipientName: recipientDisplayName,
+              recipientPhoneOrId,
+              senderPhone: this.form.senderPhone,
+            },
+            this.settings
+          )
+        : null;
       if (dup) {
-        const choice = await promptDuplicateJustification(dup);
-        if (!choice) {
+        const resolution = await promptDuplicateJustification(dup);
+        if (!resolution) {
           this.showToast('Enregistrement annulé.', 'info');
           this.isSaving = false;
           return;
         }
-        if (choice === 'delete') {
+        if (resolution.action === 'proceed') {
+          duplicateNote = resolution.note;
+        } else if (resolution.action === 'delete') {
           await deleteReceiptFromSupabase(dup.existing, this.settings);
-          duplicateNote = `Facture ${dup.existing.receipt_number} supprimée avant nouvel enregistrement.`;
-        } else if (choice === 'modify' || choice === 'follow') {
+          duplicateNote = `Facture ${dup.existing.receipt_number} supprimée — ${resolution.note}`;
+        } else {
           this.form = { ...dup.existing.recipient_data.form, statusChosen: true };
           this.receiptNumber = dup.existing.receipt_number;
           this.editingExisting = true;
+          this.pendingDuplicateNote = resolution.note;
           this.issuedAt = new Date(dup.existing.created_at);
           this.isSaving = false;
           this.activeTab =
@@ -5534,24 +5540,9 @@ export class ReceiptAdminPage {
           this.bindEvents();
           this.updateLiveRegions();
           this.showToast(
-            choice === 'follow'
-              ? `Mise à jour de ${dup.existing.receipt_number} : la prochaine sauvegarde remplace cette facture.`
-              : `Facture ${dup.existing.receipt_number} ouverte pour modification.`,
+            `Facture ${dup.existing.receipt_number} ouverte pour modification (note enregistrée).`,
             'info'
           );
-          return;
-        } else {
-          this.form = this.isSortiesMode() ? clearSortiesDraft() : clearDraft();
-          this.editingExisting = false;
-          this.issuedAt = new Date();
-          this.isSaving = false;
-          this.activeTab = this.isSortiesMode() ? 'sorties' : 'facturier';
-          this.syncReceiptNumberFromHistory();
-          this.persistInvoiceDraft();
-          this.renderShell();
-          this.bindEvents();
-          this.updateLiveRegions();
-          this.showToast(`Nouvelle facture ${this.receiptNumber}.`, 'info');
           return;
         }
       }
@@ -5612,13 +5603,24 @@ export class ReceiptAdminPage {
 
       // 3. Incrémentation automatique du compteur pour la prochaine facture
       const generatedNumber = this.receiptNumber;
+      this.pendingDuplicateNote = null;
       this.isCurrentReceiptSaved = true;
       this.hasUnsavedEdits = false;
       this.editingExisting = false;
       this.issuedAt = new Date();
 
-      // 4. Rafraîchissement des compteurs COUNT, historique Supabase & numéro affiché
-      await this.refreshSupabaseData();
+      // 4. Rafraîchissement des compteurs COUNT, historique Supabase & numéro affiché (+1 garanti)
+      await this.refreshSupabaseData('history');
+      if (!this.history.some((row) => row.receipt_number === savedRow.receipt_number)) {
+        this.history = [savedRow, ...this.history];
+      } else {
+        this.history = [
+          savedRow,
+          ...this.history.filter(
+            (row) => row.id !== savedRow.id && row.receipt_number !== savedRow.receipt_number
+          ),
+        ];
+      }
       this.receiptNumber = this.isSortiesMode()
         ? nextSortieNumberFromSaved(
             this.history.map((row) => row.receipt_number),
