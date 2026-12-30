@@ -269,6 +269,7 @@ export class ReceiptAdminPage {
   private receiptNumber: string;
   private editingExisting = false;
   private sidebarCollapsed = false;
+  private invoiceDockOpen = false;
   private issuedAt: Date;
   private assets: ReceiptInlineAssets | null = null;
   private settings: DispatchSettings;
@@ -939,6 +940,70 @@ export class ReceiptAdminPage {
             ? `<p class="mt-1.5 text-[11px] text-[#D0894A]">À remplir : ${missing.map((item) => item.label).join(', ')}.</p>`
             : `<p class="mt-1.5 text-[11px] text-[#8EAA88]">Toutes les cases obligatoires sont remplies.</p>`
         }
+      </div>
+    `;
+  }
+
+  private renderInvoiceProgressDock(): string {
+    const items = this.invoiceChecklist();
+    const done = items.filter((item) => item.done).length;
+    const percent = Math.round((done / items.length) * 100);
+    const missing = items.filter((item) => !item.done);
+
+    if (!this.invoiceDockOpen) {
+      return `
+        <div class="fixed bottom-3 right-3 z-40">
+          <button
+            type="button"
+            data-toggle-invoice-dock
+            class="inline-flex items-center gap-2 rounded-full border border-[#C4A46A]/50 bg-[#100E0B]/95 backdrop-blur px-3.5 py-2 text-xs font-bold text-[#F3EEE4] shadow-lg hover:border-[#C4A46A] hover:bg-[#1A1713] transition-all cursor-pointer"
+            title="Afficher le chargement de la facture"
+          >
+            <span class="w-2 h-2 rounded-full ${percent === 100 ? 'bg-[#8EAA88]' : 'bg-[#D0894A]'}"></span>
+            <span class="text-[#C4A46A]">Facture ${percent}%</span>
+            <span class="text-[#B5AD9F]">(${done}/${items.length})</span>
+            <span class="text-[#C4A46A] text-[10px]">▲</span>
+          </button>
+        </div>
+      `;
+    }
+
+    return `
+      <div class="fixed bottom-0 inset-x-0 z-40 border-t border-[#4A4338] bg-[#100E0B]/95 backdrop-blur px-4 py-3 shadow-2xl">
+        <div class="max-w-7xl mx-auto">
+          <div class="flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+              <span class="text-xs font-bold uppercase tracking-wider text-[#C4A46A]">Chargement de la facture · ${percent}%</span>
+              <span class="text-xs font-semibold text-[#B5AD9F]">${done}/${items.length}</span>
+            </div>
+            <button
+              type="button"
+              data-toggle-invoice-dock
+              class="inline-flex items-center gap-1.5 rounded-lg border border-[#4A4338] bg-[#1A1713] px-2.5 py-1 text-xs font-semibold text-[#F3EEE4] hover:border-[#C4A46A] hover:text-[#C4A46A] transition-colors cursor-pointer"
+              title="Masquer le chargement de la facture"
+            >
+              <span>Masquer</span>
+              <span aria-hidden="true">✕</span>
+            </button>
+          </div>
+          <div class="mt-2 h-2 rounded-full bg-[#4A4338] overflow-hidden">
+            <div class="h-full rounded-full transition-all ${percent === 100 ? 'bg-[#8EAA88]' : 'bg-[#D0894A]'}" style="width:${percent}%"></div>
+          </div>
+          <ul class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5">
+            ${items
+              .map(
+                (item) => `<li class="inline-flex items-center gap-1.5 text-xs font-semibold ${
+                  item.done ? 'text-[#8EAA88]' : 'text-[#D0894A]'
+                }">${item.done ? '✓' : '•'} ${item.label}</li>`
+              )
+              .join('')}
+          </ul>
+          ${
+            missing.length
+              ? `<p class="mt-2 text-xs text-[#D0894A]">À remplir : ${missing.map((item) => item.label).join(', ')}.</p>`
+              : `<p class="mt-2 text-xs text-[#8EAA88]">Toutes les cases obligatoires sont remplies.</p>`
+          }
+        </div>
       </div>
     `;
   }
@@ -1822,9 +1887,7 @@ export class ReceiptAdminPage {
         ${this.renderHeatmapPopup()}
         ${
           invoiceTab
-            ? `<div id="invoice-progress-dock" class="fixed bottom-0 inset-x-0 z-40 border-t border-[#4A4338] bg-[#100E0B]/95 backdrop-blur px-3 py-2">
-          ${this.renderFillProgress(true)}
-        </div>`
+            ? `<div id="invoice-progress-dock">${this.renderInvoiceProgressDock()}</div>`
             : ''
         }
       </div>
@@ -2878,6 +2941,13 @@ export class ReceiptAdminPage {
     this.bindStatsBarPin();
     this.syncStatsBarPin();
     this.bindDashboardDayEvents();
+    this.root.querySelector('#invoice-progress-dock')?.addEventListener('click', (event) => {
+      const target = (event.target as HTMLElement | null)?.closest('[data-toggle-invoice-dock]');
+      if (!target) return;
+      this.invoiceDockOpen = !this.invoiceDockOpen;
+      const dock = this.root.querySelector('#invoice-progress-dock');
+      if (dock) dock.innerHTML = this.renderInvoiceProgressDock();
+    });
     this.root.querySelector('#btn-collapse-sidebar')?.addEventListener('click', () => {
       this.sidebarCollapsed = !this.sidebarCollapsed;
       try {
@@ -5690,7 +5760,7 @@ export class ReceiptAdminPage {
     const sideProgress = this.root.querySelector('#sidebar-progress');
     if (sideProgress) sideProgress.innerHTML = this.renderFillProgress();
     const dock = this.root.querySelector('#invoice-progress-dock');
-    if (dock) dock.innerHTML = this.renderFillProgress(true);
+    if (dock) dock.innerHTML = this.renderInvoiceProgressDock();
 
     this.root.querySelectorAll<HTMLButtonElement>('.channel-tab').forEach((btn) => {
       const isActive = btn.dataset.channel === this.form.channel;
